@@ -35,6 +35,27 @@ def dome_at(cx, cz, y, r, hr, col):
     V = np.asarray(m.vertices)[used] * np.array([r, hr, r]) + np.array([cx, y, cz])
     return V, remap[F], _vc(V, col)
 
+def ribbed_dome_at(cx, cz, y, r, hr, col, rib, ribs=8, rings=12, segs=96):
+    """Cúpula de media esfera (r = radio, hr = altura) con nervios claros: azulejo azul con costillas blancas, como la de San Nicolás."""
+    V = []; C = []; F = []
+    for i in range(rings + 1):
+        phi = (math.pi / 2) * i / rings
+        for j in range(segs):
+            th = 2 * math.pi * j / segs
+            V.append([cx + r * math.cos(phi) * math.cos(th), y + hr * math.sin(phi), cz + r * math.cos(phi) * math.sin(th)])
+    V = np.array(V, dtype=float); col_v = np.zeros((len(V), 4), dtype=np.uint8)
+    for i in range(rings):
+        for j in range(segs):
+            a = i * segs + j; b = i * segs + (j + 1) % segs; c = (i + 1) * segs + (j + 1) % segs; d = (i + 1) * segs + j
+            F += [[a, d, c], [a, c, b]]
+    on = [(j % (segs // ribs)) in (0,) for j in range(segs)]
+    for i in range(rings + 1):
+        for j in range(segs):
+            col_v[i * segs + j] = rib if on[j] and i < rings else col
+    col_v[rings * segs:] = rib
+    return V, np.array(F), col_v
+
+
 def pyramid_at(cx, cz, y, half, h, col, ang=0.0):
     m = trimesh.creation.cone(radius=half * 1.4142, height=h, sections=4)
     m.apply_transform(trimesh.transformations.rotation_matrix(-math.pi / 2, [1, 0, 0]))

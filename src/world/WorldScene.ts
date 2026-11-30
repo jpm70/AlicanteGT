@@ -518,6 +518,7 @@ export class WorldScene {
     const C = 30;
     for (const d of decks) {
       if (d.w <= 5 && d.p.some((q) => q[2] < -0.5)) continue;   // rampas de garaje/parking: el coche no baja por ellas
+      if (d.w <= 3.5) continue;                                 // pasarelas y pasos peatonales: el coche no sube por sus rampas (chocaba con sus pilares)
       for (let i = 0; i < d.p.length - 1; i++) {
         const [ax, az, ao] = d.p[i], [bx, bz, bo] = d.p[i + 1];
         const seg: DeckSeg = { tile: key, ax, az, ao, bx, bz, bo, hw: d.w / 2 + 0.3 };
