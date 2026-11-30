@@ -313,6 +313,10 @@ def tree_kind(tags, x, z):
     return 1 if h < 62 else 0
 
 
+UMB_BEACH = [0xefe6d0, 0xb8322f, 0x2d4f8c, 0xe0a526, 0x2f8a6a, 0xefe6d0]
+BOULEVARDS = ("Rambla de M", "Gran Via", "Gran Vía")      # bulevares con arbolado denso de hoja ancha (ficus), como en la Rambla real
+
+
 def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
     """Arbolado de calle cada ~15 m a ambos lados de las vías principales, solo sobre acera y lejos de edificios."""
     out = []; taken = [(a, b) for a, b, _ in existing]
@@ -326,7 +330,8 @@ def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
                     if (a - x) ** 2 + (b - z) ** 2 < 49: return False
         return True
     for r in road_lines:
-        if r["k"] not in ("primary", "secondary", "tertiary", "residential"): continue
+        boul = any((r.get("nm") or "").startswith(b_) for b_ in BOULEVARDS)
+        if r["k"] not in ("primary", "secondary", "tertiary", "residential") and not boul: continue
         pts = r["p"]; side_off = r["w"] / 2 + 0.95
         dist = 0.0; nxt = 6.0; side = 1
         for i in range(len(pts) - 1):
@@ -343,8 +348,8 @@ def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
                     pt = Point(px, pz)
                     if not walk_t.contains(pt): continue
                     if any(bshapes[k].distance(pt) < 2.2 for k in bidx.query(pt.buffer(2.2))): continue
-                    out.append([round(px, 2), round(pz, 2), tree_kind({}, px, pz)]); cell.setdefault((int(px // 8), int(pz // 8)), []).append((px, pz))
-                nxt += 15.0 + (int(abs(cx)) % 5)
+                    out.append([round(px, 2), round(pz, 2), 0 if boul else tree_kind({}, px, pz)]); cell.setdefault((int(px // 8), int(pz // 8)), []).append((px, pz))
+                nxt += (8.5 if boul else 15.0 + (int(abs(cx)) % 5))
             dist += L
     return out
 
@@ -675,7 +680,7 @@ def build_tile(args):
                     continue
                 if tu: continue
             road_geoms.append(LineString(pts).buffer(w / 2, cap_style=2, join_style=1))
-            road_lines.append({"id": e["id"], "rv": t.get("oneway") == "-1", "pk": park_policy(t, k), "k": k, "w": w, "ow": t.get("oneway") in ("yes", "1", "true", "-1"), "ln": int(t["lanes"]) if str(t.get("lanes", "")).isdigit() else 0,
+            road_lines.append({"id": e["id"], "nm": t.get("name", ""), "rv": t.get("oneway") == "-1", "pk": park_policy(t, k), "k": k, "w": w, "ow": t.get("oneway") in ("yes", "1", "true", "-1"), "ln": int(t["lanes"]) if str(t.get("lanes", "")).isdigit() else 0,
                                "p": [[round(x, 2), round(z, 2)] for x, z in pts]})
         elif k in WALK_W:
             walk_geoms.append(LineString(pts).buffer(WALK_W[k] / 2, cap_style=2, join_style=1))
@@ -836,7 +841,7 @@ def build_tile(args):
 
     # --- edificios ---
     wv, wf, wc, wu = [], [], [], []; rv, rf, rc = [], [], []
-    nwv = [0]; collid = []; lm_parts = []; castle_parts = []; lm_obst = []; styles = [0, 0, 0, 0]
+    nwv = [0]; collid = []; lm_parts = []; castle_parts = []; lm_obst = []; styles = [0, 0, 0, 0]; chiri = []; beach_taken = []
 
     def emit_ring(coords, ccw_outward, st, levels_f, col, ytop, ybase=None):
         ring = list(coords); rh_ = hf([c[0] for c in ring], [c[1] for c in ring]); s_acc = 0.0
@@ -927,7 +932,12 @@ def build_tile(args):
             if e["id"] == LM_MARQ: h = 13.0
             if e["id"] == LM_REGATAS: h = 7.5
             if e["id"] == LM_STATION: h = 11.0
-            h = max(3.0, min(h, 90.0)); levels_f = h / FLOOR
+            h = max(3.0, min(h, 90.0))
+            _nm = (t.get("name") or "").lower()
+            _chir = ("chiringuito" in _nm or "xiringuito" in _nm) and not is_lm
+            if _chir: h = min(h, 3.8)                                                                                     # chiringuito de playa: una planta
+            elif not is_lm and math.hypot(poly.centroid.x - SANTA_CRUZ[0], poly.centroid.y - SANTA_CRUZ[1]) < SANTA_CRUZ[2]: h = min(h, 9.6)   # Santa Cruz: casas de 1-3 plantas
+            levels_f = h / FLOOR
             st = style_for(levels, seed)
             col = hexrgb(WALL_COLS[seed % len(WALL_COLS)])
             if cfl and (cyear or cuse):
@@ -940,9 +950,10 @@ def build_tile(args):
             _c = poly.centroid
             if e["id"] in LM_COL: col = hexrgb(LM_COL[e["id"]])
             elif math.hypot(_c.x - SANTA_CRUZ[0], _c.y - SANTA_CRUZ[1]) < SANTA_CRUZ[2]:
-                col = hexrgb(SC_COLS[seed % len(SC_COLS)]); st = 2
+                col = hexrgb(SC_COLS[seed % len(SC_COLS)]); st = 2; rcol = hexrgb((0xb4684a, 0xa85a3c, 0xb9704f, 0x9c5238)[(seed >> 3) % 4])
             if e["id"] == LM_SOL: st = 1
             if e["id"] == LM_MERCAT: rcol = hexrgb(0xb7b0a0)
+            if _chir: col = hexrgb((0xf3ead6, 0xe9d8b4, 0xf1f1ec)[seed % 3]); rcol = hexrgb(0x9c7a52); st = 2; chiri.append((poly.centroid.x, poly.centroid.y))
             styles[st] += 1
             ext = list(poly.exterior.coords)
             rh = hf([c[0] for c in ext], [c[1] for c in ext]); ytop = float(rh.max()) + h
@@ -1409,6 +1420,26 @@ def build_tile(args):
             for sd, (s0, s1) in ((1, (A1, B1)), (-1, (A2, B2))):
                 det.quad([(s0[0], yb_, s0[1]), (s1[0], yb_, s1[1]), (s1[0], yt, s1[1]), (s0[0], yt, s0[1])], (-uz * sd, 0.0, ux * sd), RISER)
 
+    # --- playa: sombrillas y tumbonas alrededor de cada chiringuito (solo sobre arena: cota baja, fuera de calzada y de edificios) ---
+    for (kx, kz) in chiri:
+        for n_ in range(26):
+            hh_ = int(hashlib.md5(f"b{round(kx)}_{round(kz)}_{n_}".encode()).hexdigest()[:8], 16)
+            a_ = (hh_ % 628) / 100.0; r_ = 9.0 + ((hh_ >> 10) % 190) / 10.0
+            px, pz = kx + math.cos(a_) * r_, kz + math.sin(a_) * r_
+            if not (x0 <= px < x1 and z0 <= pz < z1): continue
+            gy_ = float(hf(px, pz))
+            if gy_ < 0.3: continue                                                                                     # no sobre el agua
+            pt_ = Point(px, pz)
+            if not roads_t.is_empty and roads_t.distance(pt_) < 2.5: continue
+            if bidx is not None and any(bshapes[k_].distance(pt_) < 2.5 for k_ in bidx.query(pt_.buffer(2.5))): continue
+            if any(math.hypot(px - q[0], pz - q[1]) < 4.5 for q in beach_taken): continue
+            beach_taken.append((px, pz)); uc = UMB_BEACH[(hh_ >> 16) % len(UMB_BEACH)]
+            lm_parts.append(box_at(px, pz, gy_, gy_ + 2.2, 0.05, 0.05, 0.0, hexrgb(0x8a8f96)))
+            m_ = trimesh.creation.cone(radius=1.35, height=0.5, sections=8)
+            m_.apply_transform(trimesh.transformations.rotation_matrix(-math.pi / 2, [1, 0, 0])); m_.apply_translation([px, gy_ + 2.0, pz])
+            V_ = np.asarray(m_.vertices); lm_parts.append((V_, np.asarray(m_.faces), np.tile(hexrgb(uc), (len(V_), 1))))
+            for sg in (-1, 1):
+                lm_parts.append(box_at(px + sg * 0.9, pz + 0.5, gy_, gy_ + 0.28, 0.7, 1.8, 0.2 * sg, hexrgb(0xf4f1e8)))                               # tumbonas
     # --- fuentes con estatua ---
     stone_c = hexrgb(0xd9d3c3); water_c = hexrgb(0x4aa3d6); bronze_c = hexrgb(0x6b5a3a)
     for (fx, fz, R, sc, star, fid) in FOUNTAINS:
