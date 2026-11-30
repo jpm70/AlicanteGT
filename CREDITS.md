@@ -1,0 +1,13 @@
+# Créditos de referencias visuales
+
+El modelado de monumentos de Alicante GT se ha hecho a mano (geometría propia) tomando como **referencia visual** fotografías libres.
+No se incluye ninguna de esas imágenes en el juego; aquí se acredita a sus autores.
+
+| Edificio | Fotografía (Wikimedia Commons) | Autor | Licencia |
+|---|---|---|---|
+| Mercado Central | «Alicante - Mercado Central 1.jpg», «Central Market, Avinguda Alfons el Savi, Alicante, 16 July 2016.JPG» | ver cada ficha | CC0 / CC BY 3.0 |
+| Concatedral de San Nicolás | «Concatedral San Nicolás fachada.jpg» | User:El fosilmaníaco | CC BY-SA 3.0 es |
+| Basílica de Santa María | «Alicante. 7. Fachada de la Iglesia de Santa María.jpg» | Guías Arco | Dominio público |
+| Castillo de Santa Bárbara | «Alicante Castillo de Santa Bárbara 01.jpg» | User:Helmlechner | CC BY-SA 4.0 |
+
+Las fotografías de la Plaza de los Luceros, la Explanada y el Ayuntamiento fueron aportadas por el autor del proyecto como referencia.

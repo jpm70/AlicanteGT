@@ -90,7 +90,7 @@ def build_decks(deck_ways, hf, tile, roads_ground):
         if len(S) < 2: continue
         off = offset_fn(w_["kind"], w_["layer"], total, w_.get("foot", False))
         o = [off(s) for (_, _, s) in S]
-        drive_polys.append(LineString(w_["pts"]).buffer(w / 2 + 0.2, cap_style=2, join_style=1))
+        if not w_.get("foot"): drive_polys.append(LineString(w_["pts"]).buffer(w / 2 + 0.2, cap_style=2, join_style=1))   # las pasarelas peatonales no son calzada: el coche no sube por sus rampas
         if w_["kind"] == "tunnel": tunnel_zone.append(LineString(w_["pts"]).buffer(w / 2 + 1.6, cap_style=1, join_style=1))
         # tangentes y normales
         T = []
@@ -172,10 +172,9 @@ def build_decks(deck_ways, hf, tile, roads_ground):
                 ang = -math.atan2(t[1], t[0])
                 if w_.get("foot"):
                     struct.add_parts([box_at(x, z, gg - 0.3, gg + oo - 0.9, 0.7, 0.7, ang, CONC)])
-                    obst.append({"id": -5, "h": 6, "p": [[round(x + 0.5 * math.cos(a * math.pi / 4), 2), round(z + 0.5 * math.sin(a * math.pi / 4), 2)] for a in range(9)]})
-                    continue
+                    continue                                   # sin colisión: son postes finos bajo una rampa peatonal y a veces caen en mitad de la calzada (el coche se quedaba clavado)
                 struct.add_parts([box_at(x, z, gg - 0.3, gg + oo - 0.9, 1.7, 1.5, ang, CONC)])
-                obst.append({"id": -5, "h": 6, "p": [[round(x + 0.95 * math.cos(a * math.pi / 4), 2), round(z + 0.95 * math.sin(a * math.pi / 4), 2)] for a in range(9)]})
+                # sin colisión: el pilar está bajo el eje del tablero y la colisión es 2D, así que bloqueaba al coche que cruza POR ENCIMA del puente
     hole = unary_union(holes) if holes else None
     drive = unary_union(drive_polys) if drive_polys else None
     tzone = unary_union(tunnel_zone) if tunnel_zone else None
