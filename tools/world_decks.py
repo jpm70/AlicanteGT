@@ -33,8 +33,8 @@ def offset_fn(kind, layer, total, foot=False):
         if total < 2 * R: H *= total / (2 * R)
         return lambda s: H * _smooth(min(s, total - s) / R)
     if kind == "bridge":
-        H = min(5.4 * max(layer, 1), 11.0); R = 50.0
-        if total < 2 * R: H *= total / (2 * R)
+        H = min(5.4 * max(layer, 1), 11.0); R = min(50.0, total * 0.4)
+        H = min(H, max(R * 0.22, 0.0)) if total < 125 else H          # puentes cortos: altura limitada por una rampa razonable (<= ~22 %); los largos suben entero (el TRAM y las vías pasan por debajo)
         return lambda s: H * _smooth(min(s, total - s) / R)
     return lambda s: -min(SLOPE * min(s, total - s), MAX_DEPTH)
 
@@ -81,6 +81,11 @@ class _Mesh:
 def build_decks(deck_ways, hf, tile, roads_ground):
     """deck_ways: [{id,k,w,pts,kind,layer,ow,ln}] (todas las que tocan la tesela y sus vecinas).
     Devuelve dict(parts, hole, drive, decks, obst, marks) con la geometría de las vías propias de la tesela."""
+    # calzadas duplicadas (mismo puente dibujado dos veces con anchos distintos): se queda la más ancha, para que no sobresalgan muros y pretiles de la estrecha
+    def _same(a_, b_):
+        pa, pb = a_["pts"], b_["pts"]
+        return a_["kind"] == b_["kind"] and math.hypot(pa[0][0] - pb[0][0], pa[0][1] - pb[0][1]) < 6.0 and math.hypot(pa[-1][0] - pb[-1][0], pa[-1][1] - pb[-1][1]) < 6.0
+    deck_ways = [w_ for w_ in deck_ways if not any(o_ is not w_ and o_["w"] > w_["w"] and _same(w_, o_) for o_ in deck_ways)]
     x0, z0, x1, z1 = tile
     deck = _Mesh(); struct = _Mesh(); glow = _Mesh()
     holes, drive_polys, decks_json, obst, marks = [], [], [], [], []

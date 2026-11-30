@@ -315,6 +315,12 @@ def tree_kind(tags, x, z):
 
 
 UMB_BEACH = [0xefe6d0, 0xb8322f, 0x2d4f8c, 0xe0a526, 0x2f8a6a, 0xefe6d0]
+def _seg_dist(px, pz, a, b):
+    vx, vz = b[0] - a[0], b[1] - a[1]; L2 = vx * vx + vz * vz
+    t = 0.0 if L2 < 1e-9 else max(0.0, min(1.0, ((px - a[0]) * vx + (pz - a[1]) * vz) / L2))
+    return math.hypot(px - (a[0] + vx * t), pz - (a[1] + vz * t))
+
+
 WALL_STREETS = ("Jaume II", "Jaime II")      # calles con muro de piedra seca en el lado de la ladera
 BOULEVARDS = ("Rambla de M", "Gran Via", "Gran Vía")      # bulevares con arbolado denso de hoja ancha (ficus), como en la Rambla real
 
@@ -353,6 +359,36 @@ def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
                     out.append([round(px, 2), round(pz, 2), 0 if boul else tree_kind({}, px, pz)]); cell.setdefault((int(px // 8), int(pz // 8)), []).append((px, pz))
                 nxt += (8.5 if boul else 15.0 + (int(abs(cx)) % 5))
             dist += L
+    return out
+
+
+MARJAL = (5400.0, -3780.0, 520.0)      # Parque de La Marjal (Playa de San Juan): centro y radio (m); vegetación más densa y variada
+
+
+def park_vegetation(parks_t, x0, z0, x1, z1):
+    """Árboles dentro de parques y jardines (antes solo había césped liso): una cuadrícula con jitter, más densa y con más palmeras en La Marjal.
+    Devuelve [[x, z, tipo]] (tipo 1 = palmera, 0 = hoja ancha) de los que caen en la tesela, a >= 1,5 m del borde del parque."""
+    out = []
+    if parks_t is None or parks_t.is_empty: return out
+    for pg in polys_of(parks_t):
+        if pg.area < 120: continue
+        inner = pg.buffer(-1.5)
+        if inner.is_empty: continue
+        shapely.prepare(inner)
+        c = pg.centroid; marjal = math.hypot(c.x - MARJAL[0], c.y - MARJAL[1]) < MARJAL[2]
+        step = 8.0 if marjal else (10.5 if pg.area > 1500 else 12.5)
+        minx, minz, maxx, maxz = pg.bounds
+        gx = minx - (minx % step)
+        while gx < maxx:
+            gz = minz - (minz % step)
+            while gz < maxz:
+                hh = int(hashlib.md5(f"pv{round(gx)}_{round(gz)}".encode()).hexdigest()[:8], 16)
+                px = gx + (((hh % 1000) / 1000.0) - 0.5) * step * 0.95; pz = gz + ((((hh >> 10) % 1000) / 1000.0) - 0.5) * step * 0.95
+                if x0 <= px < x1 and z0 <= pz < z1 and (hh >> 20) % 100 < (88 if marjal else 70) and inner.contains(Point(px, pz)):
+                    palm = (hh >> 12) % 100 < (52 if marjal else 36)
+                    out.append([round(px, 2), round(pz, 2), 1 if palm else 0])
+                gz += step
+            gx += step
     return out
 
 
@@ -982,6 +1018,12 @@ def build_tile(args):
         lm_obst.append({"id": -5, "h": 3, "p": [[round(kx + 3.6 * math.cos(a_ * math.pi / 8), 2), round(kz + 3.6 * math.sin(a_ * math.pi / 8), 2)] for a_ in range(17)]})
     bshapes = [Polygon(b["p"]).buffer(0) for b in collid if len(b["p"]) >= 4]
     bidx = STRtree(bshapes) if bshapes else None
+    if True:                                                                                                            # arbolado de parques y jardines (no sobre edificios ni sobre otros árboles)
+        for pt_ in park_vegetation(parks_t, x0, z0, x1, z1):
+            q_ = Point(pt_[0], pt_[1])
+            if bidx is not None and any(bshapes[k_].distance(q_) < 2.0 for k_ in bidx.query(q_.buffer(2.0))): continue
+            if any(abs(pt_[0] - o_[0]) < 3.2 and abs(pt_[1] - o_[1]) < 3.2 for o_ in trees): continue
+            trees.append(pt_)
     if bidx is not None:
         trees += street_trees(road_lines, walk_t, trees, bshapes, bidx, x0, z0, x1, z1)
         lamps += street_lamps(road_lines, walk_t, trees, bshapes, bidx, lamps, x0, z0, x1, z1)
@@ -996,9 +1038,9 @@ def build_tile(args):
         parked = [parked[i_] for i_ in _keep]
         park_obst = [o_ for o_ in park_obst if not _tz.contains(Point(sum(q_[0] for q_ in o_["p"]) / len(o_["p"]), sum(q_[1] for q_ in o_["p"]) / len(o_["p"])))]
     # --- muros de contención de piedra seca (Av. Jaume II, lateral del castillo): del lado de la ladera, a ~1,7 m del bordillo ---
-    STONE = ([164, 154, 138, 255], [142, 133, 118, 255], [178, 168, 152, 255], [128, 120, 106, 255], [170, 160, 144, 255])
-    for r in road_lines:
-        if not any(k_ in (r.get("nm") or "") for k_ in WALL_STREETS): continue
+    STONE = ([198, 170, 122, 255], [170, 144, 102, 255], [214, 188, 142, 255], [150, 128, 92, 255], [184, 158, 114, 255], [222, 198, 154, 255], [160, 138, 100, 255])
+    wall_roads = [r_ for r_ in road_lines if any(k_ in (r_.get("nm") or "") for k_ in WALL_STREETS)]
+    for r in wall_roads:
         pw = r["p"]; off = r["w"] / 2 + 1.7
         for i in range(len(pw) - 1):
             ax_, az_ = pw[i]; bx_, bz_ = pw[i + 1]; L_ = math.hypot(bx_ - ax_, bz_ - az_)
@@ -1017,16 +1059,96 @@ def build_tile(args):
                     p1 = (ax_ + (bx_ - ax_) * t1 + nx_ * dfound * sd, az_ + (bz_ - az_) * t1 + nz_ * dfound * sd)
                     mx_, mz_ = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2
                     if not (x0 <= mx_ < x1 and z0 <= mz_ < z1): continue
+                    # nunca en la mediana: si la otra calzada de la avenida queda entre este punto y la ladera (o pegada), el muro sobra
+                    if any(o_ is not r and any(math.hypot(mx_ - o_["p"][m_][0], mz_ - o_["p"][m_][1]) < o_["w"] / 2 + 6.0 or _seg_dist(mx_, mz_, o_["p"][m_], o_["p"][m_ + 1]) < o_["w"] / 2 + 6.0 for m_ in range(len(o_["p"]) - 1)) for o_ in wall_roads): continue
                     hw_ = 3.0; g0 = float(hf(p0[0], p0[1])) - 0.4; g1 = float(hf(p1[0], p1[1])) - 0.4
-                    rows_ = max(2, int(hw_ // 0.8))
-                    for j_ in range(rows_):
-                        f0, f1 = j_ / rows_, (j_ + 1) / rows_
-                        hh_ = int(hashlib.md5(f"w{round(mx_)}_{round(mz_)}_{j_}".encode()).hexdigest()[:6], 16)
-                        det.quad([(p0[0], g0 + (hr_ + hw_ - 0.4 - g0) * f0, p0[1]), (p1[0], g1 + (hr_ + hw_ - 0.4 - g1) * f0, p1[1]),
-                                  (p1[0], g1 + (hr_ + hw_ - 0.4 - g1) * f1, p1[1]), (p0[0], g0 + (hr_ + hw_ - 0.4 - g0) * f1, p0[1])],
-                                 (-nx_ * sd, 0.0, -nz_ * sd), STONE[hh_ % len(STONE)])
+                    top_ = hr_ + hw_ - 0.4; nn_ = (-nx_ * sd, 0.0, -nz_ * sd)
+                    det.quad([(p0[0], g0, p0[1]), (p1[0], g1, p1[1]), (p1[0], top_, p1[1]), (p0[0], top_, p0[1])], nn_, [84, 78, 68, 255])          # llagas oscuras al fondo
+                    rows_ = max(4, int(round((top_ - min(g0, g1)) / 0.5)))
+                    for j_ in range(rows_):                                                                                                       # sillares de tamaño irregular con las hiladas a tresbolillo
+                        f0, f1 = (j_ + 0.05) / rows_, (j_ + 0.95) / rows_
+                        hj_ = int(hashlib.md5(f"w{round(mx_ * 3)}_{round(mz_ * 3)}_{j_}".encode()).hexdigest()[:8], 16)
+                        cut_ = 0.28 + ((hj_ % 100) / 100.0) * 0.44 if j_ % 2 == 0 else 0.72 - ((hj_ % 100) / 100.0) * 0.44
+                        for bi_, (ua, ub) in enumerate(((0.012, cut_ - 0.012), (cut_ + 0.012, 0.988))):
+                            hb_ = (hj_ >> (4 + bi_ * 3)) % 97
+                            ox_, oz_ = -nx_ * sd * 0.04, -nz_ * sd * 0.04
+                            ya0, yb0 = g0 + (g1 - g0) * ua, g0 + (g1 - g0) * ub
+                            xa_, za_ = p0[0] + (p1[0] - p0[0]) * ua + ox_, p0[1] + (p1[1] - p0[1]) * ua + oz_
+                            xb_, zb_ = p0[0] + (p1[0] - p0[0]) * ub + ox_, p0[1] + (p1[1] - p0[1]) * ub + oz_
+                            det.quad([(xa_, ya0 + (top_ - ya0) * f0, za_), (xb_, yb0 + (top_ - yb0) * f0, zb_), (xb_, yb0 + (top_ - yb0) * f1, zb_), (xa_, ya0 + (top_ - ya0) * f1, za_)],
+                                     nn_, STONE[hb_ % len(STONE)])
                     det.quad([(p0[0], hr_ + hw_ - 0.4, p0[1]), (p1[0], hr_ + hw_ - 0.4, p1[1]), (p1[0] + nx_ * 0.5 * sd, hr_ + hw_ - 0.4, p1[1] + nz_ * 0.5 * sd), (p0[0] + nx_ * 0.5 * sd, hr_ + hw_ - 0.4, p0[1] + nz_ * 0.5 * sd)],
-                             (0.0, 1.0, 0.0), [176, 160, 136, 255])                                                       # coronación
+                             (0.0, 1.0, 0.0), [206, 192, 164, 255])                                                       # coronación
+    # --- Av. Jovellanos / Jaume II: mediana con jardinera de hormigón y seto; en la playa del Postiguet, barrera de hormigón junto al tranvía, seto y barandilla azul ---
+    jov_obst = []; jparts = []
+    fam_roads = [r_ for r_ in road_lines if any(k_ in (r_.get("nm") or "") for k_ in ("Jovellanos", "Jaume II", "Jaime II")) and r_["k"] in ("primary", "secondary")]
+
+    def _near_pt(px, pz, pl):
+        best = (1e9, None, None)
+        for m_ in range(len(pl) - 1):
+            a_, b_ = pl[m_], pl[m_ + 1]; vx, vz = b_[0] - a_[0], b_[1] - a_[1]; L2 = vx * vx + vz * vz
+            if L2 < 1e-6: continue
+            t_ = max(0.0, min(1.0, ((px - a_[0]) * vx + (pz - a_[1]) * vz) / L2)); qx, qz = a_[0] + vx * t_, a_[1] + vz * t_
+            d_ = math.hypot(px - qx, pz - qz)
+            if d_ < best[0]: best = (d_, (qx, qz), (vx / math.sqrt(L2), vz / math.sqrt(L2)))
+        return best
+
+    def _jbox(cx, cz, dx, dz, y0, y1, ln, wd, col): jparts.append(box_at(cx, cz, y0, y1, ln, wd, -math.atan2(dz, dx), hexrgb(col)))
+
+    def _jobst(cx, cz, dx, dz, ln, wd, h):
+        nx2, nz2 = -dz, dx
+        jov_obst.append({"id": 0, "h": h, "p": [[round(cx + dx * a * ln / 2 + nx2 * b * wd / 2, 2), round(cz + dz * a * ln / 2 + nz2 * b * wd / 2, 2)] for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]})
+
+    for r in fam_roads:                                                                                    # mediana: jardinera blanca con seto entre las dos calzadas
+        pw = r["p"]
+        for i in range(len(pw) - 1):
+            ax_, az_ = pw[i]; bx_, bz_ = pw[i + 1]; L_ = math.hypot(bx_ - ax_, bz_ - az_)
+            if L_ < 1.0: continue
+            fx_, fz_ = (bx_ - ax_) / L_, (bz_ - az_) / L_
+            nb = max(1, int(L_ // 3.0))
+            for k_ in range(nb):
+                t_ = (k_ + 0.5) / nb; mx_, mz_ = ax_ + (bx_ - ax_) * t_, az_ + (bz_ - az_) * t_
+                if not (x0 <= mx_ < x1 and z0 <= mz_ < z1): continue
+                for o_ in fam_roads:
+                    if o_ is r or o_["id"] < r["id"]: continue
+                    d_, q_, dir_ = _near_pt(mx_, mz_, o_["p"])
+                    if q_ is None or d_ > 16.0 or d_ < 2.0 or abs(dir_[0] * fx_ + dir_[1] * fz_) < 0.9: continue
+                    gap = d_ - r["w"] / 2 - o_["w"] / 2; wd_ = max(0.7, min(1.6, gap - 0.3))
+                    cx_, cz_ = (mx_ + q_[0]) / 2, (mz_ + q_[1]) / 2; gy_ = float(hf(cx_, cz_)); ln_ = L_ / nb
+                    _jbox(cx_, cz_, fx_, fz_, gy_, gy_ + 0.55, ln_ + 0.05, wd_, 0xe6e3da)
+                    _jbox(cx_, cz_, fx_, fz_, gy_ + 0.55, gy_ + 1.1, ln_ - 0.15, wd_ * 0.7, 0x2f5f2f)
+                    _jobst(cx_, cz_, fx_, fz_, ln_, wd_, 1.3)
+                    break
+    if os.path.exists("public/world/tram.json"):                                                           # Postiguet: plataforma del tranvía entre la calzada y la playa
+        for ch in json.load(open("public/world/tram.json", encoding="utf-8"))["chains"]:
+            for i in range(len(ch["t"])):
+                if ch["t"][i]: continue
+                ax_, az_ = ch["p"][i]; bx_, bz_ = ch["p"][i + 1]; L_ = math.hypot(bx_ - ax_, bz_ - az_)
+                if L_ < 1.0 or not (430 < ax_ < 790 and -710 < az_ < -350): continue
+                fx_, fz_ = (bx_ - ax_) / L_, (bz_ - az_) / L_; nx_, nz_ = -fz_, fx_
+                nb = max(1, int(L_ // 2.0))
+                for k_ in range(nb):
+                    t_ = (k_ + 0.5) / nb; mx_, mz_ = ax_ + (bx_ - ax_) * t_, az_ + (bz_ - az_) * t_
+                    if not (x0 <= mx_ < x1 and z0 <= mz_ < z1): continue
+                    d_, q_, dir_ = min((_near_pt(mx_, mz_, o_["p"]) for o_ in fam_roads), key=lambda v_: v_[0], default=(1e9, None, None))
+                    if q_ is None or d_ > 22.0 or abs(dir_[0] * fx_ + dir_[1] * fz_) < 0.85: continue
+                    s_ = 1.0 if (q_[0] - mx_) * nx_ + (q_[1] - mz_) * nz_ > 0 else -1.0                    # lado de la calzada
+                    ln_ = L_ / nb; hh_ = int(hashlib.md5(f"jv{round(mx_ * 2)}_{round(mz_ * 2)}".encode()).hexdigest()[:6], 16)
+                    bx2, bz2 = mx_ + nx_ * s_ * 2.7, mz_ + nz_ * s_ * 2.7                                      # barrera de hormigón entre calzada y tranvía
+                    gb_ = float(hf(bx2, bz2))
+                    _jbox(bx2, bz2, fx_, fz_, gb_, gb_ + 0.85, ln_ + 0.04, 0.46, 0xd6d3c9); _jobst(bx2, bz2, fx_, fz_, ln_, 0.46, 0.9)
+                    hx_, hz_ = mx_ - nx_ * s_ * 3.7, mz_ - nz_ * s_ * 3.7; rx_, rz_ = mx_ - nx_ * s_ * 5.5, mz_ - nz_ * s_ * 5.5
+                    pt_h = Point(hx_, hz_)
+                    if (roads_t.is_empty or roads_t.distance(pt_h) > 1.5) and not (bidx is not None and any(bshapes[k2_].distance(pt_h) < 1.5 for k2_ in bidx.query(pt_h.buffer(1.5)))):
+                        gh_ = float(hf(hx_, hz_))
+                        if hh_ % 7 == 1: trees.append([round(hx_, 2), round(hz_, 2), 0])                                                      # plataneros del paseo
+                        if hh_ % 9 != 0:
+                            _jbox(hx_, hz_, fx_, fz_, gh_, gh_ + 0.4 + (hh_ % 5) * 0.12, ln_ + 0.02, 1.5, 0x2c5a2c)                            # seto
+                        gr_ = float(hf(rx_, rz_))
+                        _jbox(rx_, rz_, fx_, fz_, gr_ + 0.92, gr_ + 1.0, ln_ + 0.02, 0.07, 0x1a4f9e)                                        # barandilla azul: pasamanos, travesaño y poste
+                        _jbox(rx_, rz_, fx_, fz_, gr_ + 0.45, gr_ + 0.5, ln_ + 0.02, 0.05, 0x1a4f9e)
+                        if k_ % 2 == 0: _jbox(rx_, rz_, fx_, fz_, gr_, gr_ + 1.0, 0.07, 0.07, 0x1a4f9e)
+    if jparts: det.add_parts(jparts)
     # --- mobiliario urbano y terrazas (bancos, papeleras, contenedores, marquesinas…; mesas, sillas y sombrillas con gente sentada) ---
     fur_obst, seats = [], []
     try:
@@ -1579,7 +1701,7 @@ def build_tile(args):
         except OSError:
             if _try == 7: raise
             time.sleep(1.5)
-    json.dump({"tile": [tx, tz], "buildings": collid, "obstacles": tree_obst + sea_tiles + lm_obst + dk["obst"] + park_obst + wall_obst + poi_obst + fur_obst, "seats": seats, "parked": parked, "special": special, "roads": roads_out, "cross": crosswalks, "trees": trees, "lamps": lamps, "decks": dk["decks"], "streets": streets,
+    json.dump({"tile": [tx, tz], "buildings": collid, "obstacles": tree_obst + sea_tiles + lm_obst + dk["obst"] + park_obst + wall_obst + poi_obst + fur_obst + jov_obst, "seats": seats, "parked": parked, "special": special, "roads": roads_out, "cross": crosswalks, "trees": trees, "lamps": lamps, "decks": dk["decks"], "streets": streets,
                "drive": {"x0": x0, "z0": z0, "cell": DC, "nx": n, "nz": n, "bits": bits}, "walk": wbits}, open(f"{OUT}/{name}.json", "w"))
     ortho = 0
     src = f"{D}ortho_t/{name}.jpg"
@@ -1898,8 +2020,7 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
             def at(t, off): return mid[0] + dx * t + nx * off, mid[1] + dz * t + nz * off
             ed = (L_, a_, b_, mid, dx, dz, nx, nz)
             window_rows(lm_parts, ed, ytop, [(3.2, 2.6, 2.4, False)], 8.0, dark, margin=3.0)                                 # ventanas cuadradas de los dos cuerpos laterales
-            for sg in (-1, 1):                                                                                                # tramos de ventanas: se quita la zona central
-                pass
+            pass
             px, pz = at(0, 3.0); lm_parts.append(box_at(px, pz, gg - 0.3, ytop + 5.0, 8.5, 6.0, ang, gran))                  # pabellón central (granito) con el reloj
             px, pz = at(-9.5, 1.5); lm_parts.append(box_at(px, pz, gg + 4.6, ytop + 7.5, 9.0, 3.0, ang, glass))             # bloque de cristal izquierdo
             px, pz = at(10.5, 1.8); lm_parts.append(box_at(px, pz, gg + 4.6, ytop + 8.0, 9.0, 3.4, ang, glass2))           # bloque de cristal derecho (más alto)
