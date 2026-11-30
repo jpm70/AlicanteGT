@@ -314,6 +314,7 @@ def tree_kind(tags, x, z):
 
 
 UMB_BEACH = [0xefe6d0, 0xb8322f, 0x2d4f8c, 0xe0a526, 0x2f8a6a, 0xefe6d0]
+WALL_STREETS = ("Jaume II", "Jaime II")      # calles con muro de piedra seca en el lado de la ladera
 BOULEVARDS = ("Rambla de M", "Gran Via", "Gran Vía")      # bulevares con arbolado denso de hoja ancha (ficus), como en la Rambla real
 
 
@@ -990,6 +991,38 @@ def build_tile(args):
         _keep = [i_ for i_, p_ in enumerate(parked) if not _tz.contains(Point(p_[0], p_[1]))]
         parked = [parked[i_] for i_ in _keep]
         park_obst = [o_ for o_ in park_obst if not _tz.contains(Point(sum(q_[0] for q_ in o_["p"]) / len(o_["p"]), sum(q_[1] for q_ in o_["p"]) / len(o_["p"])))]
+    # --- muros de contención de piedra seca (Av. Jaume II, lateral del castillo): del lado de la ladera, a ~1,7 m del bordillo ---
+    STONE = ([164, 154, 138, 255], [142, 133, 118, 255], [178, 168, 152, 255], [128, 120, 106, 255], [170, 160, 144, 255])
+    for r in road_lines:
+        if not any(k_ in (r.get("nm") or "") for k_ in WALL_STREETS): continue
+        pw = r["p"]; off = r["w"] / 2 + 1.7
+        for i in range(len(pw) - 1):
+            ax_, az_ = pw[i]; bx_, bz_ = pw[i + 1]; L_ = math.hypot(bx_ - ax_, bz_ - az_)
+            if L_ < 0.5: continue
+            fx_, fz_ = (bx_ - ax_) / L_, (bz_ - az_) / L_; nx_, nz_ = -fz_, fx_
+            nb = max(1, int(L_ // 1.6))
+            for k_ in range(nb):
+                t0, t1 = k_ / nb, (k_ + 1) / nb
+                for sd in (1, -1):
+                    cxm, czm = ax_ + (bx_ - ax_) * (t0 + t1) / 2, az_ + (bz_ - az_) * (t0 + t1) / 2
+                    hr_ = float(hf(cxm, czm))
+                    vcx, vcz = CASTLE_GUESS[0] - cxm, CASTLE_GUESS[1] - czm                                                       # la ladera es el lado del castillo
+                    if math.hypot(vcx, vcz) > 650.0 or (vcx * nx_ + vcz * nz_) * sd <= 0: continue
+                    dfound = off
+                    p0 = (ax_ + (bx_ - ax_) * t0 + nx_ * dfound * sd, az_ + (bz_ - az_) * t0 + nz_ * dfound * sd)
+                    p1 = (ax_ + (bx_ - ax_) * t1 + nx_ * dfound * sd, az_ + (bz_ - az_) * t1 + nz_ * dfound * sd)
+                    mx_, mz_ = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2
+                    if not (x0 <= mx_ < x1 and z0 <= mz_ < z1): continue
+                    hw_ = 3.0; g0 = float(hf(p0[0], p0[1])) - 0.4; g1 = float(hf(p1[0], p1[1])) - 0.4
+                    rows_ = max(2, int(hw_ // 0.8))
+                    for j_ in range(rows_):
+                        f0, f1 = j_ / rows_, (j_ + 1) / rows_
+                        hh_ = int(hashlib.md5(f"w{round(mx_)}_{round(mz_)}_{j_}".encode()).hexdigest()[:6], 16)
+                        det.quad([(p0[0], g0 + (hr_ + hw_ - 0.4 - g0) * f0, p0[1]), (p1[0], g1 + (hr_ + hw_ - 0.4 - g1) * f0, p1[1]),
+                                  (p1[0], g1 + (hr_ + hw_ - 0.4 - g1) * f1, p1[1]), (p0[0], g0 + (hr_ + hw_ - 0.4 - g0) * f1, p0[1])],
+                                 (-nx_ * sd, 0.0, -nz_ * sd), STONE[hh_ % len(STONE)])
+                    det.quad([(p0[0], hr_ + hw_ - 0.4, p0[1]), (p1[0], hr_ + hw_ - 0.4, p1[1]), (p1[0] + nx_ * 0.5 * sd, hr_ + hw_ - 0.4, p1[1] + nz_ * 0.5 * sd), (p0[0] + nx_ * 0.5 * sd, hr_ + hw_ - 0.4, p0[1] + nz_ * 0.5 * sd)],
+                             (0.0, 1.0, 0.0), [176, 160, 136, 255])                                                       # coronación
     # --- mobiliario urbano y terrazas (bancos, papeleras, contenedores, marquesinas…; mesas, sillas y sombrillas con gente sentada) ---
     fur_obst, seats = [], []
     try:

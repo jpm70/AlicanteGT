@@ -1,5 +1,5 @@
 """Líneas del TRAM de Alicante del extracto OSM (Geofabrik, ODbL) -> public/world/tram.json
-chains: cadenas de vía (tram y light_rail, sin cocheras ni apartaderos) unidas por sus nodos: {p: [[x, z]...], t: [1 si el tramo que empieza en ese punto va en túnel]}
+chains: cadenas de vía (tram y light_rail, sin cocheras ni apartaderos) unidas por sus nodos: {p: [[x, z]...], t: [0 superficie, 1 túnel, 2 puente (viaducto)]}
 stops: paradas [x, z, nombre]. Metros locales. Uso: python tools/pbf_tram.py"""
 import json, os, sys
 import osmium
@@ -30,7 +30,7 @@ for o in fp:
         try: nd = [(n.ref, n.lat, n.lon) for n in o.nodes if n.location.valid()]
         except Exception: continue
         if len(nd) < 2 or not any(inside(la, lo) for _, la, lo in nd): continue
-        tun = 1 if (t.get("tunnel") in ("yes", "culvert") or (t.get("layer", "0").lstrip("-").isdigit() and int(t.get("layer", "0")) < 0)) else 0
+        tun = 1 if (t.get("tunnel") in ("yes", "culvert") or (t.get("layer", "0").lstrip("-").isdigit() and int(t.get("layer", "0")) < 0)) else (2 if t.get("bridge") in ("yes", "viaduct") else 0)   # 0 superficie, 1 túnel, 2 puente
         ways.append({"ids": [r for r, _, _ in nd], "pts": [xz(la, lo) for _, la, lo in nd], "tun": tun})
     elif o.is_node() and (t.get("railway") in ("tram_stop", "halt") or (t.get("railway") == "station" and t.get("light_rail") == "yes") or t.get("station") == "light_rail"):
         if inside(o.location.lat, o.location.lon):

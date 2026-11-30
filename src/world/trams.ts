@@ -6,7 +6,8 @@ import type { CarState } from '../types/game';
 /** Datos del TRAM de Alicante (public/world/tram.json, tools/pbf_tram.py): cadenas de vía, con el tramo en túnel marcado, y paradas. */
 export interface TramData { chains: { p: [number, number][]; t: number[] }[]; stops: [number, number, string][] }
 
-interface Chain { p: [number, number][]; t: number[]; cum: number[]; len: number; stops: number[] }
+interface Chain { p: [number, number][]; t: number[]; cum: number[]; len: number; stops: number[]; runs: [number, number][] }
+const BR_H = 5.4, BR_RAMP = 42;      // altura del viaducto (m) y longitud de las rampas de acceso
 interface Tram { chain: Chain; s: number; dir: 1 | -1; v: number; hold: number; lastStop: number }
 
 const CAR_LEN = 12.4, GAP = 0.5, CARS = 3, MAX_TRAMS = 5;
@@ -106,7 +107,13 @@ export class Trams {
     this.chains = d.chains.map((c) => {
       const cum = [0];
       for (let i = 1; i < c.p.length; i++) cum.push(cum[i - 1] + Math.hypot(c.p[i][0] - c.p[i - 1][0], c.p[i][1] - c.p[i - 1][1]));
-      return { p: c.p, t: c.t, cum, len: cum[cum.length - 1], stops: [] };
+      const runs: [number, number][] = [];                                       // tramos en puente (flag 2) como [s0, s1]
+      for (let i = 0; i < c.t.length; i++) {
+        if (c.t[i] !== 2) continue;
+        const last = runs[runs.length - 1];
+        if (last && Math.abs(last[1] - cum[i]) < 0.5) last[1] = cum[i + 1]; else runs.push([cum[i], cum[i + 1]]);
+      }
+      return { p: c.p, t: c.t, cum, len: cum[cum.length - 1], stops: [], runs };
     });
     this.stops = d.stops;
     for (const [sx, sz] of d.stops) {                                     // cada parada, en la cadena que pasa a menos de 12 m
@@ -117,7 +124,7 @@ export class Trams {
           const ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez;
           const t = l2 > 0 ? Math.max(0, Math.min(1, ((sx - ax) * ex + (sz - az) * ez) / l2)) : 0;
           const dd = Math.hypot(sx - (ax + ex * t), sz - (az + ez * t));
-          if (dd < 12 && (!best || dd < best.d) && !c.t[i]) best = { c, s: c.cum[i] + t * Math.sqrt(l2), d: dd };
+          if (dd < 12 && (!best || dd < best.d) && !c.t[i] && this.elev(c, c.cum[i]) < 0.3) best = { c, s: c.cum[i] + t * Math.sqrt(l2), d: dd };
         }
       }
       if (best) best.c.stops.push(best.s);
@@ -138,10 +145,34 @@ export class Trams {
     };
     const STEP = 3;
     for (const c of this.chains) {
-      let prev: { x: number; z: number; nx: number; nz: number; y: number } | null = null, prevTun = true;
+      let prev: { x: number; z: number; nx: number; nz: number; y: number } | null = null, prevTun = true, nextPier = 0;
       for (let s = 0; s <= c.len + 1e-6; s += STEP) {
         const { x, z, tx, tz, tun } = this.sample(c, Math.min(s, c.len));
-        const nx = -tz, nz = tx, y = heightAt(x, z) + 0.09;
+        const ev = this.elev(c, Math.min(s, c.len));
+        const nx = -tz, nz = tx, y = heightAt(x, z) + 0.09 + ev;
+        if (prev && !tun && !prevTun && ev > 0.25) {                                                      // losa del viaducto: calzada, laterales, subtablero y pretiles
+          const hw = 2.5, CONC = 0xa8a59d, CONC_D = 0x7f7c75;
+          const q = (a: number[], b: number[], c2: number[], d2: number[], hex: number) => {
+            const cc = new THREE.Color(hex), base = pos.length / 3;
+            for (const v of [a, b, c2, d2]) { pos.push(v[0], v[1], v[2]); col.push(cc.r, cc.g, cc.b); }
+            idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+          };
+          strip(prev.x, prev.z, x, z, nx, nz, hw * 2, prev.y - 0.04, y - 0.04, CONC);
+          for (const sd of [-1, 1]) {
+            const ax = prev.x + prev.nx * hw * sd, az = prev.z + prev.nz * hw * sd, bx = x + nx * hw * sd, bz = z + nz * hw * sd;
+            q([ax, prev.y - 1.0, az], [bx, y - 1.0, bz], [bx, y - 0.04, bz], [ax, prev.y - 0.04, az], CONC_D);                    // costado
+            q([ax, prev.y - 0.04, az], [bx, y - 0.04, bz], [bx, y + 0.8, bz], [ax, prev.y + 0.8, az], CONC);                      // pretil exterior
+          }
+          q([prev.x - prev.nx * hw, prev.y - 1.0, prev.z - prev.nz * hw], [prev.x + prev.nx * hw, prev.y - 1.0, prev.z + prev.nz * hw], [x + nx * hw, y - 1.0, z + nz * hw], [x - nx * hw, y - 1.0, z - nz * hw], CONC_D);   // subtablero
+          if (s >= nextPier && ev > 1.8) {                                                                // pilares cada ~15 m
+            nextPier = s + 15;
+            const g = heightAt(x, z), w = 0.55;
+            for (const [ox, oz] of [[1, 1], [1, -1], [-1, -1], [-1, 1]]) {
+              const x0 = x + nx * w * ox + tx * w * oz, z0 = z + nz * w * ox + tz * w * oz, x1 = x + nx * w * -oz + tx * w * ox, z1 = z + nz * w * -oz + tz * w * ox;
+              q([x0, g - 0.3, z0], [x1, g - 0.3, z1], [x1, y - 1.0, z1], [x0, y - 1.0, z0], CONC_D);
+            }
+          }
+        }
         if (prev && !tun && !prevTun) {
           strip(prev.x, prev.z, x, z, nx, nz, 2.9, prev.y, y, 0x58544f);
           for (const k of [0.3, 1.0, 1.7, 2.4]) {                                                          // traviesas de hormigón
@@ -193,13 +224,23 @@ export class Trams {
     return best;
   }
 
+  /** Elevación del carril sobre el terreno (m): 0 en superficie; en un viaducto sube con rampas suaves a ambos lados. */
+  private elev(c: Chain, s: number): number {
+    let h = 0;
+    for (const [a, b] of c.runs) {
+      const d = s < a ? a - s : s > b ? s - b : 0;
+      if (d < BR_RAMP) { const t = 1 - d / BR_RAMP; h = Math.max(h, BR_H * t * t * (3 - 2 * t)); }
+    }
+    return h;
+  }
+
   /** Posición, rumbo y bandera de túnel de la cadena a distancia s. */
   private sample(c: Chain, s: number): { x: number; z: number; tx: number; tz: number; tun: boolean } {
     let i = 0;
     while (i < c.cum.length - 2 && c.cum[i + 1] < s) i++;
     const [ax, az] = c.p[i], [bx, bz] = c.p[i + 1];
     const sl = c.cum[i + 1] - c.cum[i] || 1, t = Math.max(0, Math.min(1, (s - c.cum[i]) / sl));
-    return { x: ax + (bx - ax) * t, z: az + (bz - az) * t, tx: (bx - ax) / sl, tz: (bz - az) / sl, tun: !!c.t[i] };
+    return { x: ax + (bx - ax) * t, z: az + (bz - az) * t, tx: (bx - ax) / sl, tz: (bz - az) / sl, tun: c.t[i] === 1 };
   }
 
   private spawn(px: number, pz: number) {
@@ -241,7 +282,7 @@ export class Trams {
       {
         const fx = head.tx * t.dir, fz = head.tz * t.dir;
         const rx = px - head.x, rz = pz - head.z, ahead = rx * fx + rz * fz, side = Math.abs(rx * -fz + rz * fx);
-        if (ahead > 0 && ahead < 100 && side < 2.9) target = Math.min(target, Math.sqrt(2 * 1.1 * Math.max(0, ahead - 10)));   // frenada cómoda (1,1 m/s²) hasta quedar a 10 m
+        if (ahead > 0 && ahead < 100 && side < 2.9 && this.elev(t.chain, t.s) < 1.5) target = Math.min(target, Math.sqrt(2 * 1.1 * Math.max(0, ahead - 10)));   // frenada cómoda (1,1 m/s²) hasta quedar a 10 m
       }
       if (t.hold > 0) { t.hold -= dt; target = 0; }
       if (toEnd < 4.5 && t.v < 0.8) { t.dir = (t.dir * -1) as 1 | -1; t.hold = 10; t.lastStop = -1; }
@@ -258,10 +299,11 @@ export class Trams {
         const q = this.sample(t.chain, Math.max(0, Math.min(t.chain.len, s)));
         if (out || q.tun) { this.mesh.setMatrixAt(n, this.zero); this.decal.setMatrixAt(n, this.zero); n++; continue; }   // bajo tierra: no se ve
         const fx = q.tx * t.dir, fz = q.tz * t.dir;
-        const yf = heightAt(q.x + fx * 4, q.z + fz * 4), yb = heightAt(q.x - fx * 4, q.z - fz * 4);
+        const sc_ = Math.max(0, Math.min(t.chain.len, s));
+        const yf = heightAt(q.x + fx * 4, q.z + fz * 4) + this.elev(t.chain, Math.max(0, Math.min(t.chain.len, sc_ + t.dir * 4))), yb = heightAt(q.x - fx * 4, q.z - fz * 4) + this.elev(t.chain, Math.max(0, Math.min(t.chain.len, sc_ - t.dir * 4)));
         this.tmpE.set(-Math.atan2(yf - yb, 8), Math.atan2(fx, fz), 0);
         this.tmpQ.setFromEuler(this.tmpE);
-        this.tmpM.compose(this.tmpV.set(q.x, heightAt(q.x, q.z) + 0.12, q.z), this.tmpQ, new THREE.Vector3(1, 1, 1));
+        this.tmpM.compose(this.tmpV.set(q.x, heightAt(q.x, q.z) + this.elev(t.chain, sc_) + 0.12, q.z), this.tmpQ, new THREE.Vector3(1, 1, 1));
         this.mesh.setMatrixAt(n, this.tmpM); this.decal.setMatrixAt(n, this.tmpM); n++;
       }
     }
@@ -281,7 +323,7 @@ export class Trams {
         const s = t.s - t.dir * (k * (CAR_LEN + GAP) + CAR_LEN / 2);
         if (s < 0 || s > t.chain.len) continue;
         const q = this.sample(t.chain, s);
-        if (q.tun || Math.abs(q.x - cx) > CAR_LEN || Math.abs(q.z - cz) > CAR_LEN) continue;
+        if (q.tun || Math.abs(q.x - cx) > CAR_LEN || Math.abs(q.z - cz) > CAR_LEN || this.elev(t.chain, s) > 1.5) continue;   // en el viaducto va por encima del coche
         const fx = q.tx * t.dir, fz = q.tz * t.dir;
         for (const po of [-1.7, 0, 1.7]) for (const to of [-4.6, -1.5, 1.5, 4.6]) {
           const ax = cx + pfx * po, az = cz + pfz * po, bx = q.x + fx * to, bz = q.z + fz * to;

@@ -37,7 +37,7 @@ const BUS_TARGET = 5;
 /** Colores de carrocería: mucho blanco, gris, plata y negro, como en la calle. */
 const PAINT = [0xf2f2f0, 0xf2f2f0, 0xe4e6e8, 0xb9bec3, 0xb9bec3, 0x6d7278, 0x2a2c30, 0x2a2c30, 0x9c2b2b, 0x2d4f8c, 0x5b6b4f, 0xc8b79a];
 const TAXI_PAINT = 0xf4f4f0;
-const BUS_PAINT = 0xf3f3f1;                    // cuerpo blanco; el rojo de la librea va en los accesorios
+const BUS_PAINT = 0xcf0f1d;                    // los autobuses de Alicante son casi totalmente rojos (el blanco queda en logotipo, franja y techo)
 /** Variante de los coches aparcados según el tipo guardado en la tesela (0 turismo, 1 furgoneta, 2 pequeño) y el color. */
 const PARKED_CAR: VariantId[] = ['sedan', 'hatch', 'suv', 'hatch', 'sedan', 'suv', 'hatch', 'sedan', 'suv', 'hatch', 'sedan', 'hatch'];
 const SPEED: Record<string, number> = { trunk: 15, primary: 13, secondary: 11.5, tertiary: 10, residential: 7.5, unclassified: 7.5, living_street: 4.5, primary_link: 8, secondary_link: 8, tertiary_link: 7 };
