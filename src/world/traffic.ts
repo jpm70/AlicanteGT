@@ -369,6 +369,11 @@ export class Traffic {
     return 'van';
   }
 
+  /** Límite del mundo (m): los coches de la IA no salen de él (más allá no hay terreno y volaban). */
+  private bounds: [number, number, number, number] | null = null;
+  setBounds(x0: number, z0: number, x1: number, z1: number) { this.bounds = [x0, z0, x1, z1]; }
+  private outOfWorld(x: number, z: number, margin: number) { const b = this.bounds; return !!b && (x < b[0] + margin || x > b[2] - margin || z < b[1] + margin || z > b[3] - margin); }
+
   private spawn(px: number, pz: number, hx: number, hz: number) {
     for (let tries = 0; tries < 10; tries++) {
       const w = this.wayList[Math.floor(this.rnd() * this.wayList.length)];
@@ -381,6 +386,7 @@ export class Traffic {
         x: 0, z: 0, fx: 0, fz: 1, col: Math.floor(this.rnd() * PAINT.length), variant, len: VARIANT_LEN[variant], hold: 0, sig: 0, braking: false, rx: 0, rz: 0, ry: 0, rinit: false, uid: this.nextUid++, wait: 0, dwell: 0, haz: false,
       };
       this.place(a);
+      if (this.outOfWorld(a.x, a.z, 60)) continue;
       const dx = a.x - px, dz = a.z - pz, d = Math.hypot(dx, dz);
       if (d < 70 || d > 200) continue;
       if (d < 130 && (dx * hx + dz * hz) / d > 0.35) continue;             // no aparecen a la vista, delante del coche
@@ -552,6 +558,7 @@ export class Traffic {
           a.ry += d * (1 - Math.exp(-(settled ? 6 : 10) * dt));
         }
       }
+      if (this.outOfWorld(a.x, a.z, 25)) continue;                         // llegó al borde del mundo: desaparece
       keep.push(a);
     }
     this.agents = keep;
