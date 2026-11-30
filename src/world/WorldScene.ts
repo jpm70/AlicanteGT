@@ -338,6 +338,7 @@ export class WorldScene {
     setDem(dem);
     this.collision = new CollisionWorld();
     this.collision.setBounds(manifest.tx[0] * TILE, manifest.tz[0] * TILE, (manifest.tx[1] + 1) * TILE, (manifest.tz[1] + 1) * TILE);
+    this.traffic.setBounds(manifest.tx[0] * TILE, manifest.tz[0] * TILE, (manifest.tx[1] + 1) * TILE, (manifest.tz[1] + 1) * TILE);
     onProgress?.('Cargando el barrio…');
     await this.ensureTile(Math.floor(startX / TILE), Math.floor(startZ / TILE));
     this.streamTiles(startX, startZ);
