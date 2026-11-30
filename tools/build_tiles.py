@@ -50,7 +50,8 @@ FOUNTAINS = [  # (x, z, radio, escala, estrella, id colisión)
 ]
 LM_STATION = 20987191                      # Alacant Terminal (estación de tren)
 LM_TEATRO, LM_CARB = 264946784, 9210535760   # Teatro Principal y Casa Carbonell
-LM_COL_NEW = {LM_TEATRO: 0xe6d8b6, LM_CARB: 0xf3efe4}
+LM_MARQ, LM_REGATAS = 22749867, 33204932      # MARQ (Museo Arqueológico) y Real Club de Regatas
+LM_COL_NEW = {LM_TEATRO: 0xe6d8b6, LM_CARB: 0xf3efe4, LM_MARQ: 0xe9d9bb, LM_REGATAS: 0xe8c48a}
 LM_CHURCH = {22736202: 0xe6d9b8, 80695443: 0xe8dcc0, 33198270: 0xe9dcc0, 23904415: 0xe6dcc3, 86300369: 0xfaf8f2, 74336063: 0xe9dcc0}
 LM_COL[LM_STATION] = 0xe9d6a8
 LM_COL.update(LM_CHURCH)
@@ -923,6 +924,8 @@ def build_tile(args):
             if e["id"] == LM_MERCAT: h = 15.0
             if e["id"] == LM_AYTO: h = 20.0
             if e["id"] == LM_TEATRO: h = 17.0
+            if e["id"] == LM_MARQ: h = 13.0
+            if e["id"] == LM_REGATAS: h = 7.5
             if e["id"] == LM_STATION: h = 11.0
             h = max(3.0, min(h, 90.0)); levels_f = h / FLOOR
             st = style_for(levels, seed)
@@ -951,7 +954,7 @@ def build_tile(args):
             if rm is not None:
                 base = sum(len(a) for a in rv)
                 rv.append(np.asarray(rm.vertices)); rf.append(np.asarray(rm.faces) + base); rc.append(np.asarray(rm.visual.vertex_colors))
-            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB) or e["id"] in LM_CHURCH) and pi == 0:
+            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS) or e["id"] in LM_CHURCH) and pi == 0:
                 landmark_extras(e["id"], poly, rh, ytop, lm_parts, road_lines)
             collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in poly.exterior.coords]})
 
@@ -1223,13 +1226,22 @@ def build_tile(args):
             if L < 0.5: continue
             nx, nz = (ext[j][1] - ext[i][1]) / L, -(ext[j][0] - ext[i][0]) / L
             if nx * (mx - cx) + nz * (mz - cz) < 0: nx, nz = -nx, -nz
-            col = CON if i % 2 == 0 else CON2
+            col = (CON if i % 2 == 0 else CON2) if not bull else ([238, 226, 208, 255] if i % 2 == 0 else [230, 216, 196, 255])
             def P3(r, k, y): return (r[k][0], y, r[k][1])
             # muro exterior (de la cota del terreno al borde superior) con friso oscuro arriba
             det.quad([(ext[i][0], gy[i] - 0.5, ext[i][1]), (ext[j][0], gy[j] - 0.5, ext[j][1]), (ext[j][0], top - 1.4, ext[j][1]), (ext[i][0], top - 1.4, ext[i][1])], (nx, 0.0, nz), col)
             det.quad([P3(R_out, i, top - 1.4), P3(R_out, j, top - 1.4), P3(R_out, j, top), P3(R_out, i, top)], (nx, 0.0, nz), [120, 52, 40, 255] if bull else [70, 74, 82, 255])
+            if bull:                                                                                       # dos filas de huecos en arco (planta baja y galería)
+                kk = max(1, int(L // 3.8))
+                for r_ in range(kk):
+                    t0, t1 = (r_ + 0.22) / kk, (r_ + 0.78) / kk
+                    xa, za = ext[i][0] + (ext[j][0] - ext[i][0]) * t0 + nx * 0.04, ext[i][1] + (ext[j][1] - ext[i][1]) * t0 + nz * 0.04
+                    xb, zb = ext[i][0] + (ext[j][0] - ext[i][0]) * t1 + nx * 0.04, ext[i][1] + (ext[j][1] - ext[i][1]) * t1 + nz * 0.04
+                    ya_, yb_ = gy[i] + (gy[j] - gy[i]) * t0, gy[i] + (gy[j] - gy[i]) * t1
+                    for (o0, o1) in ((0.4, 4.4), (top - gy[i] - 8.4, top - gy[i] - 4.6)):
+                        det.quad([(xa, ya_ + o0, za), (xb, yb_ + o0, zb), (xb, yb_ + o1, zb), (xa, ya_ + o1, za)], (nx, 0.0, nz), [66, 48, 40, 255])
             # cubierta: de la cornisa hacia dentro, algo más baja
-            det.quad([P3(R_out, i, top), P3(R_out, j, top), P3(R_roof, j, top - 2.2), P3(R_roof, i, top - 2.2)], (-nx * 0.3, 1.0, -nz * 0.3), [214, 214, 210, 255] if not bull else [176, 84, 62, 255])
+            det.quad([P3(R_out, i, top), P3(R_out, j, top), P3(R_roof, j, top - 2.2), P3(R_roof, i, top - 2.2)], (-nx * 0.3, 1.0, -nz * 0.3), [214, 214, 210, 255] if not bull else [196, 94, 56, 255])
             # gradas altas, pasillo y gradas bajas (colores a franjas)
             yt1 = top - 3.0; ym = yp + (yt1 - yp) * 0.5; yw = ym - 0.2
             sc = SEAT[(i // 2) % len(SEAT)] if not bull else [206, 186, 150, 255]
@@ -1831,6 +1843,59 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
         wl, wd = math.hypot(*e1), math.hypot(*e2)
         lm_parts.append(box_at(bx_, bz_, ytop - 0.5, ytop + 11.0, wl * 0.45, wd * 0.62, ang_r, ochre))
         lm_parts.append(box_at(bx_, bz_, ytop + 11.0, ytop + 11.8, wl * 0.45 + 0.8, wd * 0.62 + 0.8, ang_r, lite))
+    elif eid == LM_MARQ:
+        # MARQ (antiguo Hospital Provincial, 1930): sillería crema, dos torres cuadradas con loggia de arcos y balaustrada, pórtico de cuatro columnas con escalinata,
+        # balcón sobre el pórtico y panel de azulejo (referencia: fotos libres de Wikimedia Commons, dominio público).
+        cream = hexrgb(0xe9d9bb); lite = hexrgb(0xf3ead2); dark = hexrgb(0x3c4046); stone = hexrgb(0xcdb98f); roofc = hexrgb(0x3f3a36); tile = hexrgb(0x5b7fb5)
+        wall_slab(poly, ytop, cream, lm_parts)
+        edges = edge_list(poly)
+        for e in edges:
+            if e[0] < 6.0: continue
+            ang = -math.atan2(e[5], e[4])
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.4, e[3][1] + e[7] * 0.4, ytop - 1.2, ytop - 0.3, e[0] + 0.4, 0.8, ang, lite))                    # cornisa
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.3, e[3][1] + e[7] * 0.3, ytop - 0.3, ytop + 0.7, e[0], 0.25, ang, lite))                          # balaustrada
+            window_rows(lm_parts, e, ytop, [(2.4, 3.4, 1.4, False), (7.4, 3.0, 1.3, False)], 4.2, dark, frame=lite, margin=3.0)
+        fe = front_edge_of(poly, road_lines, min_len=15.0, near=140.0)
+        if fe:
+            a_, b_, mid, dx, dz, nx, nz = fe; L_ = math.hypot(b_[0] - a_[0], b_[1] - a_[1]); ang = -math.atan2(dz, dx); gg = float(hf(mid[0], mid[1]))
+            def at(t, off): return mid[0] + dx * t + nx * off, mid[1] + dz * t + nz * off
+            for sg in (-1, 1):                                                                                               # torres de esquina con loggia de tres arcos
+                tx_, tz_ = at(sg * min(L_ / 2 - 5.0, 20.0), 1.5)
+                lm_parts.append(box_at(tx_, tz_, gg - 0.3, ytop + 8.0, 7.0, 7.0, ang, cream))
+                lm_parts.append(box_at(tx_, tz_, ytop + 8.0, ytop + 8.7, 7.8, 7.8, ang, lite))
+                lm_parts.append(box_at(tx_ + nx * 0.2, tz_ + nz * 0.2, ytop + 8.7, ytop + 11.4, 6.4, 6.4, ang, cream))
+                for q in (-1.8, 0.0, 1.8):
+                    px, pz = tx_ + dx * q + nx * 3.45, tz_ + dz * q + nz * 3.45
+                    lm_parts.append(box_at(px, pz, ytop + 9.1, ytop + 11.0, 1.1, 0.25, ang, dark))
+                lm_parts.append(box_at(tx_ + nx * 0.2, tz_ + nz * 0.2, ytop + 11.4, ytop + 12.4, 7.0, 7.0, ang, lite))
+                for cx_, cz_ in ((-3.3, -3.3), (3.3, -3.3), (3.3, 3.3), (-3.3, 3.3)):
+                    lm_parts.append(pyramid_at(tx_ + dx * cx_ + nx * cz_, tz_ + dz * cx_ + nz * cz_, ytop + 12.4, 0.4, 1.2, lite, ang))
+            px, pz = at(0, 2.5); lm_parts.append(box_at(px, pz, gg - 0.3, ytop + 1.0, 14.0, 5.0, ang, cream))                # cuerpo central
+            px, pz = at(0, 5.6); lm_parts.append(box_at(px, pz, ytop - 4.4, ytop - 3.6, 15.0, 1.6, ang, lite))               # entablamento del pórtico
+            for q in (-5.0, -1.7, 1.7, 5.0):
+                px, pz = at(q, 5.4); lm_parts.append(cyl_at(px, pz, gg - 0.1, ytop - 4.4, 0.55, lite, 12))                    # cuatro columnas
+            px, pz = at(0, 2.9); lm_parts.append(box_at(px, pz, gg - 0.3, gg + 5.6, 9.0, 0.3, ang, dark))                    # acceso
+            px, pz = at(0, 5.6); lm_parts.append(box_at(px, pz, ytop - 3.6, ytop - 2.4, 15.0, 0.5, ang, lite))               # balcón corrido
+            px, pz = at(0, 4.6); lm_parts.append(box_at(px, pz, ytop + 1.0, ytop + 4.2, 3.4, 1.2, ang, lite))                # remate central
+            px, pz = at(0, 5.3); lm_parts.append(box_at(px, pz, ytop + 1.4, ytop + 3.6, 2.2, 0.2, ang, tile))               # panel de azulejo
+            px, pz = at(0, 4.6); lm_parts.append(box_at(px, pz, ytop + 4.2, ytop + 4.9, 3.8, 1.6, ang, roofc))                # tejadillo oscuro
+            for si in range(5):
+                px, pz = at(0, 8.4 + (4 - si) * 0.6); lm_parts.append(box_at(px, pz, gg - 0.3, gg + 0.2 * (si + 1), 11.0, 0.7, ang, stone))
+    elif eid == LM_REGATAS:
+        # Real Club de Regatas (1889): muro amarillo albero con grandes huecos en arco enmarcados en blanco, sillares en las esquinas y balaustrada de óculos.
+        ochre = hexrgb(0xe8c48a); white = hexrgb(0xf4efe4); stone = hexrgb(0xd9c9a4); dark = hexrgb(0x2f3438)
+        wall_slab(poly, ytop, ochre, lm_parts)
+        for e in edge_list(poly):
+            if e[0] < 5.0: continue
+            ang = -math.atan2(e[5], e[4]); gm = float(hf(e[3][0], e[3][1]))
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.45, e[3][1] + e[7] * 0.45, ytop - 1.0, ytop - 0.2, e[0] + 0.4, 0.8, ang, white))                  # cornisa con dentículos
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.3, e[3][1] + e[7] * 0.3, ytop - 0.2, ytop + 0.9, e[0], 0.3, ang, white))                           # balaustrada
+            k = max(1, int((e[0] - 2.0) // 5.5))
+            for j in range(k):
+                t = (1.0 + (j + 0.5) * (e[0] - 2.0) / k) / e[0]
+                px, pz = e[1][0] + (e[2][0] - e[1][0]) * t + e[6] * 0.4, e[1][1] + (e[2][1] - e[1][1]) * t + e[7] * 0.4
+                lm_parts.append(box_at(px, pz, gm + 0.5, ytop - 1.6, 3.4, 0.45, ang, white))                                                            # marco blanco del hueco
+                lm_parts.append(box_at(px + e[6] * 0.2, pz + e[7] * 0.2, gm + 0.9, ytop - 2.0, 2.7, 0.2, ang, dark))                                   # reja
     elif eid == LM_CARB:
         # Casa Carbonell (1925, modernista-ecléctica): fachada blanca con pilastras, balcones de forja, cúpula central con linterna y torreones con casquete
         # (referencia: fotos libres de Wikimedia Commons, CC0).

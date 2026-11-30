@@ -12,5 +12,8 @@ No se incluye ninguna de esas imágenes en el juego; aquí se acredita a sus aut
 | Estación Alacant Terminal | «Alicante - Estación de Alicante Terminal 1.jpg» (CC0, User:Zarateman); «Estacion-Alicante-Terminal-ADIF.jpg» (User:FDV) | ver cada ficha | CC0 / CC BY-SA 4.0 |
 | Teatro Principal | «Alicante - Teatro Principal 7.jpg» | User:Zarateman | CC0 |
 | Casa Carbonell | «Alicante - Casa Carbonell 06.jpg» | User:Zarateman | CC0 |
+| MARQ | «Fachada principal del Museo Arquológico Provincial de Alicante.jpg», «MARQ Alacant.JPG» (User:Joanbanjo) | ver cada ficha | Dominio público |
+| Plaza de Toros | «J29 473 Plaza de Toros.jpg» (vista aérea) | User:Falk2 | CC BY-SA 4.0 |
+| Real Club de Regatas | «Alicante - Real Club de Regatas 2.jpg» | User:Zarateman | CC0 |
 
 Las fotografías de la Plaza de los Luceros, la Explanada y el Ayuntamiento fueron aportadas por el autor del proyecto como referencia.
