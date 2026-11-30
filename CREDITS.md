@@ -9,5 +9,8 @@ No se incluye ninguna de esas imágenes en el juego; aquí se acredita a sus aut
 | Concatedral de San Nicolás | «Concatedral San Nicolás fachada.jpg» | User:El fosilmaníaco | CC BY-SA 3.0 es |
 | Basílica de Santa María | «Alicante. 7. Fachada de la Iglesia de Santa María.jpg» | Guías Arco | Dominio público |
 | Castillo de Santa Bárbara | «Alicante Castillo de Santa Bárbara 01.jpg» | User:Helmlechner | CC BY-SA 4.0 |
+| Estación Alacant Terminal | «Alicante - Estación de Alicante Terminal 1.jpg» (CC0, User:Zarateman); «Estacion-Alicante-Terminal-ADIF.jpg» (User:FDV) | ver cada ficha | CC0 / CC BY-SA 4.0 |
+| Teatro Principal | «Alicante - Teatro Principal 7.jpg» | User:Zarateman | CC0 |
+| Casa Carbonell | «Alicante - Casa Carbonell 06.jpg» | User:Zarateman | CC0 |
 
 Las fotografías de la Plaza de los Luceros, la Explanada y el Ayuntamiento fueron aportadas por el autor del proyecto como referencia.

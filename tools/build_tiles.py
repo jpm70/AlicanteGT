@@ -49,9 +49,12 @@ FOUNTAINS = [  # (x, z, radio, escala, estrella, id colisión)
     (-260.0, -21.0, 3.2, 0.9, False, -4),     # Fuente de la Aguadora
 ]
 LM_STATION = 20987191                      # Alacant Terminal (estación de tren)
+LM_TEATRO, LM_CARB = 264946784, 9210535760   # Teatro Principal y Casa Carbonell
+LM_COL_NEW = {LM_TEATRO: 0xe6d8b6, LM_CARB: 0xf3efe4}
 LM_CHURCH = {22736202: 0xe6d9b8, 80695443: 0xe8dcc0, 33198270: 0xe9dcc0, 23904415: 0xe6dcc3, 86300369: 0xfaf8f2, 74336063: 0xe9dcc0}
 LM_COL[LM_STATION] = 0xe9d6a8
 LM_COL.update(LM_CHURCH)
+LM_COL.update(LM_COL_NEW)
 LM_COL[138298706] = 0xf4f4f2                # ADDA, Auditori de la Diputació
 CASTLE_GUESS = (300.0, -600.0)            # cumbre del Benacantil
 
@@ -919,6 +922,8 @@ def build_tile(args):
             else: h = 10.5; levels = h / FLOOR
             if e["id"] == LM_MERCAT: h = 15.0
             if e["id"] == LM_AYTO: h = 20.0
+            if e["id"] == LM_TEATRO: h = 17.0
+            if e["id"] == LM_STATION: h = 11.0
             h = max(3.0, min(h, 90.0)); levels_f = h / FLOOR
             st = style_for(levels, seed)
             col = hexrgb(WALL_COLS[seed % len(WALL_COLS)])
@@ -946,7 +951,7 @@ def build_tile(args):
             if rm is not None:
                 base = sum(len(a) for a in rv)
                 rv.append(np.asarray(rm.vertices)); rf.append(np.asarray(rm.faces) + base); rc.append(np.asarray(rm.visual.vertex_colors))
-            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION) or e["id"] in LM_CHURCH) and pi == 0:
+            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB) or e["id"] in LM_CHURCH) and pi == 0:
                 landmark_extras(e["id"], poly, rh, ytop, lm_parts, road_lines)
             collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in poly.exterior.coords]})
 
@@ -1539,6 +1544,33 @@ def front_edge_of(poly, road_lines, min_len=8.0, near=90.0):
     return a_, b_, mid, dx, dz, nx, nz
 
 
+def edge_list(poly):
+    """[(L, a, b, mid, dx, dz, nx, nz)] con la normal hacia fuera."""
+    pts = list(poly.exterior.coords)[:-1]; n_ = len(pts); cc = poly.centroid; out = []
+    for i in range(n_):
+        a_, b_ = pts[i], pts[(i + 1) % n_]; L_ = math.hypot(b_[0] - a_[0], b_[1] - a_[1])
+        if L_ < 0.3: continue
+        dx, dz = (b_[0] - a_[0]) / L_, (b_[1] - a_[1]) / L_; nx, nz = dz, -dx; mid = ((a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2)
+        if nx * (mid[0] - cc.x) + nz * (mid[1] - cc.y) < 0: nx, nz = -nx, -nz
+        out.append((L_, a_, b_, mid, dx, dz, nx, nz))
+    return out
+
+
+def window_rows(lm_parts, e, ytop, rows, spacing, col, frame=None, balcony=None, off=0.38, margin=1.2):
+    """Filas de ventanas sobre una arista: rows = [(distancia bajo ytop, alto, ancho, ¿balcón?)]. Una ventana por cada `spacing` m."""
+    L_, a_, b_, mid, dx, dz, nx, nz = e; ang = -math.atan2(dz, dx)
+    k = int((L_ - 2 * margin) // spacing)
+    for j in range(k):
+        t = (margin + (j + 0.5) * (L_ - 2 * margin) / k) / L_
+        px, pz = a_[0] + (b_[0] - a_[0]) * t + nx * off, a_[1] + (b_[1] - a_[1]) * t + nz * off
+        for (d_, h_, w_, bal) in rows:
+            lm_parts.append(box_at(px, pz, ytop - d_ - h_, ytop - d_, w_, 0.2, ang, col))
+            if frame is not None: lm_parts.append(box_at(px, pz, ytop - d_ + 0.02, ytop - d_ + 0.28, w_ + 0.5, 0.3, ang, frame))
+            if bal and balcony is not None:
+                lm_parts.append(box_at(px + nx * 0.4, pz + nz * 0.4, ytop - d_ - h_ - 0.05, ytop - d_ - h_ + 0.12, w_ + 0.9, 0.8, ang, frame if frame is not None else balcony))
+                lm_parts.append(box_at(px + nx * 0.78, pz + nz * 0.78, ytop - d_ - h_ + 0.12, ytop - d_ - h_ + 0.9, w_ + 0.9, 0.05, ang, balcony))
+
+
 def baroque_portal(lm_parts, mid, dx, dz, nx, nz, stone, dark, gold, wide=3.4, high=5.6):
     """Portada barroca: marco de piedra, puerta oscura, columnas salomónicas, entablamento, hornacina con imagen y frontón."""
     ang = -math.atan2(dz, dx); gg = float(hf(mid[0], mid[1])); lite = hexrgb(0xeadfc4)
@@ -1758,6 +1790,89 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
                     lm_parts.append(box_at(mid[0] + nx * (1.2 + (4 - st_i) * 0.55), mid[1] + nz * (1.2 + (4 - st_i) * 0.55), gg - 0.3, gg + 0.22 * (st_i + 1), 9.0, 0.6, angp, hexrgb(0xb5b0a4)))
     elif eid == LM_AUDIT:
         lm_parts.append(dome_at(cc.x, cc.y, ytop - 0.5, 7.0, 6.0, hexrgb(0xf4f1ea)))
+    elif eid == LM_STATION:
+        # Alacant Terminal: volumen bajo de granito con ventanas cuadradas, pabellón central con reloj y dos bloques de muro cortina oscuro; escalinata y rótulo
+        # (referencia: fotos libres de Wikimedia Commons, CC0 / CC BY-SA 4.0).
+        gran = hexrgb(0xb6b0a4); gran2 = hexrgb(0x9c968b); glass = hexrgb(0x3a5784); glass2 = hexrgb(0x2c4a78); dark = hexrgb(0x25282c); white = hexrgb(0xf3f0e6); step = hexrgb(0xb9b4a8)
+        wall_slab(poly, ytop, gran, lm_parts)
+        for e in edge_list(poly):
+            if e[0] >= 8.0: lm_parts.append(box_at(e[3][0] + e[6] * 0.35, e[3][1] + e[7] * 0.35, ytop - 0.9, ytop - 0.1, e[0] + 0.3, 0.55, -math.atan2(e[5], e[4]), gran2))   # cornisa oscura
+        fe = front_edge_of(poly, road_lines, min_len=20.0, near=160.0)
+        if fe:
+            a_, b_, mid, dx, dz, nx, nz = fe; L_ = math.hypot(b_[0] - a_[0], b_[1] - a_[1]); ang = -math.atan2(dz, dx); gg = float(hf(mid[0], mid[1]))
+            def at(t, off): return mid[0] + dx * t + nx * off, mid[1] + dz * t + nz * off
+            ed = (L_, a_, b_, mid, dx, dz, nx, nz)
+            window_rows(lm_parts, ed, ytop, [(3.2, 2.6, 2.4, False)], 8.0, dark, margin=3.0)                                 # ventanas cuadradas de los dos cuerpos laterales
+            for sg in (-1, 1):                                                                                                # tramos de ventanas: se quita la zona central
+                pass
+            px, pz = at(0, 3.0); lm_parts.append(box_at(px, pz, gg - 0.3, ytop + 5.0, 8.5, 6.0, ang, gran))                  # pabellón central (granito) con el reloj
+            px, pz = at(-9.5, 1.5); lm_parts.append(box_at(px, pz, gg + 4.6, ytop + 7.5, 9.0, 3.0, ang, glass))             # bloque de cristal izquierdo
+            px, pz = at(10.5, 1.8); lm_parts.append(box_at(px, pz, gg + 4.6, ytop + 8.0, 9.0, 3.4, ang, glass2))           # bloque de cristal derecho (más alto)
+            px, pz = at(0, 6.1); lm_parts.append(box_at(px, pz, ytop + 1.0, ytop + 4.2, 3.0, 0.25, ang, white))              # esfera del reloj
+            px, pz = at(0, 6.1); lm_parts.append(box_at(px, pz, gg + 3.6, gg + 4.4, 7.0, 0.25, ang, white))                  # rótulo ALACANT TERMINAL
+            px, pz = at(0, 3.4); lm_parts.append(box_at(px, pz, gg - 0.3, gg + 4.6, 4.6, 0.3, ang, dark))                    # acceso acristalado
+            for si in range(5):                                                                                                # escalinata
+                px, pz = at(0, 6.6 + (4 - si) * 0.6); lm_parts.append(box_at(px, pz, gg - 0.3, gg + 0.2 * (si + 1), 10.0, 0.7, ang, step))
+    elif eid == LM_TEATRO:
+        # Teatro Principal (1847, neoclásico): sillería clara con cinco filas de ventanas, balcones en el piso noble, cornisa volada y la caja escénica ocre más alta.
+        cream = hexrgb(0xe6d8b6); ochre = hexrgb(0xdcc99b); dark = hexrgb(0x3c4046); iron = hexrgb(0x2b2f33); lite = hexrgb(0xf0e6c8)
+        wall_slab(poly, ytop, cream, lm_parts)
+        for e in edge_list(poly):
+            if e[0] < 5.0: continue
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.5, e[3][1] + e[7] * 0.5, ytop - 1.3, ytop - 0.4, e[0] + 0.5, 0.9, -math.atan2(e[5], e[4]), lite))     # cornisa volada
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.3, e[3][1] + e[7] * 0.3, float(hf(e[3][0], e[3][1])) + 3.3, float(hf(e[3][0], e[3][1])) + 3.7, e[0], 0.5, -math.atan2(e[5], e[4]), lite))  # imposta
+            window_rows(lm_parts, e, ytop, [(1.8, 1.0, 1.0, False), (4.6, 1.9, 1.1, False), (8.9, 2.5, 1.2, True), (13.2, 1.6, 0.9, False)], 3.0, dark, frame=lite, balcony=iron)
+        fe = front_edge_of(poly, road_lines, min_len=15.0)
+        mx_, mz_ = (fe[2][0], fe[2][1]) if fe else (poly.centroid.x, poly.centroid.y)
+        c0 = poly.centroid; vx, vz = c0.x - mx_, c0.y - mz_; vl = math.hypot(vx, vz) or 1.0
+        bx_, bz_ = c0.x + vx / vl * 6.0, c0.y + vz / vl * 6.0                                                                                    # la caja escénica va al fondo
+        mr = poly.minimum_rotated_rectangle; rc = list(mr.exterior.coords)[:4]
+        e1 = (rc[1][0] - rc[0][0], rc[1][1] - rc[0][1]); e2 = (rc[2][0] - rc[1][0], rc[2][1] - rc[1][1]); ang_r = -math.atan2(e1[1], e1[0])
+        wl, wd = math.hypot(*e1), math.hypot(*e2)
+        lm_parts.append(box_at(bx_, bz_, ytop - 0.5, ytop + 11.0, wl * 0.45, wd * 0.62, ang_r, ochre))
+        lm_parts.append(box_at(bx_, bz_, ytop + 11.0, ytop + 11.8, wl * 0.45 + 0.8, wd * 0.62 + 0.8, ang_r, lite))
+    elif eid == LM_CARB:
+        # Casa Carbonell (1925, modernista-ecléctica): fachada blanca con pilastras, balcones de forja, cúpula central con linterna y torreones con casquete
+        # (referencia: fotos libres de Wikimedia Commons, CC0).
+        white = hexrgb(0xf3efe4); lite = hexrgb(0xe4ddca); dark = hexrgb(0x4a3a33); iron = hexrgb(0x2b2f33); dome = hexrgb(0x9aa3a8); gold = hexrgb(0xd0aa56)
+        wall_slab(poly, ytop, white, lm_parts)
+        edges = edge_list(poly); g0 = float(rh.min())
+        for e in edges:
+            if e[0] < 5.0: continue
+            L_ = e[0]; ang = -math.atan2(e[5], e[4])
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.5, e[3][1] + e[7] * 0.5, ytop - 1.5, ytop - 0.3, L_ + 0.6, 0.95, ang, lite))                 # cornisa
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.3, e[3][1] + e[7] * 0.3, ytop - 0.3, ytop + 0.6, L_, 0.25, ang, white))                       # balaustrada
+            rows = [(1.9 + k * 3.45, 2.0, 1.1, k % 2 == 0) for k in range(7)]
+            window_rows(lm_parts, e, ytop, rows, 2.9, dark, frame=lite, balcony=iron)
+            gm = float(hf(e[3][0], e[3][1]))
+            window_rows(lm_parts, e, gm + 3.6, [(0.0, 3.2, 1.7, False)], 3.6, dark, frame=lite)                                                   # arcos de planta baja
+        # torreones en las curvas de la huella (rachas de aristas cortas) y cúpula central sobre la arista más larga
+        runs, cur = [], []
+        pts = list(poly.exterior.coords)[:-1]; n_ = len(pts)
+        for i in range(2 * n_):
+            a_, b_ = pts[i % n_], pts[(i + 1) % n_]
+            if math.hypot(b_[0] - a_[0], b_[1] - a_[1]) <= 1.6: cur += [a_, b_]
+            else:
+                if len(cur) >= 12: runs.append(cur)
+                cur = []
+        if len(cur) >= 12: runs.append(cur)
+        done = []
+        for r_ in runs:
+            ax = np.array(r_); cx_, cz_ = float(ax[:, 0].mean()), float(ax[:, 1].mean())
+            if any(math.hypot(cx_ - d_[0], cz_ - d_[1]) < 4.0 for d_ in done): continue
+            done.append((cx_, cz_)); rr = max(1.6, min(3.2, float(np.mean(np.hypot(ax[:, 0] - cx_, ax[:, 1] - cz_)))))
+            lm_parts.append(cyl_at(cx_, cz_, ytop - 0.5, ytop + 4.2, rr * 0.95, white, 16))
+            lm_parts.append(cyl_at(cx_, cz_, ytop + 4.2, ytop + 4.6, rr * 1.15, lite, 16))
+            lm_parts.append(dome_at(cx_, cz_, ytop + 4.6, rr * 1.05, rr * 1.3, dome))
+            lm_parts.append(cyl_at(cx_, cz_, ytop + 4.6 + rr * 1.3, ytop + 6.8 + rr * 1.3, 0.09, gold, 6))
+        le = max(edges, key=lambda q: q[0])
+        cx_, cz_ = le[3][0] - le[6] * 3.0, le[3][1] - le[7] * 3.0
+        lm_parts.append(cyl_at(cx_, cz_, ytop - 0.5, ytop + 5.5, 4.0, white, 16))                                                                 # cúpula central
+        for k_ in range(6): lm_parts.append(box_at(cx_ + math.cos(k_ * math.pi / 3) * 3.9, cz_ + math.sin(k_ * math.pi / 3) * 3.9, ytop + 1.6, ytop + 4.2, 0.9, 0.25, -k_ * math.pi / 3 - math.pi / 2, dark))
+        lm_parts.append(cyl_at(cx_, cz_, ytop + 5.5, ytop + 6.0, 4.6, lite, 16))
+        lm_parts.append(dome_at(cx_, cz_, ytop + 6.0, 4.3, 3.6, dome))
+        lm_parts.append(cyl_at(cx_, cz_, ytop + 9.2, ytop + 11.0, 0.9, white, 12))
+        lm_parts.append(dome_at(cx_, cz_, ytop + 11.0, 1.0, 1.2, dome))
     elif eid in LM_CHURCH or eid == LM_STATION:
         mr = poly.minimum_rotated_rectangle; mc = list(mr.exterior.coords)[:4]
         e1 = (mc[1][0] - mc[0][0], mc[1][1] - mc[0][1]); ang_m = -math.atan2(e1[1], e1[0])
