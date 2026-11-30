@@ -50,6 +50,7 @@ GX, GZ = np.meshgrid(xs, zs)
 base = sample(GX, GZ)
 print("malla", base.shape, flush=True)
 
+
 # --- vías ---
 ways = {}
 for tx, tz in tiles():
@@ -104,16 +105,16 @@ _W = np.concatenate([np.full(len(q[1]), i) for i, q in enumerate(profiles)])
 _cells = {}
 for idx, (cx_, cz_) in enumerate(zip(np.floor(_X / 24.0).astype(int), np.floor(_Z / 24.0).astype(int))): _cells.setdefault((cx_, cz_), []).append(idx)
 _cells = {k: np.array(v) for k, v in _cells.items()}
-for _it in range(3):
+for _it in range(5):
     Hn = _H.copy()
     for (a_, b_), idx in _cells.items():
         nb = [_cells[(a_ + i_, b_ + j_)] for i_ in (-1, 0, 1) for j_ in (-1, 0, 1) if (a_ + i_, b_ + j_) in _cells]
         nb = np.concatenate(nb)
         d = np.hypot(_X[idx, None] - _X[None, nb], _Z[idx, None] - _Z[None, nb])
         dh = _H[None, nb] - _H[idx, None]
-        wgt = (1.0 / (1.0 + (d / 14.0) ** 2)) * (d < 22.0) * (_W[idx, None] != _W[None, nb]) * (np.abs(dh) < 2.4)
+        wgt = (1.0 / (1.0 + (d / 14.0) ** 2)) * (d < 26.0) * (_W[idx, None] != _W[None, nb]) * (np.abs(dh) < 6.0)
         den = wgt.sum(1); num = (wgt * dh).sum(1)
-        Hn[idx] = _H[idx] + num / (1.0 + den)
+        Hn[idx] = _H[idx] + num / (0.4 + den)
     _H = Hn
     o = 0
     for q in profiles:                                   # tras acercarlas, se vuelve a suavizar cada eje (sin escalones)

@@ -206,6 +206,16 @@ export default function App() {
     setMapOpen(false);
   }, []);
 
+  // Solo con ?debug=1: window.__tp(lat, lng, rumbo) coloca el coche (para comprobar zonas del mundo sin conducir hasta ellas).
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has('debug')) return;
+    (window as unknown as { __tp: (la: number, lo: number, h?: number) => void }).__tp = (la, lo, h) => {
+      carStateRef.current = createInitialCarState(la, lo, h ?? carStateRef.current.headingDeg);
+      worldRef.current?.snapCamera();
+      worldRef.current?.collision?.reset();
+    };
+  }, []);
+
   const handleToggleAudio = useCallback(() => {
     if (!audioRef.current) {
       audioRef.current = new EngineAudioSynth();
