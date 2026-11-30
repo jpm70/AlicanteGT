@@ -16,6 +16,7 @@ No se incluye ninguna de esas imágenes en el juego; aquí se acredita a sus aut
 | Plaza de Toros | «J29 473 Plaza de Toros.jpg» (vista aérea) | User:Falk2 | CC BY-SA 4.0 |
 | Real Club de Regatas | «Alicante - Real Club de Regatas 2.jpg» | User:Zarateman | CC0 |
 | Barrio de Santa Cruz | «Barrio de Santa Cruz, Alicante.jpg» | ver ficha | Dominio público |
+| Monasterio de la Santa Faz | «Monasterio de la Santa Faz (Alicante).jpg» (User:Rodriguillo), «Santa Faç Alacant façana.JPG» (User:Joanbanjo) | ver cada ficha | Dominio público |
 | Rambla de Méndez Núñez | «Alicante - Rambla de Méndez Núñez 08.jpg» | User:Zarateman | CC0 |
 
 Las fotografías de la Plaza de los Luceros, la Explanada y el Ayuntamiento fueron aportadas por el autor del proyecto como referencia.

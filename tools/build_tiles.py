@@ -51,7 +51,8 @@ FOUNTAINS = [  # (x, z, radio, escala, estrella, id colisión)
 LM_STATION = 20987191                      # Alacant Terminal (estación de tren)
 LM_TEATRO, LM_CARB = 264946784, 9210535760   # Teatro Principal y Casa Carbonell
 LM_MARQ, LM_REGATAS = 22749867, 33204932      # MARQ (Museo Arqueológico) y Real Club de Regatas
-LM_COL_NEW = {LM_TEATRO: 0xe6d8b6, LM_CARB: 0xf3efe4, LM_MARQ: 0xe9d9bb, LM_REGATAS: 0xe8c48a}
+LM_FAZ, LM_FAZ_TORRE = 33198075, 43375192      # Real Monasterio de la Santa Faz y su torre
+LM_COL_NEW = {LM_TEATRO: 0xe6d8b6, LM_CARB: 0xf3efe4, LM_MARQ: 0xe9d9bb, LM_REGATAS: 0xe8c48a, LM_FAZ: 0xdcc690, LM_FAZ_TORRE: 0xdcc690}
 LM_CHURCH = {22736202: 0xe6d9b8, 80695443: 0xe8dcc0, 33198270: 0xe9dcc0, 23904415: 0xe6dcc3, 86300369: 0xfaf8f2, 74336063: 0xe9dcc0}
 LM_COL[LM_STATION] = 0xe9d6a8
 LM_COL.update(LM_CHURCH)
@@ -931,12 +932,15 @@ def build_tile(args):
             if e["id"] == LM_TEATRO: h = 17.0
             if e["id"] == LM_MARQ: h = 13.0
             if e["id"] == LM_REGATAS: h = 7.5
+            if e["id"] == LM_FAZ: h = 11.0
+            if e["id"] == LM_FAZ_TORRE: h = 22.0
             if e["id"] == LM_STATION: h = 11.0
             h = max(3.0, min(h, 90.0))
             _nm = (t.get("name") or "").lower()
             _chir = ("chiringuito" in _nm or "xiringuito" in _nm) and not is_lm
             if _chir: h = min(h, 3.8)                                                                                     # chiringuito de playa: una planta
             elif not is_lm and math.hypot(poly.centroid.x - SANTA_CRUZ[0], poly.centroid.y - SANTA_CRUZ[1]) < SANTA_CRUZ[2]: h = min(h, 9.6)   # Santa Cruz: casas de 1-3 plantas
+            if not is_lm and h > 5.2 and poly.area < 1500 and not (lv and lv.isdigit() and int(lv) >= 3) and _near_fuel(poly): h = 4.6      # edificio de una gasolinera (tienda y marquesina): una planta, no un bloque
             levels_f = h / FLOOR
             st = style_for(levels, seed)
             col = hexrgb(WALL_COLS[seed % len(WALL_COLS)])
@@ -965,7 +969,7 @@ def build_tile(args):
             if rm is not None:
                 base = sum(len(a) for a in rv)
                 rv.append(np.asarray(rm.vertices)); rf.append(np.asarray(rm.faces) + base); rc.append(np.asarray(rm.visual.vertex_colors))
-            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS) or e["id"] in LM_CHURCH) and pi == 0:
+            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_FAZ, LM_FAZ_TORRE) or e["id"] in LM_CHURCH) and pi == 0:
                 landmark_extras(e["id"], poly, rh, ytop, lm_parts, road_lines)
             collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in poly.exterior.coords]})
 
@@ -1553,6 +1557,21 @@ def build_tile(args):
 
 
 # ---------- hitos ----------
+def _near_fuel(poly, r=18.0):
+    """¿La huella está a menos de r m de una gasolinera de OSM (punto o huella del landmark)?"""
+    c = poly.centroid
+    for lm in G.get("LANDMARKS", []):
+        if lm.get("cat") != "fuel": continue
+        if abs(lm["x"] - c.x) > 120 or abs(lm["z"] - c.y) > 120: continue
+        if poly.distance(Point(lm["x"], lm["z"])) < r: return True
+        pl = lm.get("poly")
+        if pl and len(pl) >= 4:
+            try:
+                if poly.distance(Polygon(pl).buffer(0)) < r * 0.5: return True
+            except Exception: pass
+    return False
+
+
 def wall_slab(poly, ytop, col, lm_parts):
     """Losa lisa de sillería sobre todos los muros: oculta las ventanas genéricas del atlas en un edificio singular modelado a mano."""
     pts = list(poly.exterior.coords)[:-1]; n_ = len(pts); cc = poly.centroid
@@ -1927,6 +1946,43 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
                 px, pz = e[1][0] + (e[2][0] - e[1][0]) * t + e[6] * 0.4, e[1][1] + (e[2][1] - e[1][1]) * t + e[7] * 0.4
                 lm_parts.append(box_at(px, pz, gm + 0.5, ytop - 1.6, 3.4, 0.45, ang, white))                                                            # marco blanco del hueco
                 lm_parts.append(box_at(px + e[6] * 0.2, pz + e[7] * 0.2, gm + 0.9, ytop - 2.0, 2.7, 0.2, ang, dark))                                   # reja
+    elif eid == LM_FAZ:
+        # Real Monasterio de la Santa Faz (s. XVI-XVIII): sillería dorada, fachada de la iglesia con frontón mixtilíneo y portada de columnas salomónicas,
+        # ala del convento con balaustrada y ventanas con reja, cúpula de azulejo azul y tejado de teja (referencia: fotos libres de Wikimedia Commons, dominio público).
+        sand = hexrgb(0xdcc690); lite = hexrgb(0xeadcb4); dark = hexrgb(0x3a3430); gold = hexrgb(0xd0aa56); blue = hexrgb(0x3a5f9a); tile = hexrgb(0xb8543a); white = hexrgb(0xf3ead2)
+        wall_slab(poly, ytop, sand, lm_parts)
+        edges = edge_list(poly); fe = front_edge_of(poly, road_lines, min_len=12.0, near=120.0)
+        for e in edges:
+            if e[0] < 6.0: continue
+            ang = -math.atan2(e[5], e[4])
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.4, e[3][1] + e[7] * 0.4, ytop - 1.2, ytop - 0.3, e[0] + 0.4, 0.8, ang, lite))
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.3, e[3][1] + e[7] * 0.3, ytop - 0.3, ytop + 0.8, e[0], 0.25, ang, lite))                       # balaustrada
+            window_rows(lm_parts, e, ytop, [(3.4, 2.0, 1.1, False)], 5.0, dark, frame=lite, margin=3.0)
+        cc_ = poly.centroid
+        lm_parts.append(cyl_at(cc_.x, cc_.y, ytop - 0.5, ytop + 3.5, 4.2, sand, 8))                                                                    # tambor de la cúpula
+        lm_parts.append(ribbed_dome_at(cc_.x, cc_.y, ytop + 3.5, 4.1, 3.6, blue, white, 8, rings=8, segs=64))
+        lm_parts.append(cyl_at(cc_.x, cc_.y, ytop + 7.0, ytop + 9.0, 0.5, sand, 8)); lm_parts.append(dome_at(cc_.x, cc_.y, ytop + 9.0, 0.5, 0.6, gold))
+        lm_parts.append(pyramid_at(cc_.x + 7.0, cc_.y + 3.0, ytop - 0.3, 3.2, 3.0, tile))                                                              # remate de teja junto a la cúpula
+        if fe:
+            a_, b_, mid, dx, dz, nx, nz = fe; L_ = math.hypot(b_[0] - a_[0], b_[1] - a_[1]); ang = -math.atan2(dz, dx); gg = float(hf(mid[0], mid[1]))
+            def at(t, off): return mid[0] + dx * t + nx * off, mid[1] + dz * t + nz * off
+            px, pz = at(-L_ * 0.22, 0.9); lm_parts.append(box_at(px, pz, ytop - 0.5, ytop + 5.0, 9.5, 1.6, ang, sand))                                  # cuerpo del frontón
+            for k_, wd in enumerate((9.5, 8.0, 6.4, 4.8, 3.2)):
+                lm_parts.append(box_at(px, pz, ytop + 5.0 + k_ * 0.55, ytop + 5.55 + k_ * 0.55, wd, 1.5, ang, lite))                                   # remate escalonado imitando la curva
+            lm_parts.append(pyramid_at(px, pz, ytop + 7.8, 0.4, 1.3, lite, ang))
+            baroque_portal(lm_parts, at(-L_ * 0.22, 0.0), dx, dz, nx, nz, sand, dark, gold, 3.8, 6.0)                                                  # portada principal
+            baroque_portal(lm_parts, at(L_ * 0.28, 0.0), dx, dz, nx, nz, sand, dark, gold, 2.2, 3.4)                                                   # portada menor del convento
+    elif eid == LM_FAZ_TORRE:
+        # Torre de la Santa Faz: campanario cuadrado de sillería con cuerpo de campanas abierto y remate de teja.
+        sand = hexrgb(0xdcc690); lite = hexrgb(0xeadcb4); dark = hexrgb(0x3a3430); tile = hexrgb(0xb8543a)
+        wall_slab(poly, ytop, sand, lm_parts)
+        for e in edge_list(poly):
+            if e[0] < 3.0: continue
+            ang = -math.atan2(e[5], e[4])
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.4, e[3][1] + e[7] * 0.4, ytop - 6.5, ytop - 3.0, 1.0, 0.25, ang, dark))                          # huecos de campanas
+            lm_parts.append(box_at(e[3][0] + e[6] * 0.4, e[3][1] + e[7] * 0.4, ytop - 1.0, ytop - 0.2, e[0] + 0.5, 0.7, ang, lite))
+        cc_ = poly.centroid
+        lm_parts.append(pyramid_at(cc_.x, cc_.y, ytop - 0.2, max(2.6, math.sqrt(poly.area) * 0.6), 4.5, tile))
     elif eid == LM_CARB:
         # Casa Carbonell (1925, modernista-ecléctica): fachada blanca con pilastras, balcones de forja, cúpula central con linterna y torreones con casquete
         # (referencia: fotos libres de Wikimedia Commons, CC0).

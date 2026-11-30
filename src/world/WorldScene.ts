@@ -100,6 +100,7 @@ export class WorldScene {
   private palmAssets: PalmAssets | null = null;
   private deckCells = new Map<string, DeckSeg[]>();
   private carY = 0;
+  private tunK = 0;                                  // 0 en superficie, 1 bajo tierra: acerca y baja la cámara para no atravesar el terreno
   private sky: THREE.Mesh | null = null;
   private skyU = {
     uZenith: { value: new THREE.Color(0x3a7fd0) },
@@ -486,29 +487,42 @@ export class WorldScene {
   private addTunnelSigns(key: string, decks: { w: number; p: [number, number, number][] }[]) {
     const lt = this.tiles.get(key);
     if (!lt) return;
-    const placed: [number, number][] = [];
     const tex = this.tunnelSignTexture();
     const panelMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide });
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x5b5f66, roughness: 0.6, metalness: 0.4 });
     lt.materials.push(panelMat, poleMat);
+    type Mouth = { mx: number; mz: number; tx: number; tz: number; rx: number; rz: number; w: number };
+    const mouths: Mouth[] = [];
     for (const d of decks) {
       if (d.p.length < 3 || d.w <= 5 || Math.min(...d.p.map((q) => q[2])) > -1.5) continue;          // solo túneles de calzada (no rampas de garaje)
-      for (const [i0, i1] of [[0, 1], [d.p.length - 1, d.p.length - 2]] as [number, number][]) {
-        const [mx, mz, mo] = d.p[i0], [nx, nz] = d.p[i1];
+      for (const [i0_, i1_] of [[0, 1], [d.p.length - 1, d.p.length - 2]] as [number, number][]) {
+        const [mx, mz, mo] = d.p[i0_], [nx, nz] = d.p[i1_];
         if (Math.abs(mo) > 0.6) continue;                                                               // el extremo no sale a la superficie
         let tx = nx - mx, tz = nz - mz; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;          // hacia dentro del túnel
-        const rx = -tz, rz = tx;                                                                        // derecha de quien entra (x este, z sur)
-        const sx = mx - tx * 8 + rx * (d.w / 2 + 1.4), sz = mz - tz * 8 + rz * (d.w / 2 + 1.4);
-        if (placed.some(([a, b]) => Math.hypot(a - sx, b - sz) < 12)) continue;                         // dos carriles de una misma boca: una sola señal
-        placed.push([sx, sz]);
-        const y = heightAt(sx, sz);
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.6, 6), poleMat);
-        pole.position.set(sx, y + 1.3, sz);
-        const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), panelMat);
-        panel.position.set(sx, y + 3.05, sz);
-        panel.rotation.y = Math.atan2(-tx, -tz);                                                        // la cara mira al tráfico que se acerca (contra el sentido de entrada)
-        lt.group.add(pole, panel);
+        mouths.push({ mx, mz, tx, tz, rx: -tz, rz: tx, w: d.w });                                       // r = derecha de quien entra (x este, z sur)
       }
+    }
+    // las dos calzadas de una autovía comparten boca: una sola señal, en el borde exterior de la calzada de la derecha (nunca en la mediana ni sobre el asfalto)
+    const used = new Array(mouths.length).fill(false);
+    for (let i = 0; i < mouths.length; i++) {
+      if (used[i]) continue;
+      let best = mouths[i], bestR = best.mx * best.rx + best.mz * best.rz + best.w / 2;
+      used[i] = true;
+      for (let j = i + 1; j < mouths.length; j++) {
+        const m = mouths[j];
+        if (used[j] || Math.hypot(m.mx - mouths[i].mx, m.mz - mouths[i].mz) > 32 || m.tx * mouths[i].tx + m.tz * mouths[i].tz < 0.7) continue;
+        used[j] = true;
+        const r = m.mx * mouths[i].rx + m.mz * mouths[i].rz + m.w / 2;
+        if (r > bestR) { bestR = r; best = m; }
+      }
+      const sx = best.mx - best.tx * 9 + best.rx * (best.w / 2 + 1.9) , sz = best.mz - best.tz * 9 + best.rz * (best.w / 2 + 1.9);
+      const y = heightAt(sx, sz);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.6, 6), poleMat);
+      pole.position.set(sx, y + 1.3, sz);
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), panelMat);
+      panel.position.set(sx, y + 3.05, sz);
+      panel.rotation.y = Math.atan2(-best.tx, -best.tz);                                              // la cara mira al tráfico que se acerca (contra el sentido de entrada)
+      lt.group.add(pole, panel);
     }
   }
 
@@ -1128,15 +1142,17 @@ export class WorldScene {
     const b = this.camBearing * DEG;
     const fx = Math.sin(b);
     const fz = -Math.cos(b);
-    const speedBack = Math.min(Math.abs(state.speedMps) / 56, 1) * (driver ? 0 : 2.2);
-    const tx = p.x - fx * (cfg.dist + speedBack);
-    const tz = p.z - fz * (cfg.dist + speedBack);
-    const ty = cfg.height + this.camGround;
+    const under = this.carY < heightAt(p.x, p.z) - 0.7;
+    this.tunK += ((under ? 1 : 0) - this.tunK) * (1 - Math.exp(-6 * dt));
+    const speedBack = Math.min(Math.abs(state.speedMps) / 56, 1) * (driver ? 0 : 2.2) * (1 - this.tunK);
+    const tx = p.x - fx * (cfg.dist * (1 - 0.3 * this.tunK) + speedBack);
+    const tz = p.z - fz * (cfg.dist * (1 - 0.3 * this.tunK) + speedBack);
+    const ty = cfg.height * (1 - 0.45 * this.tunK) + this.camGround;
     if (this.camSnap) {
       this.camPos.set(tx, ty, tz);
       this.camSnap = false;
     } else {
-      const l = driver ? 40 : 10;
+      const l = (driver ? 40 : 10) + this.tunK * 8;
       this.camPos.x = damp(this.camPos.x, tx, l, dt);
       this.camPos.y = damp(this.camPos.y, ty, l, dt);
       this.camPos.z = damp(this.camPos.z, tz, l, dt);
