@@ -59,6 +59,9 @@ LM_COL.update(LM_CHURCH)
 LM_COL.update(LM_COL_NEW)
 LM_DIPUT = 9012096210                     # Palacio de la Diputación Provincial de Alicante
 LM_COL[LM_DIPUT] = 0xefe3c8
+LM_ECI1, LM_ECI2, LM_SABA = 20929405, 20929398, 274134314      # El Corte Inglés (Glorieta de la Estrella y Av. Maisonnave) y sede del Banco Sabadell
+EST_C, EST_R = (-1086.4, -6.4), 11.6                              # Glorieta de la Estrella: centro y radio de la isleta (el eje de la calzada tiene 17,9 m)
+LM_COL[LM_ECI1] = 0xcdbf9f; LM_COL[LM_ECI2] = 0xcdbf9f; LM_COL[LM_SABA] = 0x7894b2
 LM_COL[138298706] = 0xf4f4f2                # ADDA, Auditori de la Diputació
 CASTLE_GUESS = (300.0, -600.0)            # cumbre del Benacantil
 
@@ -990,6 +993,9 @@ def build_tile(args):
             if e["id"] == LM_TEATRO: h = 17.0
             if e["id"] == LM_MARQ: h = 13.0
             if e["id"] == LM_DIPUT: h = 20.0
+            if e["id"] == LM_ECI1: h = 29.0
+            if e["id"] == LM_ECI2: h = 31.0
+            if e["id"] == LM_SABA: h = 30.0
             if e["id"] == LM_REGATAS: h = 7.5
             if e["id"] == LM_FAZ: h = 11.0
             if e["id"] == LM_FAZ_TORRE: h = 22.0
@@ -1017,6 +1023,8 @@ def build_tile(args):
             if e["id"] == LM_SOL: st = 1
             if e["id"] == LM_MERCAT: rcol = hexrgb(0xb7b0a0)
             if e["id"] == LM_DIPUT: rcol = hexrgb(0x8c8176)
+            if e["id"] in (LM_ECI1, LM_ECI2): rcol = hexrgb(0xa59d90)
+            if e["id"] == LM_SABA: rcol = hexrgb(0xb8b5ae)
             if _chir: col = hexrgb((0xf3ead6, 0xe9d8b4, 0xf1f1ec)[seed % 3]); rcol = hexrgb(0x9c7a52); st = 2; chiri.append((poly.centroid.x, poly.centroid.y))
             styles[st] += 1
             ext = list(poly.exterior.coords)
@@ -1029,7 +1037,7 @@ def build_tile(args):
             if rm is not None:
                 base = sum(len(a) for a in rv)
                 rv.append(np.asarray(rm.vertices)); rf.append(np.asarray(rm.faces) + base); rc.append(np.asarray(rm.visual.vertex_colors))
-            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_FAZ, LM_FAZ_TORRE) or e["id"] in LM_CHURCH) and pi == 0:
+            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_FAZ, LM_FAZ_TORRE) or e["id"] in LM_CHURCH) and pi == 0:
                 landmark_extras(e["id"], poly, rh, ytop, lm_parts, road_lines)
             collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in poly.exterior.coords]})
 
@@ -1183,6 +1191,24 @@ def build_tile(args):
                         _jbox(rx_, rz_, fx_, fz_, gr_ + 0.45, gr_ + 0.5, ln_ + 0.02, 0.05, 0x1a4f9e)
                         if k_ % 2 == 0: _jbox(rx_, rz_, fx_, fz_, gr_, gr_ + 1.0, 0.07, 0.07, 0x1a4f9e)
     if jparts: det.add_parts(jparts)
+    # --- Glorieta de la Estrella: fuente con cascada (cuenco de piedra, agua, caída blanca, montículo con escultura de acero) ---
+    if x0 <= EST_C[0] < x1 and z0 <= EST_C[1] < z1:
+        ex_, ez_ = EST_C; ge_ = float(hf(ex_, ez_)); RI = EST_R
+        stone_ = hexrgb(0x8b7e69); water_ = hexrgb(0x3f9bc4); foam_ = hexrgb(0xeaf3f6); grass_ = hexrgb(0x3d7a34); steel_ = hexrgb(0xb7bcc0)
+        lm_parts.append(cyl_at(ex_, ez_, ge_ - 0.3, ge_ + 0.15, RI + 0.8, water_, 40))                                                       # cuenco bajo en el que cae el agua
+        lm_parts.append(cyl_at(ex_, ez_, ge_ - 0.3, ge_ + 1.15, RI, stone_, 40))                                                             # muro de piedra
+        lm_parts.append(cyl_at(ex_, ez_, ge_ + 1.15, ge_ + 1.25, RI - 0.1, hexrgb(0xa09378), 40))                                            # coronación
+        lm_parts.append(cyl_at(ex_, ez_, ge_ + 1.25, ge_ + 1.45, RI - 1.3, water_, 40))                                                      # agua de la balsa
+        lm_parts.append(cyl_at(ex_, ez_, ge_ + 1.25, ge_ + 2.3, RI - 3.6, grass_, 32))                                                       # montículo de césped
+        for k in range(36):                                                                                                                  # cascada: láminas de agua blanca sobre el muro
+            a_ = k * 2 * math.pi / 36
+            if (k % 6) == 5: continue
+            px, pz = ex_ + math.cos(a_) * (RI + 0.06), ez_ + math.sin(a_) * (RI + 0.06)
+            lm_parts.append(box_at(px, pz, ge_ + 0.1, ge_ + 1.2, 0.5, 0.12, -a_ + math.pi / 2, foam_))
+        for k in range(3):                                                                                                                   # escultura de acero (asterisco)
+            lm_parts.append(box_at(ex_, ez_, ge_ + 4.4, ge_ + 4.7, 6.4, 0.3, k * math.pi / 3, steel_))
+        lm_parts.append(box_at(ex_, ez_, ge_ + 2.3, ge_ + 4.6, 0.35, 0.35, 0.0, steel_))
+        lm_obst.append({"id": -5, "h": 3, "p": [[round(ex_ + (RI + 1.0) * math.cos(a_ * math.pi / 12), 2), round(ez_ + (RI + 1.0) * math.sin(a_ * math.pi / 12), 2)] for a_ in range(25)]})
     # --- mobiliario urbano y terrazas (bancos, papeleras, contenedores, marquesinas…; mesas, sillas y sombrillas con gente sentada) ---
     fur_obst, seats = [], []
     try:
@@ -2105,6 +2131,68 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
         wl, wd = math.hypot(*e1), math.hypot(*e2)
         lm_parts.append(box_at(bx_, bz_, ytop - 0.5, ytop + 11.0, wl * 0.45, wd * 0.62, ang_r, ochre))
         lm_parts.append(box_at(bx_, bz_, ytop + 11.0, ytop + 11.8, wl * 0.45 + 0.8, wd * 0.62 + 0.8, ang_r, lite))
+    elif eid in (LM_ECI1, LM_ECI2, LM_SABA):
+        edges_ = edge_list(poly)
+        if eid == LM_SABA:
+            # Sede social del Banco Sabadell (Glorieta de la Estrella): muro cortina azul grisáceo con pilares blancos y, en lo alto, una arcada de arcos blancos; rótulo azul en la cubierta.
+            white = hexrgb(0xf2f1ec); dark = hexrgb(0x27384c); blue = hexrgb(0x1d78b8)
+            wall_slab(poly, ytop, hexrgb(0x7894b2), lm_parts)
+            for e in edges_:
+                L = e[0]
+                if L < 5.0: continue
+                dx, dz, nx, nz = e[4], e[5], e[6], e[7]; ang = -math.atan2(dz, dx); gg = float(hf(e[3][0], e[3][1]))
+                n_ = max(1, int(L // 3.2)); pit = L / n_
+                for k in range(n_ + 1):                                                                                                      # pilares blancos
+                    t = -L / 2 + k * pit
+                    lm_parts.append(box_at(e[3][0] + dx * t + nx * 0.3, e[3][1] + dz * t + nz * 0.3, gg - 0.3, ytop - 3.0, 0.55, 0.5, ang, white))
+                lm_parts.append(box_at(e[3][0] + nx * 0.35, e[3][1] + nz * 0.35, ytop - 3.4, ytop - 3.0, L + 0.3, 0.6, ang, white))         # imposta de la arcada
+                lm_parts.append(box_at(e[3][0] + nx * 0.35, e[3][1] + nz * 0.35, ytop - 0.7, ytop + 0.2, L + 0.3, 0.6, ang, white))         # peto superior
+                for k in range(n_):
+                    t = -L / 2 + (k + 0.5) * pit
+                    px, pz = e[3][0] + dx * t + nx * 0.2, e[3][1] + dz * t + nz * 0.2
+                    lm_parts.append(box_at(px, pz, ytop - 3.0, ytop - 0.7, pit - 0.9, 0.3, ang, dark))                                       # hueco de la arcada
+                    lm_parts.append(cyl_at(px + nx * 0.1, pz + nz * 0.1, ytop - 1.0, ytop - 0.7, (pit - 0.9) / 2, white, 10))               # remate en arco (aprox.)
+                    for yy in (6.0, 9.4, 12.8, 16.2, 19.6, 23.0):
+                        if gg + yy < ytop - 3.4: lm_parts.append(box_at(px, pz, gg + yy, gg + yy + 0.18, pit - 0.6, 0.16, ang, white))      # forjados vistos
+            fe = front_edge_of(poly, road_lines, min_len=15.0, near=140.0)
+            if fe:
+                a_, b_, mid, dx, dz, nx, nz = fe; ang = -math.atan2(dz, dx)
+                lm_parts.append(box_at(mid[0] - nx * 3.0, mid[1] - nz * 3.0, ytop + 0.2, ytop + 1.7, 6.5, 0.4, ang, blue))                 # rótulo
+        else:
+            # El Corte Inglés: losa de sillería beige con juntas horizontales, zócalo marrón y cartel crema; el de la Glorieta de la Estrella lleva en la esquina la torre de muro cortina negro.
+            beige = hexrgb(0xcdbf9f); groove = hexrgb(0xb5a688); brown = hexrgb(0x4b3c33); glass = hexrgb(0x1b2430); mull = hexrgb(0x3a4249); sign = hexrgb(0xe3d7b8)
+            wall_slab(poly, ytop, beige, lm_parts)
+            for e in edges_:
+                L = e[0]
+                if L < 6.0: continue
+                dx, dz, nx, nz = e[4], e[5], e[6], e[7]; ang = -math.atan2(dz, dx); gg = float(hf(e[3][0], e[3][1]))
+                lm_parts.append(box_at(e[3][0] + nx * 0.12, e[3][1] + nz * 0.12, gg - 0.3, gg + 4.8, L + 0.2, 0.26, ang, brown))
+                y = gg + 8.0
+                while y < ytop - 1.2:
+                    lm_parts.append(box_at(e[3][0] + nx * 0.06, e[3][1] + nz * 0.06, y, y + 0.14, L, 0.12, ang, groove)); y += 3.2
+                lm_parts.append(box_at(e[3][0] + nx * 0.3, e[3][1] + nz * 0.3, ytop - 1.1, ytop, L + 0.4, 0.7, ang, groove))
+            fe = front_edge_of(poly, road_lines, min_len=20.0, near=120.0)
+            if fe:
+                a_, b_, mid, dx, dz, nx, nz = fe; ang = -math.atan2(dz, dx); gg = float(hf(mid[0], mid[1]))
+                lm_parts.append(box_at(mid[0] + nx * 0.35, mid[1] + nz * 0.35, gg + 5.0, gg + 6.3, min(16.0, b_[0] - a_[0] if False else 14.0), 0.2, ang, sign))
+            if eid == LM_ECI1:
+                mr = poly.minimum_rotated_rectangle; rc = list(mr.exterior.coords)[:4]
+                cor = min(rc, key=lambda q: math.hypot(q[0] - EST_C[0], q[1] - EST_C[1]))
+                c0 = poly.centroid; vx, vz = c0.x - cor[0], c0.y - cor[1]; vl = math.hypot(vx, vz) or 1.0
+                tx_, tz_ = cor[0] + vx / vl * 9.6, cor[1] + vz / vl * 9.6
+                e1 = (rc[1][0] - rc[0][0], rc[1][1] - rc[0][1]); l1 = math.hypot(*e1) or 1.0; ux, uz = e1[0] / l1, e1[1] / l1; wx, wz = -uz, ux
+                g0 = float(hf(tx_, tz_)); top = ytop + 9.0; HW = 8.4
+                ang_u = -math.atan2(uz, ux); ang_w = -math.atan2(wz, wx)
+                lm_parts.append(box_at(tx_, tz_, g0 + 4.0, top, 2 * HW, 2 * HW, ang_u, glass))                                                 # torre de muro cortina negro
+                lm_parts.append(box_at(tx_, tz_, top, top + 0.6, 2 * HW + 0.8, 2 * HW + 0.8, ang_u, mull))
+                for s_ in (-1, 1):
+                    for (ax_, az_, bx_, bz_, an_) in ((ux, uz, wx, wz, ang_w), (wx, wz, ux, uz, ang_u)):                                         # cuatro caras: (normal, a lo largo, ángulo de la caja)
+                        fx_, fz_ = tx_ + ax_ * s_ * (HW + 0.07), tz_ + az_ * s_ * (HW + 0.07)
+                        y = g0 + 4.0
+                        while y < top:
+                            lm_parts.append(box_at(fx_, fz_, y, y + 0.3, 2 * HW + 0.2, 0.16, an_, mull)); y += 3.6                                # forjados
+                        for k in range(-2, 3):
+                            lm_parts.append(box_at(fx_ + bx_ * k * 3.2, fz_ + bz_ * k * 3.2, g0 + 4.0, top, 0.14, 0.16, an_, mull))                # montantes
     elif eid == LM_DIPUT:
         # Palacio de la Diputación Provincial (1931, ecléctico): sillería crema con zócalo ocre, cuatro plantas de huecos con toldos blancos, pilastras ocres, cornisa con balaustrada,
         # frontón central sobre la entrada, dos torres de esquina coronadas con balaustrada y pináculos, y jardín delantero con muro bajo, verja negra y pilares de piedra.
