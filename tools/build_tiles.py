@@ -61,10 +61,13 @@ LM_DIPUT = 9012096210                     # Palacio de la Diputación Provincial
 LM_COL[LM_DIPUT] = 0xefe3c8
 LM_ECI1, LM_ECI2, LM_SABA = 20929405, 20929398, 274134314      # El Corte Inglés (Glorieta de la Estrella y Av. Maisonnave) y sede del Banco Sabadell
 EST_C, EST_R = (-1086.4, -6.4), 11.6                              # Glorieta de la Estrella: centro y radio de la isleta (el eje de la calzada tiene 17,9 m)
+LM_IES = 9035826860                                   # IES Jorge Juan (final de la Av. del General Marvá)
+LM_COL[LM_IES] = 0xdcc49a
+REMOVE_B = {264920872}                                         # torre de 12 plantas entre las calzadas de la Av. Poeta Carmelo Calvo (el usuario dice que no está ahí)
 HOSP_GEN = (9036590340, 137955550, 137955551, 137955552)         # Hospital General Universitario de Alicante (Calle Maestro Alonso)
 LM_MALL = 21620936                                  # Centro Comercial Gran Vía (Alicante)
 GV_C, GV_R = (924.1, -2887.1), 52.9                # Plaza de Castalla (rotonda frente al centro comercial): centro y radio del eje de la calzada
-LM_COL[LM_MALL] = 0xe4e6e8
+LM_COL[LM_MALL] = 0xd3c4a6
 LM_COL[LM_ECI1] = 0x1b2430; LM_COL[LM_ECI2] = 0xcdbf9f; LM_COL[LM_SABA] = 0x7894b2
 LM_COL[138298706] = 0xf4f4f2                # ADDA, Auditori de la Diputació
 CASTLE_GUESS = (300.0, -600.0)            # cumbre del Benacantil
@@ -974,6 +977,7 @@ def build_tile(args):
         poly0 = poly0.buffer(0).simplify(0.15)
         if poly0.is_empty or not isinstance(poly0, Polygon): continue
         c0 = poly0.centroid
+        if e["id"] in REMOVE_B: continue                                  # edificios que no existen donde los pone OSM / estorban en la calzada
         if not (x0 <= c0.x < x1 and z0 <= c0.y < z1): continue          # cada edificio se construye en una sola tesela
         if not mosaic.is_empty and mosaic.contains(c0): continue         # no tapar el mosaico de la Explanada
         if e["id"] == LM_PIRAMIDE:
@@ -1000,7 +1004,8 @@ def build_tile(args):
             if e["id"] == LM_ECI1: h = 29.0
             if e["id"] == LM_ECI2: h = 31.0
             if e["id"] == LM_SABA: h = 30.0
-            if e["id"] == LM_MALL: h = 13.0
+            if e["id"] == LM_MALL: h = 15.0
+            if e["id"] == LM_IES: h = 19.0
             if e["id"] == LM_REGATAS: h = 7.5
             if e["id"] == LM_FAZ: h = 11.0
             if e["id"] == LM_FAZ_TORRE: h = 22.0
@@ -1032,10 +1037,12 @@ def build_tile(args):
             if e["id"] in (LM_ECI1, LM_ECI2): rcol = hexrgb(0xa59d90)
             if e["id"] == LM_SABA: rcol = hexrgb(0xb8b5ae)
             if e["id"] == LM_MALL: rcol = hexrgb(0xaeb3b8)
+            if e["id"] == LM_IES: rcol = hexrgb(0xa5583c)
             if _chir: col = hexrgb((0xf3ead6, 0xe9d8b4, 0xf1f1ec)[seed % 3]); rcol = hexrgb(0x9c7a52); st = 2; chiri.append((poly.centroid.x, poly.centroid.y))
             styles[st] += 1
             ext = list(poly.exterior.coords)
             rh = hf([c[0] for c in ext], [c[1] for c in ext]); ytop = float(rh.max()) + h
+            if e["id"] in (LM_MALL, LM_STATION): ytop = float(np.percentile(rh, 25)) + h                                                   # edificio grande en ladera: la cota de cubierta sigue el lado bajo (no un muro de 30 m)
             emit_ring(ext, poly.exterior.is_ccw, st, levels_f, col, ytop)
             if not is_lm and h >= 5.0: facade_details(ext, poly.exterior.is_ccw, levels_f, seed + pi)
             for hole in poly.interiors:
@@ -1044,7 +1051,7 @@ def build_tile(args):
             if rm is not None:
                 base = sum(len(a) for a in rv)
                 rv.append(np.asarray(rm.vertices)); rf.append(np.asarray(rm.faces) + base); rc.append(np.asarray(rm.visual.vertex_colors))
-            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_MALL, LM_FAZ, LM_FAZ_TORRE) or e["id"] in LM_CHURCH) and pi == 0:
+            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_MALL, LM_IES, LM_FAZ, LM_FAZ_TORRE) or e["id"] in LM_CHURCH) and pi == 0:
                 landmark_extras(e["id"], poly, rh, ytop, lm_parts, road_lines)
             collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in poly.exterior.coords]})
 
@@ -1199,7 +1206,7 @@ def build_tile(args):
                         if k_ % 2 == 0: _jbox(rx_, rz_, fx_, fz_, gr_, gr_ + 1.0, 0.07, 0.07, 0x1a4f9e)
     if jparts: det.add_parts(jparts)
     # --- bulevares con paseo central (Av. del Doctor Gadea, Av. de Federico Soto): entre las dos calzadas, paseo de baldosa con carril bici rojo a los lados, setos, dos filas de palmeras, bancos y farolas ---
-    blv = [r_ for r_ in road_lines if r_["ow"] and any(k_ in (r_.get("nm") or "") for k_ in ("Doctor Gadea", "Federico Soto")) and r_["k"] in ("tertiary", "secondary", "primary")]
+    blv = [r_ for r_ in road_lines if r_["ow"] and any(k_ in (r_.get("nm") or "") for k_ in ("Doctor Gadea", "Federico Soto", "General Marv")) and r_["k"] in ("tertiary", "secondary", "primary", "residential")]
     blv_taken = {}; bparts = []
     for r in blv:
         pw = r["p"]; cnt_ = 0
@@ -1242,8 +1249,14 @@ def build_tile(args):
                             bx3, bz3 = cx_ + nx2 * sg * (wd / 2 - 2.9), cz_ + nz2 * sg * (wd / 2 - 2.9)
                             bparts.append(box_at(bx3, bz3, gy_ + 0.3, gy_ + 0.5, 1.9, 0.5, ang_, hexrgb(0x6b4a30)))                              # banco: asiento y respaldo
                             bparts.append(box_at(bx3 + nx2 * sg * 0.2, bz3 + nz2 * sg * 0.2, gy_ + 0.5, gy_ + 0.95, 1.9, 0.08, ang_, hexrgb(0x6b4a30)))
-                    if wd < 7.0 and cnt_ % 2 == 0:
-                        if roads_t.is_empty or roads_t.distance(Point(cx_, cz_)) > 1.5: trees.append([round(cx_, 2), round(cz_, 2), 1])
+                    if wd < 7.0:
+                        _quad(-(wd / 2 - 0.8), 1.5, [158, 78, 62, 255])                                                                    # carril bici rojo en un lado
+                        hx_, hz_ = cx_ + nx2 * (wd / 2 - 1.4), cz_ + nz2 * (wd / 2 - 1.4)
+                        bparts.append(box_at(hx_, hz_, gy_, gy_ + 0.7, ln_ + 0.05, 1.0, ang_, hexrgb(0x7f9a7c)))                       # seto de santolina
+                        sx_, sz_ = cx_ + nx2 * (wd / 2 - 2.9), cz_ + nz2 * (wd / 2 - 2.9)
+                        bparts.append(box_at(sx_, sz_, gy_, gy_ + 0.65, ln_ + 0.05, 1.1, ang_, hexrgb(0xb5a27f)))                       # jardinera de sillería
+                        bparts.append(box_at(sx_, sz_, gy_ + 0.65, gy_ + 1.0, ln_ - 0.2, 0.8, ang_, hexrgb(0x4f8a3f)))                  # plantas
+                        if cnt_ % 5 == 0 and (roads_t.is_empty or roads_t.distance(Point(cx_, cz_)) > 1.5): trees.append([round(cx_ - nx2 * (wd / 2 - 3.6), 2), round(cz_ - nz2 * (wd / 2 - 3.6), 2), 0])
                     if cnt_ % 6 == 0: lamps.append([round(cx_, 2), round(cz_, 2), 0, round(math.atan2(fx_, fz_), 3)])
                     break
     if bparts: det.add_parts(bparts)
@@ -2156,7 +2169,7 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
             a_, b_, mid, dx, dz, nx, nz = fe; L_ = math.hypot(b_[0] - a_[0], b_[1] - a_[1]); ang = -math.atan2(dz, dx); gg = float(hf(mid[0], mid[1]))
             def at(t, off): return mid[0] + dx * t + nx * off, mid[1] + dz * t + nz * off
             ed = (L_, a_, b_, mid, dx, dz, nx, nz)
-            window_rows(lm_parts, ed, ytop, [(3.2, 2.6, 2.4, False)], 8.0, dark, margin=3.0)                                 # ventanas cuadradas de los dos cuerpos laterales
+            window_rows(lm_parts, ed, ytop, [(2.2 + 3.6 * k_, 2.0, 1.5, False) for k_ in range(max(1, int((ytop - gg - 3.0) / 3.6)))], 5.0, dark, frame=white, margin=3.0)                                 # ventanas cuadradas de los dos cuerpos laterales
             pass
             px, pz = at(0, 3.0); lm_parts.append(box_at(px, pz, gg - 0.3, ytop + 5.0, 8.5, 6.0, ang, gran))                  # pabellón central (granito) con el reloj
             px, pz = at(-9.5, 1.5); lm_parts.append(box_at(px, pz, gg + 4.6, ytop + 7.5, 9.0, 3.0, ang, glass))             # bloque de cristal izquierdo
@@ -2169,7 +2182,7 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
         # fachadas laterales: ventanas cuadradas también en el resto de lados largos (antes eran un muro liso)
         for e in edge_list(poly):
             if e[0] >= 14.0 and not (fe and abs(e[3][0] - fe[2][0]) < 0.5 and abs(e[3][1] - fe[2][1]) < 0.5):
-                window_rows(lm_parts, e, ytop, [(3.2, 2.6, 2.4, False)], 8.0, dark, margin=3.0)
+                window_rows(lm_parts, e, ytop, [(2.2 + 3.6 * k_, 2.0, 1.5, False) for k_ in range(max(1, int((ytop - float(hf(e[3][0], e[3][1])) - 3.0) / 3.6)))], 5.0, dark, frame=white, margin=3.0)
         # Edificio de Renfe (oficinas): bloque de muro cortina negro con bandas grises, retranqueado detrás del muro bajo de la estación, hacia la Av. de Salamanca
         sal = [r_ for r_ in road_lines if "Salamanca" in (r_.get("nm") or "")]
         best_ = None
@@ -2180,16 +2193,17 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
         if best_ and best_[0] < 160.0:
             e = best_[1]; dx_, dz_, nx_, nz_ = e[4], e[5], e[6], e[7]; ang_ = -math.atan2(dz_, dx_)
             ln_ = min(e[0] * 0.6, 46.0); dep_ = 20.0; g_ = float(hf(e[3][0], e[3][1]))
-            cx_, cz_ = e[3][0] - nx_ * (dep_ / 2 + 1.5), e[3][1] - nz_ * (dep_ / 2 + 1.5)
+            cx_, cz_ = e[3][0] - nx_ * (dep_ / 2 - 0.7), e[3][1] - nz_ * (dep_ / 2 - 0.7)                                              # a ras del borde (sobresale 0,7 m): se ve entero desde la calle
+            top_r = max(g_ + 21.6, ytop + 13.0)
             blk = hexrgb(0x1b2430); band = hexrgb(0x9b9ea1); pier = hexrgb(0xb4b2ab)
-            lm_parts.append(box_at(cx_, cz_, g_ - 0.3, g_ + 21.6, ln_, dep_, ang_, blk))
-            lm_parts.append(box_at(cx_, cz_, g_ + 21.6, g_ + 22.4, ln_ + 0.6, dep_ + 0.6, ang_, band))                                  # peto de remate
+            lm_parts.append(box_at(cx_, cz_, g_ - 0.3, top_r, ln_, dep_, ang_, blk))
+            lm_parts.append(box_at(cx_, cz_, top_r, top_r + 0.8, ln_ + 0.6, dep_ + 0.6, ang_, band))                                  # peto de remate
             fx_, fz_ = cx_ + nx_ * (dep_ / 2 + 0.08), cz_ + nz_ * (dep_ / 2 + 0.08)
-            for k_ in range(1, 6):
+            for k_ in range(1, int((top_r - g_) / 3.6) + 1):
                 y_ = g_ + 3.6 * k_
                 lm_parts.append(box_at(fx_, fz_, y_ - 0.55, y_ + 0.05, ln_ + 0.2, 0.2, ang_, band))                                     # antepechos de las plantas
             for sg_ in (-1, 1):
-                lm_parts.append(box_at(fx_ + dx_ * sg_ * (ln_ / 2 - 0.9), fz_ + dz_ * sg_ * (ln_ / 2 - 0.9), g_ - 0.3, g_ + 21.6, 1.8, 0.35, ang_, pier))   # pilares laterales
+                lm_parts.append(box_at(fx_ + dx_ * sg_ * (ln_ / 2 - 0.9), fz_ + dz_ * sg_ * (ln_ / 2 - 0.9), g_ - 0.3, top_r, 1.8, 0.35, ang_, pier))   # pilares laterales
     elif eid == LM_TEATRO:
         # Teatro Principal (1847, neoclásico): sillería clara con cinco filas de ventanas, balcones en el piso noble, cornisa volada y la caja escénica ocre más alta.
         cream = hexrgb(0xe6d8b6); ochre = hexrgb(0xdcc99b); dark = hexrgb(0x3c4046); iron = hexrgb(0x2b2f33); lite = hexrgb(0xf0e6c8)
@@ -2285,31 +2299,47 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
                         for k in range(-2, 3):
                             lm_parts.append(box_at(fx_ + bx_ * k * 3.2, fz_ + bz_ * k * 3.2, g0 + 4.0, top, 0.14, 0.16, an_, mull))                # montantes
     elif eid == LM_MALL:
-        # Centro Comercial Gran Vía: nave comercial gris claro con franja azul, escaparate oscuro en planta baja, rótulo azul, marquesinas rojas de entrada y claraboyas en la cubierta.
-        wallc = hexrgb(0xe4e6e8); blue = hexrgb(0x2c5aa0); glass = hexrgb(0x2a3646); red = hexrgb(0xb8322f); sky = hexrgb(0x203a63); white = hexrgb(0xf4f4f2)
-        wall_slab(poly, ytop, wallc, lm_parts)
+        # Centro Comercial Gran Vía (referencia: foto del usuario): zócalo beige con seto, franja de mural geométrico (verdes, naranjas, violetas, turquesa), banda gris oscuro y
+        # coronación de paneles naranja-rojizos; rótulo GRAN VÍA y marquesina blanca de entrada con óvalos.
+        beige = hexrgb(0xd3c4a6); grey = hexrgb(0x4a4d52); white = hexrgb(0xf4f4f2); hedge = hexrgb(0x2b4a2b)
+        MURAL = [0x4f7f4f, 0x2e5b3e, 0xe0762a, 0x6b3a7b, 0x3a8a86, 0xa0a24a, 0xd9552f, 0x7fae6a]
+        TOPS = [0xc94a2a, 0xe0762a, 0xd9552f, 0xe9a04a, 0xb83a28, 0xdd6a3a]
+        wall_slab(poly, ytop, beige, lm_parts)
         for e in edge_list(poly):
             L = e[0]
             if L < 8.0: continue
             dx, dz, nx, nz = e[4], e[5], e[6], e[7]; ang = -math.atan2(dz, dx); gg = float(hf(e[3][0], e[3][1]))
-            lm_parts.append(box_at(e[3][0] + nx * 0.15, e[3][1] + nz * 0.15, ytop - 3.4, ytop - 0.5, L + 0.2, 0.32, ang, blue))                  # franja azul
-            lm_parts.append(box_at(e[3][0] + nx * 0.1, e[3][1] + nz * 0.1, gg - 0.3, gg + 4.4, L - 2.0, 0.2, ang, glass))                       # escaparate
-            lm_parts.append(box_at(e[3][0] + nx * 0.3, e[3][1] + nz * 0.3, ytop - 0.5, ytop + 0.5, L + 0.4, 0.6, ang, white))                    # peto
+            lm_parts.append(box_at(e[3][0] + nx * 1.6, e[3][1] + nz * 1.6, gg, gg + 1.2, L, 1.1, ang, hedge))                                      # seto a pie de fachada
+            lm_parts.append(box_at(e[3][0] + nx * 0.2, e[3][1] + nz * 0.2, ytop - 6.6, ytop - 5.9, L + 0.3, 0.45, ang, hexrgb(0xb8aa8c)))           # imposta
+            lm_parts.append(box_at(e[3][0] + nx * 0.12, e[3][1] + nz * 0.12, ytop - 5.9, ytop - 3.4, L, 0.25, ang, grey))                            # banda gris oscuro
+            n_ = int(L // 1.8)
+            for k in range(n_):                                                                                                                      # mural: tiras angulosas de colores y alturas variables
+                t = -L / 2 + (k + 0.5) * (L / n_)
+                hh = int(hashlib.md5(f"mu{round(e[3][0])}_{round(e[3][1])}_{k}".encode()).hexdigest()[:8], 16)
+                y0 = gg + 2.2 + (hh % 7) * 0.12; y1 = ytop - 6.9 + ((hh >> 6) % 7) * 0.12
+                if y1 - y0 > 1.0:
+                    lm_parts.append(box_at(e[3][0] + dx * t + nx * 0.2, e[3][1] + dz * t + nz * 0.2, y0, y1, L / n_ + 0.05, 0.2, ang, hexrgb(MURAL[(hh >> 12) % len(MURAL)])))
+            for row in range(2):                                                                                                                      # coronación de paneles cuadrados naranja-rojizos
+                for k in range(int(L // 2.0)):
+                    t = -L / 2 + (k + 0.5) * 2.0; hh = int(hashlib.md5(f"tp{round(e[3][0])}_{round(e[3][1])}_{k}_{row}".encode()).hexdigest()[:8], 16)
+                    lm_parts.append(box_at(e[3][0] + dx * t + nx * 0.14, e[3][1] + dz * t + nz * 0.14, ytop - 3.4 + row * 1.7, ytop - 1.7 + row * 1.7, 1.96, 0.22, ang, hexrgb(TOPS[hh % len(TOPS)])))
         mr = poly.minimum_rotated_rectangle; rc = list(mr.exterior.coords)[:4]
         e1 = (rc[1][0] - rc[0][0], rc[1][1] - rc[0][1]); ang_r = -math.atan2(e1[1], e1[0]); l1, l2 = math.hypot(*e1), math.hypot(rc[2][0] - rc[1][0], rc[2][1] - rc[1][1])
         c0 = poly.centroid
         for dxk in (-0.28, 0.0, 0.28):
             ux, uz = e1[0] / (l1 or 1.0), e1[1] / (l1 or 1.0)
-            lm_parts.append(box_at(c0.x + ux * l1 * dxk, c0.y + uz * l1 * dxk, ytop + 0.5, ytop + 1.0, 8.0, l2 * 0.5, ang_r, sky))               # claraboyas
+            lm_parts.append(box_at(c0.x + ux * l1 * dxk, c0.y + uz * l1 * dxk, ytop + 0.5, ytop + 1.0, 8.0, l2 * 0.5, ang_r, hexrgb(0x203a63)))        # claraboyas
         fe = front_edge_of(poly, road_lines, min_len=30.0, near=200.0)
         if fe:
             a_, b_, mid, dx, dz, nx, nz = fe; ang = -math.atan2(dz, dx); gg = float(hf(mid[0], mid[1]))
             def at(t, off): return mid[0] + dx * t + nx * off, mid[1] + dz * t + nz * off
-            px, pz = at(0, 0.5); lm_parts.append(box_at(px, pz, ytop + 0.5, ytop + 3.3, 16.0, 0.5, ang, blue))                                   # rótulo
-            for sg in (-1, 1):
-                px, pz = at(sg * 22.0, 3.5); lm_parts.append(box_at(px, pz, gg + 4.4, gg + 4.9, 9.0, 7.0, ang, red))                           # marquesinas de entrada
-                for cs in (-1, 1):
-                    qx, qz = at(sg * 22.0 + cs * 4.0, 6.5); lm_parts.append(box_at(qx, qz, gg - 0.2, gg + 4.4, 0.35, 0.35, ang, white))
+            px, pz = at(-20.0, 0.6); lm_parts.append(box_at(px, pz, ytop + 0.6, ytop + 4.0, 20.0, 0.6, ang, hexrgb(0xe8e4dc)))                    # rótulo GRAN VÍA (bloque claro)
+            px, pz = at(-20.0, 0.95); lm_parts.append(box_at(px, pz, ytop + 1.2, ytop + 3.4, 16.0, 0.12, ang, hexrgb(0xb83a28)))
+            px, pz = at(-24.0, 5.0); lm_parts.append(box_at(px, pz, gg + 8.0, gg + 8.5, 14.0, 9.0, ang, white))                                       # marquesina blanca de entrada
+            for ov in (-4.0, 0.0, 4.0):
+                qx, qz = at(-24.0 + ov, 5.0); lm_parts.append(box_at(qx, qz, gg + 8.45, gg + 8.6, 2.2, 1.4, ang, hexrgb(0x8a8f94)))              # óvalos (aprox.)
+            for cs in (-1, 1):
+                qx, qz = at(-24.0 + cs * 6.0, 8.5); lm_parts.append(box_at(qx, qz, gg - 0.2, gg + 8.0, 0.4, 0.4, ang, white))
     elif eid == LM_DIPUT:
         # Palacio de la Diputación Provincial (1931, ecléctico): sillería crema con zócalo ocre, cuatro plantas de huecos con toldos blancos, pilastras ocres, cornisa con balaustrada,
         # frontón central sobre la entrada, dos torres de esquina coronadas con balaustrada y pináculos, y jardín delantero con muro bajo, verja negra y pilares de piedra.
