@@ -50,6 +50,59 @@ GX, GZ = np.meshgrid(xs, zs)
 base = sample(GX, GZ)
 print("malla", base.shape, flush=True)
 
+# --- de superficie (MDE con tejados) a terreno ---
+# El EU-DEM mide la cota de los TEJADOS: en el centro el terreno sale 10-20 m por encima de la calle (estación a 22 m cuando está a ~6; lomas junto a Loring; muros enormes).
+# Se rasteriza la altura de los edificios de OSM a la malla de 10 m, se difumina ~90 m (la resolución efectiva del MDE con su suavizado) y se resta K veces esa altura media.
+# Donde no hay edificios (monte, playa, castillo) no cambia nada; nunca baja de 2 m ni crea cotas negativas.
+import shapely
+from shapely.geometry import Polygon
+KBLD = 1.3
+BH = np.zeros(base.shape, np.float32); _seen = set()
+for _tx, _tz in tiles():
+    _f = f"{D}osm_t/{_tx}_{_tz}_building.json"
+    if not os.path.exists(_f): continue
+    for _e in json.load(open(_f, encoding="utf-8")):
+        _g = _e.get("geometry") or []
+        if len(_g) < 4 or _e.get("id") in _seen: continue
+        _seen.add(_e.get("id")); _t = _e.get("tags", {})
+        if _t.get("building") in ("roof", "shed", "garage", "garages", "carport", "kiosk", "greenhouse", "hut", "cabin", "service"): continue
+        try: _h = float(str(_t.get("height", "")).replace("m", "")) if _t.get("height") else None
+        except Exception: _h = None
+        if _h is None:
+            _lv = _t.get("building:levels"); _h = float(_lv) * 3.1 + 1.0 if _lv and _lv.replace(".", "").isdigit() else 12.0
+        try: _pg = Polygon([((q["lon"] - LNG0) * KLNG, -(q["lat"] - LAT0) * KLAT) for q in _g]).buffer(0)
+        except Exception: continue
+        if _pg.is_empty or _pg.area < 20: continue
+        _a, _b, _c, _d = _pg.bounds
+        _i0 = max(int((_a - X0) // F), 0); _i1 = min(int((_c - X0) // F) + 1, BH.shape[1] - 1); _j0 = max(int((_b - Z0) // F), 0); _j1 = min(int((_d - Z0) // F) + 1, BH.shape[0] - 1)
+        _gx, _gz = np.meshgrid(xs[_i0:_i1 + 1], zs[_j0:_j1 + 1])
+        _m = shapely.contains_xy(_pg, _gx.ravel(), _gz.ravel()).reshape(_gx.shape)
+        if not _m.any():
+            _m = np.zeros(_gx.shape, bool); _ci = int(round((_pg.centroid.x - X0) / F)) - _i0; _cj = int(round((_pg.centroid.y - Z0) / F)) - _j0
+            if 0 <= _cj < _m.shape[0] and 0 <= _ci < _m.shape[1]: _m[_cj, _ci] = True
+        _sub = BH[_j0:_j1 + 1, _i0:_i1 + 1]; _sub[_m] = np.maximum(_sub[_m], _h)
+
+
+def _box(A, k):
+    r = k // 2; P = np.pad(A, r, mode="edge"); c = np.cumsum(np.cumsum(np.pad(P, ((1, 0), (1, 0))), 0), 1)
+    return (c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]) / (k * k)
+
+
+BLUR = _box(_box(BH, 9), 9)
+
+
+def bld_corr(x, z, raw):
+    """Cuánto hay que bajar el MDE en (x, z) por los tejados; raw = cota del MDE ahí."""
+    gx = np.clip((np.asarray(x, float) - X0) / F, 0, BLUR.shape[1] - 1.001); gz = np.clip((np.asarray(z, float) - Z0) / F, 0, BLUR.shape[0] - 1.001)
+    i = gx.astype(int); j = gz.astype(int); fx = gx - i; fz = gz - j
+    b = BLUR[j, i] * (1 - fx) * (1 - fz) + BLUR[j, i + 1] * fx * (1 - fz) + BLUR[j + 1, i] * (1 - fx) * fz + BLUR[j + 1, i + 1] * fx * fz
+    return np.minimum(KBLD * b, np.maximum(raw - 2.0, 0.0))
+
+
+_cb = bld_corr(GX, GZ, base)
+print("terreno sin tejados: bajada media", round(float(_cb[_cb > 0.5].mean()), 1), "m en", int((_cb > 0.5).sum()), "nodos; máx", round(float(_cb.max()), 1), flush=True)
+base = base - _cb
+
 
 # --- vías ---
 ways = {}
@@ -94,7 +147,7 @@ for wid, (w, pts) in ways.items():
     if L < 4: continue
     n = max(2, int(L / 4.0) + 1); s = np.linspace(0, L, n)
     px = np.interp(s, cum, P[:, 0]); pz = np.interp(s, cum, P[:, 1])
-    h = smooth_axis(sample(px, pz, HR), 15)  # suavizado a lo largo del eje (±60 m): quita las ondas del DEM (edificios y arbolado) y deja pendientes suaves
+    _raw = sample(px, pz, HR); h = smooth_axis(_raw - bld_corr(px, pz, _raw), 15)  # suavizado a lo largo del eje (±60 m): quita las ondas del DEM (edificios y arbolado) y deja pendientes suaves
     profiles.append([w, px, pz, h])
 
 # --- calzadas paralelas y cruces a una misma cota ---
