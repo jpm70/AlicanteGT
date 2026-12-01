@@ -1915,7 +1915,7 @@ def wall_slab(poly, ytop, col, lm_parts):
         if L_ < 0.3: continue
         dx, dz = (b_[0] - a_[0]) / L_, (b_[1] - a_[1]) / L_; nx, nz = dz, -dx
         mx, mz = (a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2
-        if nx * (mx - cc.x) + nz * (mz - cc.y) < 0: nx, nz = -nx, -nz
+        if poly.contains(Point(mx + nx * 0.4, mz + nz * 0.4)): nx, nz = -nx, -nz
         lm_parts.append(box_at(mx + nx * 0.17, mz + nz * 0.17, float(hf(mx, mz)) - 0.4, ytop, L_ + 0.25, 0.34, -math.atan2(dz, dx), col))
 
 
@@ -1948,7 +1948,7 @@ def edge_list(poly):
         a_, b_ = pts[i], pts[(i + 1) % n_]; L_ = math.hypot(b_[0] - a_[0], b_[1] - a_[1])
         if L_ < 0.3: continue
         dx, dz = (b_[0] - a_[0]) / L_, (b_[1] - a_[1]) / L_; nx, nz = dz, -dx; mid = ((a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2)
-        if nx * (mid[0] - cc.x) + nz * (mid[1] - cc.y) < 0: nx, nz = -nx, -nz
+        if poly.contains(Point(mid[0] + nx * 0.4, mid[1] + nz * 0.4)): nx, nz = -nx, -nz                                  # hacia fuera de verdad también en polígonos cóncavos (antes: «lejos del centroide»)
         out.append((L_, a_, b_, mid, dx, dz, nx, nz))
     return out
 
