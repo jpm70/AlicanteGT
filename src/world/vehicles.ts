@@ -51,6 +51,14 @@ function loft(rings: number[][][], capStart: boolean, capEnd: boolean): THREE.Bu
     score += nrm.dot(A.clone().add(B).add(C).multiplyScalar(1 / 3).sub(M));
   }
   if (score < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+  // las tapas (frontal y trasera) se orientan una a una hacia fuera: con la orientación global una de las dos podía quedar del revés y, vista desde detrás o delante a poca distancia, la carrocería parecía transparente
+  const firstCap = rings.length * N;
+  for (let i = 0; i < idx.length; i += 3) {
+    if (idx[i] < firstCap && idx[i + 1] < firstCap && idx[i + 2] < firstCap) continue;
+    A.fromArray(pos, idx[i] * 3); B.fromArray(pos, idx[i + 1] * 3); C.fromArray(pos, idx[i + 2] * 3);
+    const nrm = B.clone().sub(A).cross(C.clone().sub(A));
+    if (nrm.dot(A.clone().add(B).add(C).multiplyScalar(1 / 3).sub(M)) < 0) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
