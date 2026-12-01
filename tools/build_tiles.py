@@ -61,7 +61,11 @@ LM_DIPUT = 9012096210                     # Palacio de la Diputación Provincial
 LM_COL[LM_DIPUT] = 0xefe3c8
 LM_ECI1, LM_ECI2, LM_SABA = 20929405, 20929398, 274134314      # El Corte Inglés (Glorieta de la Estrella y Av. Maisonnave) y sede del Banco Sabadell
 EST_C, EST_R = (-1086.4, -6.4), 11.6                              # Glorieta de la Estrella: centro y radio de la isleta (el eje de la calzada tiene 17,9 m)
-LM_COL[LM_ECI1] = 0xcdbf9f; LM_COL[LM_ECI2] = 0xcdbf9f; LM_COL[LM_SABA] = 0x7894b2
+HOSP_GEN = (9036590340, 137955550, 137955551, 137955552)         # Hospital General Universitario de Alicante (Calle Maestro Alonso)
+LM_MALL = 21620936                                  # Centro Comercial Gran Vía (Alicante)
+GV_C, GV_R = (924.1, -2887.1), 52.9                # Plaza de Castalla (rotonda frente al centro comercial): centro y radio del eje de la calzada
+LM_COL[LM_MALL] = 0xe4e6e8
+LM_COL[LM_ECI1] = 0x1b2430; LM_COL[LM_ECI2] = 0xcdbf9f; LM_COL[LM_SABA] = 0x7894b2
 LM_COL[138298706] = 0xf4f4f2                # ADDA, Auditori de la Diputació
 CASTLE_GUESS = (300.0, -600.0)            # cumbre del Benacantil
 
@@ -996,6 +1000,7 @@ def build_tile(args):
             if e["id"] == LM_ECI1: h = 29.0
             if e["id"] == LM_ECI2: h = 31.0
             if e["id"] == LM_SABA: h = 30.0
+            if e["id"] == LM_MALL: h = 13.0
             if e["id"] == LM_REGATAS: h = 7.5
             if e["id"] == LM_FAZ: h = 11.0
             if e["id"] == LM_FAZ_TORRE: h = 22.0
@@ -1021,10 +1026,12 @@ def build_tile(args):
             elif math.hypot(_c.x - SANTA_CRUZ[0], _c.y - SANTA_CRUZ[1]) < SANTA_CRUZ[2]:
                 col = hexrgb(SC_COLS[seed % len(SC_COLS)]); st = 2; rcol = hexrgb((0xb4684a, 0xa85a3c, 0xb9704f, 0x9c5238)[(seed >> 3) % 4])
             if e["id"] == LM_SOL: st = 1
+            if e["id"] in HOSP_GEN: col = hexrgb(0xe3d2ac); st = 3; rcol = hexrgb(0x9c968c)                                                          # Hospital General: estuco crema con ventanas sueltas y marcos claros (no cintas de cristal azul)
             if e["id"] == LM_MERCAT: rcol = hexrgb(0xb7b0a0)
             if e["id"] == LM_DIPUT: rcol = hexrgb(0x8c8176)
             if e["id"] in (LM_ECI1, LM_ECI2): rcol = hexrgb(0xa59d90)
             if e["id"] == LM_SABA: rcol = hexrgb(0xb8b5ae)
+            if e["id"] == LM_MALL: rcol = hexrgb(0xaeb3b8)
             if _chir: col = hexrgb((0xf3ead6, 0xe9d8b4, 0xf1f1ec)[seed % 3]); rcol = hexrgb(0x9c7a52); st = 2; chiri.append((poly.centroid.x, poly.centroid.y))
             styles[st] += 1
             ext = list(poly.exterior.coords)
@@ -1037,7 +1044,7 @@ def build_tile(args):
             if rm is not None:
                 base = sum(len(a) for a in rv)
                 rv.append(np.asarray(rm.vertices)); rf.append(np.asarray(rm.faces) + base); rc.append(np.asarray(rm.visual.vertex_colors))
-            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_FAZ, LM_FAZ_TORRE) or e["id"] in LM_CHURCH) and pi == 0:
+            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_MALL, LM_FAZ, LM_FAZ_TORRE) or e["id"] in LM_CHURCH) and pi == 0:
                 landmark_extras(e["id"], poly, rh, ytop, lm_parts, road_lines)
             collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in poly.exterior.coords]})
 
@@ -1191,6 +1198,76 @@ def build_tile(args):
                         _jbox(rx_, rz_, fx_, fz_, gr_ + 0.45, gr_ + 0.5, ln_ + 0.02, 0.05, 0x1a4f9e)
                         if k_ % 2 == 0: _jbox(rx_, rz_, fx_, fz_, gr_, gr_ + 1.0, 0.07, 0.07, 0x1a4f9e)
     if jparts: det.add_parts(jparts)
+    # --- bulevares con paseo central (Av. del Doctor Gadea, Av. de Federico Soto): entre las dos calzadas, paseo de baldosa con carril bici rojo a los lados, setos, dos filas de palmeras, bancos y farolas ---
+    blv = [r_ for r_ in road_lines if r_["ow"] and any(k_ in (r_.get("nm") or "") for k_ in ("Doctor Gadea", "Federico Soto")) and r_["k"] in ("tertiary", "secondary", "primary")]
+    blv_taken = {}; bparts = []
+    for r in blv:
+        pw = r["p"]; cnt_ = 0
+        for i in range(len(pw) - 1):
+            ax_, az_ = pw[i]; bx_, bz_ = pw[i + 1]; L_ = math.hypot(bx_ - ax_, bz_ - az_)
+            if L_ < 1.0: continue
+            fx_, fz_ = (bx_ - ax_) / L_, (bz_ - az_) / L_
+            nb = max(1, int(L_ // 3.0))
+            for k_ in range(nb):
+                t_ = (k_ + 0.5) / nb; mx_, mz_ = ax_ + (bx_ - ax_) * t_, az_ + (bz_ - az_) * t_
+                if not (x0 <= mx_ < x1 and z0 <= mz_ < z1): continue
+                for o_ in blv:
+                    if o_ is r or o_["id"] < r["id"]: continue
+                    d_, q_, dir_ = _near_pt(mx_, mz_, o_["p"])
+                    if q_ is None or d_ < 8.0 or d_ > 45.0 or abs(dir_[0] * fx_ + dir_[1] * fz_) < 0.93: continue
+                    if (dir_[0] * fx_ + dir_[1] * fz_) * (-1.0 if r["rv"] else 1.0) * (-1.0 if o_["rv"] else 1.0) > -0.3: continue      # calzadas de sentido contrario
+                    mk = (round((mx_ + q_[0]) / 6.0), round((mz_ + q_[1]) / 6.0)); pair = (r["id"], o_["id"])
+                    if any(blv_taken.get((mk[0] + da, mk[1] + db), pair) != pair for da in (-1, 0, 1) for db in (-1, 0, 1)): continue
+                    blv_taken[mk] = pair
+                    wd = d_ - r["w"] / 2 - o_["w"] / 2 - 0.8
+                    if wd < 4.0: break
+                    cx_, cz_ = (mx_ + q_[0]) / 2, (mz_ + q_[1]) / 2; nx2, nz2 = -fz_, fx_
+                    ln_ = L_ / nb; gy_ = float(hf(cx_, cz_)); cnt_ += 1
+                    def _quad(off, w_, col):
+                        a1 = (cx_ - fx_ * ln_ / 2 + nx2 * (off - w_ / 2), cz_ - fz_ * ln_ / 2 + nz2 * (off - w_ / 2)); a2 = (cx_ + fx_ * ln_ / 2 + nx2 * (off - w_ / 2), cz_ + fz_ * ln_ / 2 + nz2 * (off - w_ / 2))
+                        b2 = (cx_ + fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ + fz_ * ln_ / 2 + nz2 * (off + w_ / 2)); b1 = (cx_ - fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ - fz_ * ln_ / 2 + nz2 * (off + w_ / 2))
+                        det.quad([(a1[0], float(hf(*a1)) + 0.1, a1[1]), (a2[0], float(hf(*a2)) + 0.1, a2[1]), (b2[0], float(hf(*b2)) + 0.1, b2[1]), (b1[0], float(hf(*b1)) + 0.1, b1[1])], (0.0, 1.0, 0.0), col)
+                    _quad(0.0, wd, [212, 198, 176, 255])                                                                                       # paseo de baldosa
+                    if wd >= 7.0:
+                        for sg in (-1, 1): _quad(sg * (wd / 2 - 0.85), 1.7, [158, 78, 62, 255])                                               # carril bici rojo
+                    ang_ = -math.atan2(fz_, fx_)
+                    for sg in (-1, 1):
+                        if wd >= 7.0 and cnt_ % 8 != 0:
+                            hx_, hz_ = cx_ + nx2 * sg * (wd / 2 - 2.0), cz_ + nz2 * sg * (wd / 2 - 2.0)
+                            bparts.append(box_at(hx_, hz_, gy_, gy_ + 0.75, ln_ + 0.05, 0.7, ang_, hexrgb(0x2c5a2c)))                          # seto
+                        if cnt_ % 2 == 0 and wd >= 7.0:
+                            px, pz = cx_ + nx2 * sg * (wd / 2 - 3.9), cz_ + nz2 * sg * (wd / 2 - 3.9)
+                            if roads_t.is_empty or roads_t.distance(Point(px, pz)) > 1.5: trees.append([round(px, 2), round(pz, 2), 1])         # palmeras (dos filas)
+                        if cnt_ % 8 == 4 and wd >= 7.0:
+                            bx3, bz3 = cx_ + nx2 * sg * (wd / 2 - 2.9), cz_ + nz2 * sg * (wd / 2 - 2.9)
+                            bparts.append(box_at(bx3, bz3, gy_ + 0.3, gy_ + 0.5, 1.9, 0.5, ang_, hexrgb(0x6b4a30)))                              # banco: asiento y respaldo
+                            bparts.append(box_at(bx3 + nx2 * sg * 0.2, bz3 + nz2 * sg * 0.2, gy_ + 0.5, gy_ + 0.95, 1.9, 0.08, ang_, hexrgb(0x6b4a30)))
+                    if wd < 7.0 and cnt_ % 2 == 0:
+                        if roads_t.is_empty or roads_t.distance(Point(cx_, cz_)) > 1.5: trees.append([round(cx_, 2), round(cz_, 2), 1])
+                    if cnt_ % 6 == 0: lamps.append([round(cx_, 2), round(cz_, 2), 0, round(math.atan2(fx_, fz_), 3)])
+                    break
+    if bparts: det.add_parts(bparts)
+    # --- Plaza de Castalla (rotonda de la Gran Vía): isleta de césped con paseos, bordillo y arbolado ---
+    if x0 <= GV_C[0] < x1 and z0 <= GV_C[1] < z1:
+        gx_, gz_ = GV_C; gg_ = float(hf(gx_, gz_)); RI = GV_R - 8.0
+        lm_parts.append(cyl_at(gx_, gz_, gg_ - 0.3, gg_ + 0.35, RI + 0.6, hexrgb(0xb9b3a6), 56))                                         # bordillo
+        lm_parts.append(cyl_at(gx_, gz_, gg_ - 0.3, gg_ + 0.45, RI, hexrgb(0x5f8a3f), 56))                                              # césped
+        pth = hexrgb(0xd8cdb4)
+        for k in range(3):                                                                                                               # paseos radiales (estrella) y anillo interior
+            a_ = k * 2 * math.pi / 3 + 0.35
+            lm_parts.append(box_at(gx_ + math.cos(a_) * RI / 2, gz_ + math.sin(a_) * RI / 2, gg_ + 0.44, gg_ + 0.5, RI, 3.0, -a_, pth))
+        for k in range(14):
+            a_ = k * 2 * math.pi / 14
+            lm_parts.append(box_at(gx_ + math.cos(a_) * 22.0, gz_ + math.sin(a_) * 22.0, gg_ + 0.44, gg_ + 0.5, 2 * 22.0 * math.sin(math.pi / 14) + 0.4, 2.4, -(a_ + math.pi / 2), pth))
+        for k in range(26):                                                                                                              # arbolado en el borde de la isleta y manchas interiores
+            a_ = k * 2 * math.pi / 26; hh_ = int(hashlib.md5(f"gv{k}".encode()).hexdigest()[:6], 16)
+            r_ = RI - 4.0 - (hh_ % 5)
+            trees.append([round(gx_ + math.cos(a_) * r_, 2), round(gz_ + math.sin(a_) * r_, 2), 1 if hh_ % 4 == 0 else 0])
+        for k in range(10):
+            a_ = k * 2 * math.pi / 10 + 0.3; hh_ = int(hashlib.md5(f"gvi{k}".encode()).hexdigest()[:6], 16)
+            r_ = 8.0 + (hh_ % 9)
+            trees.append([round(gx_ + math.cos(a_) * r_, 2), round(gz_ + math.sin(a_) * r_, 2), 0])
+        lm_obst.append({"id": -5, "h": 1, "p": [[round(gx_ + (RI + 0.8) * math.cos(a_ * math.pi / 24), 2), round(gz_ + (RI + 0.8) * math.sin(a_ * math.pi / 24), 2)] for a_ in range(49)]})
     # --- Glorieta de la Estrella: fuente con cascada (cuenco de piedra, agua, caída blanca, montículo con escultura de acero) ---
     if x0 <= EST_C[0] < x1 and z0 <= EST_C[1] < z1:
         ex_, ez_ = EST_C; ge_ = float(hf(ex_, ez_)); RI = EST_R
@@ -2160,21 +2237,35 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
                 lm_parts.append(box_at(mid[0] - nx * 3.0, mid[1] - nz * 3.0, ytop + 0.2, ytop + 1.7, 6.5, 0.4, ang, blue))                 # rótulo
         else:
             # El Corte Inglés: losa de sillería beige con juntas horizontales, zócalo marrón y cartel crema; el de la Glorieta de la Estrella lleva en la esquina la torre de muro cortina negro.
-            beige = hexrgb(0xcdbf9f); groove = hexrgb(0xb5a688); brown = hexrgb(0x4b3c33); glass = hexrgb(0x1b2430); mull = hexrgb(0x3a4249); sign = hexrgb(0xe3d7b8)
-            wall_slab(poly, ytop, beige, lm_parts)
+            beige = hexrgb(0xcdbf9f); groove = hexrgb(0xb5a688); brown = hexrgb(0x4b3c33); glass = hexrgb(0x1b2430); mull = hexrgb(0x3d454c); sign = hexrgb(0xe3d7b8)
+            dark_ = (eid == LM_ECI1)                                                                                                                # el de la glorieta: todos los lados en muro cortina oscuro; el de Maisonnave: sillería beige con bandas y rejilla gris
+            wall_slab(poly, ytop, glass if dark_ else beige, lm_parts)
+            louvre = hexrgb(0xd9d7d1)
             for e in edges_:
                 L = e[0]
                 if L < 6.0: continue
                 dx, dz, nx, nz = e[4], e[5], e[6], e[7]; ang = -math.atan2(dz, dx); gg = float(hf(e[3][0], e[3][1]))
-                lm_parts.append(box_at(e[3][0] + nx * 0.12, e[3][1] + nz * 0.12, gg - 0.3, gg + 4.8, L + 0.2, 0.26, ang, brown))
-                y = gg + 8.0
-                while y < ytop - 1.2:
-                    lm_parts.append(box_at(e[3][0] + nx * 0.06, e[3][1] + nz * 0.06, y, y + 0.14, L, 0.12, ang, groove)); y += 3.2
+                if dark_:
+                    lm_parts.append(box_at(e[3][0] + nx * 0.12, e[3][1] + nz * 0.12, gg - 0.3, gg + 4.8, L + 0.2, 0.26, ang, brown))
+                    y = gg + 4.8
+                    while y < ytop - 1.2:
+                        lm_parts.append(box_at(e[3][0] + nx * 0.08, e[3][1] + nz * 0.08, y, y + 0.35, L, 0.16, ang, mull)); y += 3.6                # forjados vistos
+                    n_ = max(1, int(L // 3.4)); pit = L / n_
+                    for k in range(n_ + 1):
+                        t = -L / 2 + k * pit
+                        lm_parts.append(box_at(e[3][0] + dx * t + nx * 0.08, e[3][1] + dz * t + nz * 0.08, gg + 4.8, ytop - 1.1, 0.14, 0.16, ang, mull))  # montantes
+                else:
+                    lm_parts.append(box_at(e[3][0] + nx * 0.12, e[3][1] + nz * 0.12, gg - 0.3, gg + 5.2, L + 0.2, 0.26, ang, louvre))               # banda baja de lamas grises
+                    y = gg + 8.0
+                    while y < ytop - 1.2:
+                        lm_parts.append(box_at(e[3][0] + nx * 0.1, e[3][1] + nz * 0.1, y, y + 1.1, L, 0.2, ang, groove)); y += 3.6                  # fajas salientes de la fachada
+                    lm_parts.append(box_at(e[3][0] + nx * 0.35, e[3][1] + nz * 0.35, ytop - 1.4, ytop, L + 0.5, 0.8, ang, groove))
                 lm_parts.append(box_at(e[3][0] + nx * 0.3, e[3][1] + nz * 0.3, ytop - 1.1, ytop, L + 0.4, 0.7, ang, groove))
             fe = front_edge_of(poly, road_lines, min_len=20.0, near=120.0)
             if fe:
                 a_, b_, mid, dx, dz, nx, nz = fe; ang = -math.atan2(dz, dx); gg = float(hf(mid[0], mid[1]))
-                lm_parts.append(box_at(mid[0] + nx * 0.35, mid[1] + nz * 0.35, gg + 5.0, gg + 6.3, min(16.0, b_[0] - a_[0] if False else 14.0), 0.2, ang, sign))
+                if dark_: lm_parts.append(box_at(mid[0] + nx * 0.35, mid[1] + nz * 0.35, gg + 5.0, gg + 6.3, 14.0, 0.2, ang, sign))
+                else: lm_parts.append(box_at(mid[0] + nx * 0.4, mid[1] + nz * 0.4, ytop + 0.1, ytop + 2.6, 24.0, 0.4, ang, hexrgb(0x2f7a5a)))              # letras verdes de El Corte Inglés (aprox.)
             if eid == LM_ECI1:
                 mr = poly.minimum_rotated_rectangle; rc = list(mr.exterior.coords)[:4]
                 cor = min(rc, key=lambda q: math.hypot(q[0] - EST_C[0], q[1] - EST_C[1]))
@@ -2193,6 +2284,32 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
                             lm_parts.append(box_at(fx_, fz_, y, y + 0.3, 2 * HW + 0.2, 0.16, an_, mull)); y += 3.6                                # forjados
                         for k in range(-2, 3):
                             lm_parts.append(box_at(fx_ + bx_ * k * 3.2, fz_ + bz_ * k * 3.2, g0 + 4.0, top, 0.14, 0.16, an_, mull))                # montantes
+    elif eid == LM_MALL:
+        # Centro Comercial Gran Vía: nave comercial gris claro con franja azul, escaparate oscuro en planta baja, rótulo azul, marquesinas rojas de entrada y claraboyas en la cubierta.
+        wallc = hexrgb(0xe4e6e8); blue = hexrgb(0x2c5aa0); glass = hexrgb(0x2a3646); red = hexrgb(0xb8322f); sky = hexrgb(0x203a63); white = hexrgb(0xf4f4f2)
+        wall_slab(poly, ytop, wallc, lm_parts)
+        for e in edge_list(poly):
+            L = e[0]
+            if L < 8.0: continue
+            dx, dz, nx, nz = e[4], e[5], e[6], e[7]; ang = -math.atan2(dz, dx); gg = float(hf(e[3][0], e[3][1]))
+            lm_parts.append(box_at(e[3][0] + nx * 0.15, e[3][1] + nz * 0.15, ytop - 3.4, ytop - 0.5, L + 0.2, 0.32, ang, blue))                  # franja azul
+            lm_parts.append(box_at(e[3][0] + nx * 0.1, e[3][1] + nz * 0.1, gg - 0.3, gg + 4.4, L - 2.0, 0.2, ang, glass))                       # escaparate
+            lm_parts.append(box_at(e[3][0] + nx * 0.3, e[3][1] + nz * 0.3, ytop - 0.5, ytop + 0.5, L + 0.4, 0.6, ang, white))                    # peto
+        mr = poly.minimum_rotated_rectangle; rc = list(mr.exterior.coords)[:4]
+        e1 = (rc[1][0] - rc[0][0], rc[1][1] - rc[0][1]); ang_r = -math.atan2(e1[1], e1[0]); l1, l2 = math.hypot(*e1), math.hypot(rc[2][0] - rc[1][0], rc[2][1] - rc[1][1])
+        c0 = poly.centroid
+        for dxk in (-0.28, 0.0, 0.28):
+            ux, uz = e1[0] / (l1 or 1.0), e1[1] / (l1 or 1.0)
+            lm_parts.append(box_at(c0.x + ux * l1 * dxk, c0.y + uz * l1 * dxk, ytop + 0.5, ytop + 1.0, 8.0, l2 * 0.5, ang_r, sky))               # claraboyas
+        fe = front_edge_of(poly, road_lines, min_len=30.0, near=200.0)
+        if fe:
+            a_, b_, mid, dx, dz, nx, nz = fe; ang = -math.atan2(dz, dx); gg = float(hf(mid[0], mid[1]))
+            def at(t, off): return mid[0] + dx * t + nx * off, mid[1] + dz * t + nz * off
+            px, pz = at(0, 0.5); lm_parts.append(box_at(px, pz, ytop + 0.5, ytop + 3.3, 16.0, 0.5, ang, blue))                                   # rótulo
+            for sg in (-1, 1):
+                px, pz = at(sg * 22.0, 3.5); lm_parts.append(box_at(px, pz, gg + 4.4, gg + 4.9, 9.0, 7.0, ang, red))                           # marquesinas de entrada
+                for cs in (-1, 1):
+                    qx, qz = at(sg * 22.0 + cs * 4.0, 6.5); lm_parts.append(box_at(qx, qz, gg - 0.2, gg + 4.4, 0.35, 0.35, ang, white))
     elif eid == LM_DIPUT:
         # Palacio de la Diputación Provincial (1931, ecléctico): sillería crema con zócalo ocre, cuatro plantas de huecos con toldos blancos, pilastras ocres, cornisa con balaustrada,
         # frontón central sobre la entrada, dos torres de esquina coronadas con balaustrada y pináculos, y jardín delantero con muro bajo, verja negra y pilares de piedra.
