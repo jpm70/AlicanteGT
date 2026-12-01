@@ -96,7 +96,7 @@ def bld_corr(x, z, raw):
     gx = np.clip((np.asarray(x, float) - X0) / F, 0, BLUR.shape[1] - 1.001); gz = np.clip((np.asarray(z, float) - Z0) / F, 0, BLUR.shape[0] - 1.001)
     i = gx.astype(int); j = gz.astype(int); fx = gx - i; fz = gz - j
     b = BLUR[j, i] * (1 - fx) * (1 - fz) + BLUR[j, i + 1] * fx * (1 - fz) + BLUR[j + 1, i] * (1 - fx) * fz + BLUR[j + 1, i + 1] * fx * fz
-    return np.minimum(KBLD * b, np.maximum(raw - 2.0, 0.0))
+    return np.minimum(np.minimum(KBLD * b, 14.0), np.maximum(raw - 2.0, 0.0))                              # tope de 14 m: en barrios de bloques grandes la resta entera creaba fosos y paredes de terreno
 
 
 _cb = bld_corr(GX, GZ, base)
