@@ -102,6 +102,18 @@ def bld_corr(x, z, raw):
 _cb = bld_corr(GX, GZ, base)
 print("terreno sin tejados: bajada media", round(float(_cb[_cb > 0.5].mean()), 1), "m en", int((_cb > 0.5).sum()), "nodos; máx", round(float(_cb.max()), 1), flush=True)
 base = base - _cb
+# Huellas de edificio: el terreno bajo ellas se sustituye por una membrana que enlaza las cotas de las calles que las rodean (relajación de Laplace con las calles como borde),
+# y nunca queda por encima: así un edificio grande ya no forma una meseta/montículo sobre la acera.
+_inb = _box(BH > 0, 3) > 0.01
+_v = np.where(_inb, np.nan, base); _fill = np.nanmean(base[~_inb]) if (~_inb).any() else 0.0
+_v = np.where(_inb, _fill, base)
+for _it in range(160):
+    _p = np.pad(_v, 1, mode="edge")
+    _n = (_p[:-2, 1:-1] + _p[2:, 1:-1] + _p[1:-1, :-2] + _p[1:-1, 2:]) / 4.0
+    _v = np.where(_inb, _n, base)
+_lowered = (base - _v)[_inb]
+base = np.where(_inb, np.minimum(base, _v), base)
+print("huellas niveladas: media bajada", round(float(_lowered[_lowered > 0.2].mean()), 1) if (_lowered > 0.2).any() else 0, "m en", int((_lowered > 0.2).sum()), "nodos", flush=True)
 
 
 # --- vías ---
@@ -226,6 +238,7 @@ for pid, pg, forced in areas:
     pts_ = shapely.points(gx.ravel(), gz.ravel())
     dist = shapely.distance(pg, pts_).reshape(gx.shape); inside = shapely.contains(pg, pts_).reshape(gx.shape)
     if inside.sum() < 4: continue
+    if not forced and (BH[j0:j1 + 1, i0:i1 + 1][inside] > 0).mean() > 0.15: continue                  # pasaje/soportal bajo un edificio: no es plaza, no se aplana (hacía una meseta junto a la acera)
     sub = out[j0:j1 + 1, i0:i1 + 1]
     vals = sub[inside]
     # cota de la plaza: la de las calzadas que la rodean (así enlaza con ellas); si no hay, la mediana interior
