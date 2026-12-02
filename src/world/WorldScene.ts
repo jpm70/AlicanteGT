@@ -216,7 +216,7 @@ export class WorldScene {
   private gtao: GTAOPass | null = null;
   private grade: ShaderPass | null = null;
   private aero: AeroPass | null = null;
-  private wallUniforms = { uMask: { value: null as THREE.Texture | null }, uHeight: { value: null as THREE.Texture | null }, uNight: { value: 0 }, uRelief: { value: 2.2 } };
+  private wallUniforms = { uMask: { value: null as THREE.Texture | null }, uHeight: { value: null as THREE.Texture | null }, uNight: { value: 0 }, uTime: { value: 0 }, uRelief: { value: 2.2 } };
 
   constructor(
     private container: HTMLElement,
@@ -783,12 +783,14 @@ export class WorldScene {
       sh.uniforms.uHeight = u.uHeight;
       sh.uniforms.uRelief = u.uRelief;
       sh.uniforms.uNight = u.uNight;
+      sh.uniforms.uTime = u.uTime;
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D uMask;
           uniform sampler2D uHeight;
           uniform float uRelief;
           uniform float uNight;
+          uniform float uTime;
           float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           vec3 reliefNormal(vec3 pos, vec3 n, vec2 dH, float fd) {
             vec3 sx = normalize(dFdx(pos)), sy = normalize(dFdy(pos));
@@ -816,8 +818,20 @@ export class WorldScene {
           float recess = 1.0 - smoothstep(0.05, 0.35, hC);                              // dentro del hueco de la ventana: más oscuro
           float ledge = smoothstep(0.62, 0.9, hC);                                      // molduras y balcones: algo más claros
           diffuseColor.rgb *= (1.0 - 0.18 * recess) * (1.0 + 0.07 * ledge);
-          float lit = step(0.55, h21(floor(cuv) + vec2(stl * 7.0, 3.0)));
-          totalEmissiveRadiance += win * lit * uNight * vec3(1.0, 0.74, 0.4) * 0.8;
+          // ventanas encendidas de noche: más luz en las plantas bajas (tiendas), temperatura de color y brillo distintos por ventana y algún televisor parpadeando
+          vec2 wc = floor(cuv) + vec2(stl * 7.0, 3.0);
+          float hA = h21(wc), hB = h21(wc + 17.3), hK = h21(wc + 41.7);
+          float shop = row < 0.5 ? 1.0 : 0.0;
+          float lit = step(mix(0.55, 0.22, shop), hA);
+          vec3 wcol = hK < 0.62 ? vec3(1.0, 0.72, 0.38) : hK < 0.84 ? vec3(1.0, 0.88, 0.66) : hK < 0.94 ? vec3(0.62, 0.78, 1.0) : vec3(0.75, 1.0, 0.85);
+          float tv = (hK >= 0.84 && hK < 0.94) ? 0.78 + 0.22 * sin(uTime * 8.0 + hB * 60.0) : 1.0;
+          float bright = (0.32 + 0.62 * hB) * tv * mix(0.85, 1.1, shop);
+          totalEmissiveRadiance += win * lit * uNight * wcol * bright;
+          // rótulos y toldos de tiendas (canal verde de la máscara): colores de marca por local y alguno apagado
+          float sgn = clamp(textureGrad(uMask, auv, gx, gy).g - win, 0.0, 1.0);
+          float sk = h21(wc + 5.5), son = step(0.18, h21(wc + 9.1));
+          vec3 scol = sk < 0.30 ? vec3(1.0, 0.94, 0.82) : sk < 0.50 ? vec3(1.0, 0.22, 0.14) : sk < 0.68 ? vec3(0.28, 0.52, 1.0) : sk < 0.84 ? vec3(0.22, 1.0, 0.5) : vec3(1.0, 0.70, 0.16);
+          totalEmissiveRadiance += sgn * son * uNight * scol * 1.7;
         `)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           normal = reliefNormal(-vViewPosition, normal, dRelief, faceDirection);`);
@@ -1185,6 +1199,7 @@ export class WorldScene {
 
   /** Dibuja un frame: coloca el coche y la cámara según el estado. */
   render(state: CarState, dt: number) {
+    this.wallUniforms.uTime.value += dt;
     if (this.prof) { const nw = performance.now(); if (this.lastRender) this.prof.maxGap = Math.max(this.prof.maxGap ?? 0, nw - this.lastRender); this.lastRender = nw; }
     const p = toLocal(state.lat, state.lng);
     const t_stream = this.prof ? performance.now() : 0;

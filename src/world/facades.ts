@@ -87,6 +87,8 @@ function drawCell(style: number, ground: boolean, c: Ctx, m: Ctx, ox: number, oy
         c.fillStyle = i % 2 ? '#f1e7d4' : '#b84a3a';
         c.fillRect(24 + i * 23, 28, 23, 30);
       }
+      m.fillStyle = '#0f0';                                      // rótulo/toldo: se enciende de noche (verde de la máscara; las ventanas son blancas)
+      m.fillRect(24, 28, 208, 30);
     }
   } else if (style === 1) {
     // moderno: ventanal corrido de aluminio y antepecho
@@ -109,6 +111,8 @@ function drawCell(style: number, ground: boolean, c: Ctx, m: Ctx, ox: number, oy
       }
       c.fillStyle = '#26272b';
       c.fillRect(0, 12, CELL, 26);
+      m.fillStyle = '#0f0';
+      m.fillRect(8, 16, CELL - 16, 18);
     }
   } else if (style === 2) {
     // casco antiguo: ventana pequeña con contraventanas de madera
@@ -165,6 +169,12 @@ function drawCell(style: number, ground: boolean, c: Ctx, m: Ctx, ox: number, oy
       frame(c, 30, 70, 196, 150, 6, '#55585e');
       c.fillStyle = '#d6d3cb';
       c.fillRect(0, 232, CELL, 24);
+      c.fillStyle = '#e8e4da';                                    // panel del rótulo
+      c.fillRect(40, 26, 176, 32);
+      c.fillStyle = '#9d9a90';
+      c.fillRect(40, 26, 176, 3); c.fillRect(40, 55, 176, 3);
+      m.fillStyle = '#0f0';
+      m.fillRect(46, 32, 164, 20);
     }
   }
   // sombra suave inferior para dar relieve entre plantas
