@@ -462,6 +462,22 @@ def peret_kiosk(x, z, y, ang):
     return parts
 
 
+def newsstand_kiosk(x, z, y, ang):
+    """Quiosco de prensa de acera (referencia: foto del usuario en la Av. Pintor Baeza): caseta verde oscuro con vitrinas acristaladas, marquesina marrón con rótulo REVISTAS/PRENSA y tejado verde a un agua.
+    El frente (vitrinas) mira hacia +v = (sin ang, cos ang)."""
+    G_ = hexrgb(0x2c4a3a); GD = hexrgb(0x1d3328); glass = hexrgb(0x8fb0b0); tan = hexrgb(0xa87d46); roof = hexrgb(0x3b5a47); paper = hexrgb(0xe6e0cf)
+    ux_, uz_ = math.cos(ang), -math.sin(ang); vx_, vz_ = math.sin(ang), math.cos(ang)
+    parts = [box_at(x, z, y, y + 0.2, 3.6, 2.4, ang, GD),                                                                            # zócalo
+             box_at(x, z, y + 0.2, y + 2.4, 3.3, 2.1, ang, G_),                                                                       # cuerpo
+             box_at(x + vx_ * 0.1, z + vz_ * 0.1, y + 2.4, y + 2.7, 4.0, 3.0, ang, roof)]                                             # tejado
+    for k in (-1.2, -0.4, 0.4, 1.2):
+        parts.append(box_at(x + ux_ * k + vx_ * 1.07, z + uz_ * k + vz_ * 1.07, y + 0.7, y + 2.1, 0.7, 0.05, ang, glass))             # vitrinas
+        parts.append(box_at(x + ux_ * k + vx_ * 1.1, z + uz_ * k + vz_ * 1.1, y + 1.1, y + 1.5, 0.45, 0.04, ang, paper))              # revistas
+    parts.append(box_at(x + vx_ * 1.35, z + vz_ * 1.35, y + 2.0, y + 2.4, 3.6, 0.8, ang, tan))                                        # marquesina marrón
+    parts.append(box_at(x + vx_ * 1.74, z + vz_ * 1.74, y + 2.05, y + 2.35, 3.0, 0.04, ang, hexrgb(0xd9b878)))                      # rótulo REVISTAS / PRENSA (aprox.)
+    return parts
+
+
 def explanada_kiosks(mosaic_geoms, x0, z0, x1, z1):
     """Dos quioscos de música con tejado de pagoda a un lado del paseo (a ~30 % y ~70 % del largo). Devuelve [(x, z)] de los que caen en la tesela."""
     if not mosaic_geoms: return []
@@ -1098,6 +1114,23 @@ def build_tile(args):
             for k_ in range(n_):
                 q_ = ring_.interpolate(k_ * ring_.length / n_)
                 if roads_t.is_empty or roads_t.distance(q_) > 2.5: trees.append([round(q_.x, 2), round(q_.y, 2), 0])
+    for q_ in G.get("POIS", []):                                                                                  # quioscos de prensa de acera (OSM: shop=kiosk / newsagent)
+        if q_.get("sub") not in ("kiosk", "newsagent") or not (x0 <= q_["x"] < x1 and z0 <= q_["z"] < z1): continue
+        kx_, kz_ = q_["x"], q_["z"]
+        if any(Polygon(b_["p"]).buffer(0).contains(Point(kx_, kz_)) for b_ in collid if len(b_["p"]) >= 4): continue    # dentro de un edificio: no es un quiosco exento
+        bd_ = (1e9, None)
+        for r_ in road_lines:
+            pl_ = r_["p"]
+            for m_ in range(len(pl_) - 1):
+                a_, b_ = pl_[m_], pl_[m_ + 1]; vx_, vz_ = b_[0] - a_[0], b_[1] - a_[1]; L2_ = vx_ * vx_ + vz_ * vz_
+                if L2_ < 1e-6: continue
+                t_ = max(0.0, min(1.0, ((kx_ - a_[0]) * vx_ + (kz_ - a_[1]) * vz_) / L2_)); qx_, qz_ = a_[0] + vx_ * t_, a_[1] + vz_ * t_; d_ = math.hypot(kx_ - qx_, kz_ - qz_)
+                if d_ < bd_[0]: bd_ = (d_, (qx_, qz_, vx_ / math.sqrt(L2_), vz_ / math.sqrt(L2_)))
+        if bd_[1] is None or bd_[0] > 40.0: continue
+        qx_, qz_, dx_, dz_ = bd_[1]; ang_k = -math.atan2(dz_, dx_)
+        if (math.sin(ang_k) * (qx_ - kx_) + math.cos(ang_k) * (qz_ - kz_)) < 0: ang_k += math.pi                             # el frente mira a la calle
+        lm_parts += newsstand_kiosk(kx_, kz_, float(hf(kx_, kz_)), ang_k)
+        lm_obst.append({"id": -5, "h": 3, "p": [[round(kx_ + 2.2 * math.cos(a2_ * math.pi / 4), 2), round(kz_ + 2.2 * math.sin(a2_ * math.pi / 4), 2)] for a2_ in range(9)]})
     if x0 <= STATUE_C[0] < x1 and z0 <= STATUE_C[1] < z1:
         lm_parts += statue_parts(STATUE_C[0], STATUE_C[1], float(hf(*STATUE_C)))
         lm_obst.append({"id": -5, "h": 3, "p": [[round(STATUE_C[0] + 1.8 * math.cos(a_ * math.pi / 4), 2), round(STATUE_C[1] + 1.8 * math.sin(a_ * math.pi / 4), 2)] for a_ in range(9)]})
