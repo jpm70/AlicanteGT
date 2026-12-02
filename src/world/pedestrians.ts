@@ -62,7 +62,7 @@ export class Pedestrians {
 
   /** Bañistas de la tesela: [x, z, yaw, tipo] (tipo 0 = tumbado en tumbona, 1 = de pie en la arena). */
   addBeach(key: string, list: number[][]) {
-    this.beach.set(key, list.map(([x, z, yaw, kind]) => ({ x, z, yaw, look: beachLook(kind === 0), lift: kind === 0 ? 0.3 : 0 })));
+    this.beach.set(key, list.map(([x, z, yaw, kind]) => ({ x, z, yaw, look: beachLook(kind === 0 || kind === 2), lift: kind === 0 ? 0.3 : kind === 2 ? 0.04 : 0 })));
   }
   removeBeach(key: string) { this.beach.delete(key); }
 
