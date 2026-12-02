@@ -805,6 +805,7 @@ def build_tile(args):
     sea = G["SEA"].intersection(tbox)
     nat = ways(gather(tx, tz, "nat"))
     pier_geoms, park_geoms, pier_lines = [], [], []
+    beach_geoms = []
     for e in nat:
         t = e.get("tags", {}); pts = [P(p) for p in e["geometry"]]
         if not near(pts): continue
@@ -812,6 +813,8 @@ def build_tile(args):
             if t.get("man_made") in ("pier", "breakwater"):
                 pier_geoms.append(Polygon(pts).buffer(0) if pts[0] == pts[-1] and len(pts) > 3 else LineString(pts).buffer(3.5, cap_style=2))
                 if not (pts[0] == pts[-1] and len(pts) > 3): pier_lines.append(LineString(pts))
+            elif t.get("natural") == "beach" and len(pts) >= 4 and pts[0] == pts[-1]:
+                beach_geoms.append(make_valid(Polygon(pts)).buffer(0))
             elif (t.get("leisure") in ("park", "garden") or t.get("landuse") == "grass") and len(pts) >= 4 and pts[0] == pts[-1]:
                 park_geoms.append(make_valid(Polygon(pts)).buffer(0))
         except Exception:
@@ -1781,6 +1784,32 @@ def build_tile(args):
                 lm_parts.append(box_at(px + sg * 0.9, pz + 0.5, gy_, gy_ + 0.28, 0.7, 1.8, 0.2 * sg, hexrgb(0xf4f1e8)))                               # tumbonas
                 if ((hh_ >> (4 + (sg > 0))) % 100) < 55: beach_people.append([round(px + sg * 0.9, 2), round(pz + 0.5, 2), 0.0, 0])                  # bañista tumbado
             if (hh_ >> 8) % 100 < 30: beach_people.append([round(px + 1.9 * math.cos(a_ + 1.0), 2), round(pz + 1.9 * math.sin(a_ + 1.0), 2), round(((hh_ >> 12) % 628) / 100.0, 2), 1])   # bañista de pie
+    # --- playas sin chiringuitos (San Juan, Muchavista): toallas, sombrillas y bañistas repartidos por la arena (polígonos natural=beach de OSM) ---
+    if beach_geoms and not chiri:
+        sand_ = unary_union(beach_geoms)
+        rng_ = np.random.RandomState((tx * 7919 + tz * 104729) & 0x7fffffff)
+        minx_, minz_, maxx_, maxz_ = sand_.bounds
+        for _ in range(900):
+            if len([b for b in beach_people if b[3] != 1]) >= 70: break
+            px, pz = float(rng_.uniform(max(minx_, x0), min(maxx_, x1))), float(rng_.uniform(max(minz_, z0), min(maxz_, z1)))
+            pt_ = Point(px, pz)
+            if not sand_.contains(pt_): continue
+            gy_ = float(hf(px, pz))
+            if gy_ < 0.3: continue
+            if not roads_t.is_empty and roads_t.distance(pt_) < 3.0: continue
+            if bidx is not None and any(bshapes[k_].distance(pt_) < 3.0 for k_ in bidx.query(pt_.buffer(3.0))): continue
+            if any(math.hypot(px - q[0], pz - q[1]) < 5.5 for q in beach_taken): continue
+            beach_taken.append((px, pz)); hh_ = int(rng_.randint(0, 1 << 30))
+            tc = hexrgb((0xe8553f, 0x2f7fd1, 0xf2c230, 0x3fb59a, 0xf4f1e8, 0xd24b8a)[hh_ % 6])
+            if hh_ % 100 < 45:                                                                                          # sombrilla
+                uc = UMB_BEACH[(hh_ >> 8) % len(UMB_BEACH)]
+                lm_parts.append(box_at(px + 1.2, pz - 0.2, gy_, gy_ + 2.2, 0.05, 0.05, 0.0, hexrgb(0x8a8f96)))
+                m_ = trimesh.creation.cone(radius=1.35, height=0.5, sections=8)
+                m_.apply_transform(trimesh.transformations.rotation_matrix(-math.pi / 2, [1, 0, 0])); m_.apply_translation([px + 1.2, gy_ + 2.0, pz - 0.2])
+                V_ = np.asarray(m_.vertices); lm_parts.append((V_, np.asarray(m_.faces), np.tile(hexrgb(uc), (len(V_), 1))))
+            lm_parts.append(box_at(px, pz, gy_, gy_ + 0.03, 0.8, 1.8, 0.0, tc))                                         # toalla
+            if (hh_ >> 12) % 100 < 80: beach_people.append([round(px, 2), round(pz, 2), 0.0, 2])                         # tumbado en la toalla
+            if (hh_ >> 16) % 100 < 25: beach_people.append([round(px + 1.6, 2), round(pz + 1.0, 2), round(((hh_ >> 20) % 628) / 100.0, 2), 1])   # de pie junto a ella
     # --- fuentes con estatua ---
     stone_c = hexrgb(0xd9d3c3); water_c = hexrgb(0x4aa3d6); bronze_c = hexrgb(0x6b5a3a)
     for (fx, fz, R, sc, star, fid) in FOUNTAINS:
