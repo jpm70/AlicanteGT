@@ -20,6 +20,7 @@ import { Pedestrians } from './pedestrians';
 import { Cyclists } from './cyclists';
 import { Trams, type TramData } from './trams';
 import { createFoliageGeometry, createFoliageMaterial } from './foliage';
+import { WIND } from './wind';
 import { Signals } from './signals';
 import { createFacadeAtlas, createMosaicTexture, FACADE_STYLES } from './facades';
 
@@ -1228,6 +1229,7 @@ export class WorldScene {
   /** Dibuja un frame: coloca el coche y la cámara según el estado. */
   render(state: CarState, dt: number) {
     this.wallUniforms.uTime.value += dt;
+    WIND.uTime.value += dt;
     if (this.prof) { const nw = performance.now(); if (this.lastRender) this.prof.maxGap = Math.max(this.prof.maxGap ?? 0, nw - this.lastRender); this.lastRender = nw; }
     const p = toLocal(state.lat, state.lng);
     const t_stream = this.prof ? performance.now() : 0;

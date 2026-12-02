@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyFoliageWind } from './wind';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Hoja de palmera pinnada: raquis arqueado con foliolos en V que cuelgan hacia fuera. Eje +Z hacia delante, +Y arriba. */
@@ -110,7 +111,11 @@ export function createPalmAssets(): PalmAssets {
   const trunkW = new THREE.CylinderGeometry(0.14, 0.21, 1, 8, 4);
   const mapP = trunkTexture('phoenix'); mapP.repeat.set(2, 5);
   const mapW = trunkTexture('wash'); mapW.repeat.set(2, 9);
-  const leafMat = () => new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.62, metalness: 0.02 });
+  const leafMat = () => {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.62, metalness: 0.02 });
+    applyFoliageWind(m, { ref: 3.6, amp: 0.32, flutter: 0.0, back: 0.35, outerOnly: false }, 'palm');   // las frondas se balancean y dejan pasar el sol a contraluz
+    return m;
+  };
   const skirt = new THREE.CylinderGeometry(0.46, 0.8, 1.5, 10, 1, true);
   return {
     phoenix: {
