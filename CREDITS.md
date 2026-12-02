@@ -20,3 +20,6 @@ No se incluye ninguna de esas imágenes en el juego; aquí se acredita a sus aut
 | Rambla de Méndez Núñez | «Alicante - Rambla de Méndez Núñez 08.jpg» | User:Zarateman | CC0 |
 
 Las fotografías de la Plaza de los Luceros, la Explanada y el Ayuntamiento fueron aportadas por el autor del proyecto como referencia.
+
+## Técnicas gráficas
+- Bruma atmosférica en espacio de pantalla (perspectiva aérea, altura de escala y resplandor hacia el sol) y gradación en luz lineal por «looks» (exposición, contraste alrededor del gris medio, tonos fríos en sombras y cálidos en luces, vibrance, viñeta): adaptadas de [mrdoob/slop-newyork](https://github.com/mrdoob/slop-newyork) (licencia MIT), reescritas para WebGL.
