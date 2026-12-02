@@ -8,6 +8,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { ATMOSPHERE_SPECS } from '../game/constants';
 import type { AtmosphereMode, CameraPreset, CarPaintPreset, CarState } from '../types/game';
 import { createSportsCar, type SportsCarRig } from '../scene/createSportsCar';
@@ -36,19 +37,84 @@ const SKY: Record<AtmosphereMode, { sky: number; fog: number; fogFar: number }> 
   day: { sky: 0x8ec9f0, fog: 0xcfe6f5, fogFar: 700 },
 };
 
-/** Realce final (en espacio de pantalla): saturación y contraste suaves y viñeta ligera. */
-const GRADE = {
-  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uSat: { value: 1.08 }, uVig: { value: 0.28 } },
+/** Realce final en luz lineal (antes del tonemapping): exposición, balance de blancos, tonos fríos en sombras y cálidos en luces, contraste alrededor del gris medio,
+ *  vibrance y viñeta. Reparto por «looks» (día / tarde / noche) como en slop-newyork de mrdoob (MIT). */
+const LOOK = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null }, uExp: { value: 1 }, uContrast: { value: 1.08 }, uSat: { value: 1.06 }, uBal: { value: new THREE.Vector3(1, 1, 1) }, uVig: { value: 0.2 },
+    uAspect: { value: 1 },
+  },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uSat; uniform float uVig; varying vec2 vUv;
-    void main(){ vec4 c = texture2D(tDiffuse, vUv);
-      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-      c.rgb = mix(vec3(l), c.rgb, uSat);
-      c.rgb = (c.rgb - 0.5) * 1.05 + 0.5;
-      float d = length((vUv - 0.5) * vec2(1.0, 0.85));
-      c.rgb *= 1.0 - uVig * smoothstep(0.32, 0.85, d);
-      gl_FragColor = vec4(max(c.rgb, 0.0), c.a); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uExp; uniform float uContrast; uniform float uSat; uniform vec3 uBal; uniform float uVig; uniform float uAspect; varying vec2 vUv;
+    void main(){ vec4 t = texture2D(tDiffuse, vUv); vec3 col = max(t.rgb, 0.0) * uExp * uBal;
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      vec3 sh = mix(vec3(0.965, 1.005, 1.045), vec3(1.0), smoothstep(0.02, 0.60, luma));
+      vec3 hi = mix(vec3(1.0), vec3(1.035, 1.005, 0.965), smoothstep(0.60, 3.0, luma));
+      col *= sh * hi;
+      col *= pow(max(luma, 0.0001) / 0.18, uContrast - 1.0);
+      float gray = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      float mx = max(max(col.r, col.g), col.b); float mn = min(min(col.r, col.g), col.b);
+      float vib = 0.10 * (1.0 - (mx - mn) / max(mx, 0.0001));
+      col = max(mix(vec3(gray), col, uSat + vib), vec3(0.0));
+      vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
+      float radius = length(q) / length(vec2(uAspect, 1.0) * 0.5);
+      col *= 1.0 - uVig * smoothstep(0.35, 1.0, radius);
+      gl_FragColor = vec4(col, t.a); }`,
 };
+const LOOKS: Record<AtmosphereMode, { exp: number; contrast: number; sat: number; bal: [number, number, number]; vig: number }> = {
+  sunset: { exp: 1.04, contrast: 1.12, sat: 1.08, bal: [1.045, 1.0, 0.955], vig: 0.2 },
+  night: { exp: 1.04, contrast: 1.08, sat: 1.06, bal: [0.985, 1.0, 1.035], vig: 0.26 },
+  day: { exp: 1.0, contrast: 1.1, sat: 1.06, bal: [1.015, 1.0, 0.985], vig: 0.14 },
+};
+
+/** Bruma atmosférica (perspectiva aérea) en espacio de pantalla: lee la profundidad y mezcla cada píxel con el color del cielo del horizonte, con más densidad a ras de suelo
+ *  (altura de escala) y un resplandor hacia el sol. Sustituye a la niebla lineal de color único. Idea de slop-newyork (mrdoob, MIT), reescrita para WebGL. */
+const AERO = {
+  day: { dens: 0.0016, scale: 1 / 230, glow: 0.45, pow: 5, sun: 0xfff1d0 },
+  sunset: { dens: 0.0022, scale: 1 / 260, glow: 0.9, pow: 4, sun: 0xffa060 },
+  night: { dens: 0.0030, scale: 1 / 200, glow: 0.05, pow: 6, sun: 0x8aa0ff },
+} as const;
+
+class AeroPass extends Pass {
+  readonly uniforms = {
+    tDiffuse: { value: null as THREE.Texture | null }, tDepth: { value: null as THREE.Texture | null },
+    uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
+    uHor: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() },
+    uDens: { value: 0.0016 }, uScale: { value: 1 / 230 }, uGlow: { value: 0.4 }, uGlowPow: { value: 5 },
+  };
+  private mat = new THREE.ShaderMaterial({
+    uniforms: this.uniforms,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform mat4 uProjInv; uniform mat4 uCamWorld; uniform vec3 uCamPos;
+      uniform vec3 uHor; uniform vec3 uMid; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uDens; uniform float uScale; uniform float uGlow; uniform float uGlowPow; varying vec2 vUv;
+      void main(){ vec4 c = texture2D(tDiffuse, vUv); float z = texture2D(tDepth, vUv).x;
+        if (z >= 0.99999) { gl_FragColor = c; return; }
+        vec4 v = uProjInv * vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0); v.xyz /= v.w;
+        float d = length(v.xyz);
+        vec3 dir = normalize((uCamWorld * vec4(normalize(v.xyz), 0.0)).xyz);
+        float y0 = uCamPos.y, dy = dir.y * d;
+        float h0 = exp(-uScale * y0), h1 = exp(-uScale * (y0 + dy));
+        float avg = abs(dy) < 0.5 ? h0 : (h0 - h1) / (uScale * dy);
+        float f = 1.0 - exp(-uDens * d * avg);
+        vec3 fogc = mix(uHor, uMid, clamp(dir.y * 1.5, 0.0, 1.0) * 0.5);
+        fogc += uSunCol * pow(max(dot(dir, uSunDir), 0.0), uGlowPow) * uGlow;
+        gl_FragColor = vec4(mix(c.rgb, fogc, f), c.a); }`,
+    depthTest: false, depthWrite: false,
+  });
+  private quad = new FullScreenQuad(this.mat);
+  constructor(private cam: THREE.PerspectiveCamera) { super(); }
+  render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+    this.uniforms.tDiffuse.value = readBuffer.texture;
+    this.uniforms.tDepth.value = readBuffer.depthTexture;
+    this.uniforms.uProjInv.value.copy(this.cam.projectionMatrixInverse);
+    this.uniforms.uCamWorld.value.copy(this.cam.matrixWorld);
+    this.uniforms.uCamPos.value.setFromMatrixPosition(this.cam.matrixWorld);
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.quad.render(renderer);
+  }
+  dispose() { this.mat.dispose(); this.quad.dispose(); }
+}
+
 /** Bloom y ambiente por atmósfera. */
 const FX: Record<AtmosphereMode, { bloom: number; thr: number; ao: number; vig: number }> = {
   sunset: { bloom: 0.26, thr: 0.9, ao: 0.9, vig: 0.3 },
@@ -149,6 +215,7 @@ export class WorldScene {
   private bloom: UnrealBloomPass | null = null;
   private gtao: GTAOPass | null = null;
   private grade: ShaderPass | null = null;
+  private aero: AeroPass | null = null;
   private wallUniforms = { uMask: { value: null as THREE.Texture | null }, uHeight: { value: null as THREE.Texture | null }, uNight: { value: 0 }, uRelief: { value: 2.2 } };
 
   constructor(
@@ -200,7 +267,7 @@ export class WorldScene {
     if (new URLSearchParams(window.location.search).get('peds') === '0') this.peds.enabled = false;
     if (new URLSearchParams(window.location.search).get('debug') === '1') (window as unknown as { __gt: WorldScene }).__gt = this;
 
-    this.scene.fog = this.fog;
+    this.scene.fog = this.composer ? null : this.fog;                                                 // con postproceso la bruma la pone AeroPass; sin él, la niebla lineal de siempre
     this.buildSky();
     this.wallUniforms.uNight.value = mode === 'night' ? 1 : mode === 'sunset' ? 0.3 : 0;
     this.applySky();
@@ -271,18 +338,21 @@ export class WorldScene {
     const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
     const pr = this.renderer.getPixelRatio();
     const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: 4 });
+    rt.depthTexture = new THREE.DepthTexture(w * pr, h * pr);                                       // la bruma atmosférica necesita la profundidad de la escena
     const c = new EffectComposer(this.renderer, rt);
     c.addPass(new RenderPass(this.scene, this.camera));
+    const aero = new AeroPass(this.camera);
+    c.addPass(aero);
     const gtao = new GTAOPass(this.scene, this.camera, w, h);
     gtao.updateGtaoMaterial({ radius: 1.8, distanceExponent: 1.4, thickness: 2.5, scale: 1.2, samples: 12, distanceFallOff: 1 });
     gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
     if (new URLSearchParams(window.location.search).get('ao') === '1') c.addPass(gtao);   // experimental: oclusión ambiental solo con ?ao=1
     const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.2, 0.55, 1.0);
     c.addPass(bloom);
-    c.addPass(new OutputPass());
-    const grade = new ShaderPass(GRADE);
+    const grade = new ShaderPass(LOOK);                                                                // realce en luz lineal, antes del tonemapping
     c.addPass(grade);
-    this.composer = c; this.gtao = gtao; this.bloom = bloom; this.grade = grade;
+    c.addPass(new OutputPass());
+    this.composer = c; this.gtao = gtao; this.bloom = bloom; this.grade = grade; this.aero = aero;
     this.applyFx();
   }
 
@@ -290,7 +360,16 @@ export class WorldScene {
     const f = FX[this.mode];
     if (this.bloom) { this.bloom.strength = f.bloom; this.bloom.threshold = f.thr; }
     if (this.gtao) this.gtao.blendIntensity = f.ao;
-    if (this.grade) this.grade.uniforms.uVig.value = f.vig;
+    if (this.grade) {
+      const L = LOOKS[this.mode], u = this.grade.uniforms;
+      u.uExp.value = L.exp; u.uContrast.value = L.contrast; u.uSat.value = L.sat; u.uBal.value.set(L.bal[0], L.bal[1], L.bal[2]); u.uVig.value = L.vig;
+    }
+    if (this.aero) {
+      const a = AERO[this.mode], u = this.aero.uniforms, kp = ATMOSPHERE_SPECS[this.mode].keyPosition;
+      u.uDens.value = a.dens; u.uScale.value = a.scale; u.uGlow.value = a.glow; u.uGlowPow.value = a.pow; u.uSunCol.value.setHex(a.sun);
+      u.uHor.value.copy(this.skyU.uHorizon.value); u.uMid.value.copy(this.skyU.uMid.value);
+      u.uSunDir.value.set(kp[0], Math.abs(kp[1]) + 8, kp[2]).normalize();
+    }
   }
 
   /** Reflejos con el cielo real de la atmósfera actual (en vez de un estudio): cúpula con degradado, suelo y sol. */
@@ -1097,6 +1176,7 @@ export class WorldScene {
     this.renderer.setSize(w, h, false);
     this.composer?.setPixelRatio(this.renderer.getPixelRatio());
     this.composer?.setSize(w, h);
+    if (this.grade) this.grade.uniforms.uAspect.value = w / h;
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.camera.aspect = w / h;
