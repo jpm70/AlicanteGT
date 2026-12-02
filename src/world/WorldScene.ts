@@ -532,6 +532,7 @@ export class WorldScene {
       const hidden = this.traffic.addTile(key, (col.roads ?? []) as RoadRec[], (col.parked ?? []) as ParkedRec[], (col.special ?? []) as SpecialRec[]);
       this.peds.addCrosswalks(key, (col.cross ?? []) as number[][]);
       this.peds.addSeats(key, (col.seats ?? []) as number[][]);
+      this.peds.addBeach(key, ((col as { beach?: number[][] }).beach ?? []) as number[][]);
       this.registerDecks(key, (col.decks ?? []) as { w: number; p: [number, number, number][] }[]);
       this.collision?.addTile(
         key,

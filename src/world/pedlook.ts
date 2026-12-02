@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Bits de `flags` de cada peatón (se decodifican en el shader de vértices). */
 export const F = {
-  LONG_SLEEVE: 0, SHORTS: 1, SKIRT: 2, BACKPACK: 3, BAG: 4, CAP: 5, LONG_HAIR: 6, GLASSES: 7, CHILD: 8, PHONE: 9, JACKET: 10, BEARD: 11, SEATED: 12,
+  LONG_SLEEVE: 0, SHORTS: 1, SKIRT: 2, BACKPACK: 3, BAG: 4, CAP: 5, LONG_HAIR: 6, GLASSES: 7, CHILD: 8, PHONE: 9, JACKET: 10, BEARD: 11, SEATED: 12, SWIM: 13, LYING: 14, HAT: 15, TROLLEY: 16,
 } as const;
 
 const SHIRTS = [0xd9d9d6, 0x2f4f8a, 0xb23a3a, 0x3f7a4f, 0xe0b23c, 0x1f1f24, 0x8a5a9c, 0xe8e2d0, 0x4aa0b8, 0xc96a2a, 0x6b6f75, 0xf1c8d0, 0x2a2f3a, 0x7a8a5a];
@@ -50,6 +50,31 @@ export function randomLook(): Look {
     shirt: PAL_OFF.shirt + pickI(SHIRTS.length), pants: PAL_OFF.pants + pickI(PANTS.length), skin: PAL_OFF.skin + pickI(SKIN.length), hair, acc: PAL_OFF.acc + pickI(ACC.length), flags,
     scale: [w * (child ? h / 0.9 : 1), h, 0.94 + Math.random() * 0.18], speed: child ? 1.05 : elder ? 0.68 : 0.9 + Math.random() * 0.3, child,
   };
+}
+
+/** Bañista: torso y piernas al aire, bañador de color vivo (el color del complemento), sin chaqueta ni mochila. Si `lying`, tumbado boca arriba. */
+export function beachLook(lying: boolean): Look {
+  const l = randomLook();
+  l.flags &= ~((1 << F.LONG_SLEEVE) | (1 << F.SHORTS) | (1 << F.SKIRT) | (1 << F.JACKET) | (1 << F.BACKPACK) | (1 << F.BAG) | (1 << F.PHONE) | (1 << F.CHILD) | (1 << F.BEARD));
+  l.flags |= 1 << F.SWIM;
+  if (lying) l.flags |= 1 << F.LYING;
+  if (Math.random() < 0.25) l.flags |= 1 << F.HAT; else if (Math.random() < 0.3) l.flags |= 1 << F.CAP;
+  if (Math.random() < 0.4) l.flags |= 1 << F.GLASSES;
+  l.acc = PAL_OFF.acc + pickI(ACC.length);
+  l.child = false; l.speed = 0; l.scale = [0.92 + Math.random() * 0.2, 0.95 + Math.random() * 0.12, 1];
+  return l;
+}
+
+/** Turista: ropa clara y corta, gafas, gorra o sombrero de paja, mochila y a menudo maleta de ruedas. */
+export function touristLook(): Look {
+  const l = randomLook();
+  l.flags &= ~((1 << F.JACKET) | (1 << F.LONG_SLEEVE) | (1 << F.BAG));
+  l.flags |= 1 << F.GLASSES;
+  if (Math.random() < 0.7) l.flags |= 1 << F.SHORTS;
+  if (Math.random() < 0.4) l.flags |= 1 << F.HAT; else if (Math.random() < 0.5) l.flags |= 1 << F.CAP;
+  if (Math.random() < 0.45) l.flags |= 1 << F.TROLLEY; else if (Math.random() < 0.6) l.flags |= 1 << F.BACKPACK;
+  l.shirt = PAL_OFF.shirt + [0, 7, 8, 11, 3, 4, 9][pickI(7)];
+  return l;
 }
 
 /** Atributos por vértice (empaquetados en dos vec3 para no pasar de los 16 que admite el hardware):
@@ -102,6 +127,12 @@ export function buildPedGeometry(): THREE.BufferGeometry {
   P.push(part(new THREE.SphereGeometry(0.09, 8, 6, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45).scale(1.2, 1, 1).translate(0, 1.6, 0.06), 0, { part: 4, head: 1, gate: F.BEARD + 1 }));   // barba
   P.push(part(new THREE.SphereGeometry(0.125, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(1, 0.9, 1.1).translate(0, 1.71, -0.005), 0, { part: 6, head: 1, gate: F.CAP + 1 }));   // gorra
   P.push(part(new THREE.BoxGeometry(0.17, 0.014, 0.1).translate(0, 1.72, 0.13), 0, { part: 6, head: 1, gate: F.CAP + 1 }));
+  // sombrero de paja y maleta de ruedas
+  P.push(part(new THREE.CylinderGeometry(0.235, 0.235, 0.012, 14).translate(0, 1.745, 0), 0xd9bf7a, { head: 1, gate: F.HAT + 1 }));
+  P.push(part(new THREE.CylinderGeometry(0.118, 0.125, 0.085, 12).translate(0, 1.79, 0), 0xc9ad62, { head: 1, gate: F.HAT + 1 }));
+  P.push(part(new THREE.BoxGeometry(0.24, 0.42, 0.16).translate(0.37, 0.27, 0.1), 0, { part: 6, gate: F.TROLLEY + 1 }));
+  P.push(part(new THREE.BoxGeometry(0.02, 0.42, 0.02).translate(0.37, 0.66, 0.1), 0x1b1b1d, { gate: F.TROLLEY + 1 }));
+  P.push(part(new THREE.BoxGeometry(0.12, 0.02, 0.02).translate(0.37, 0.88, 0.05), 0x1b1b1d, { gate: F.TROLLEY + 1 }));
   // complementos
   P.push(part(new THREE.BoxGeometry(0.28, 0.36, 0.13).translate(0, 1.22, -0.17), 0, { part: 6, gate: F.BACKPACK + 1 }));
   P.push(part(new THREE.BoxGeometry(0.22, 0.17, 0.08).translate(0.3, 0.98, 0.0), 0, { part: 6, gate: F.BAG + 1 }));
@@ -125,13 +156,15 @@ export function patchPedMaterial(mat: THREE.MeshStandardMaterial, timeU: { value
         float aPart = aMeta.x, aGate = aMeta.y, aKind = aMeta.z, aLimb = aMeta2.x, aPivot = aMeta2.y, aHead = aMeta2.z;
         float aFlags = aMisc.y, aPhase = aMisc.z, aSpd = aMisc.w;
         vec3 cShirt = uPal[int(aLook.x)], cPants = uPal[int(aLook.y)], cSkin = uPal[int(aLook.z)], cHair = uPal[int(aLook.w)], cAcc = uPal[int(aMisc.x)];
-        if (aPart > 6.5) vColor.xyz = fbit(aFlags, 0.0) > 0.5 ? cShirt : cSkin;
+        bool swim = fbit(aFlags, 13.0) > 0.5;
+        if (aPart > 6.5) vColor.xyz = fbit(aFlags, 0.0) > 0.5 && !swim ? cShirt : cSkin;
         else if (aPart > 5.5) vColor.xyz = cAcc;
         else if (aPart > 4.5) vColor.xyz = cSkin;
         else if (aPart > 3.5) vColor.xyz = cHair;
-        else if (aPart > 2.5) vColor.xyz = fbit(aFlags, 1.0) > 0.5 ? cSkin : cPants;
-        else if (aPart > 1.5) vColor.xyz = cPants;
-        else if (aPart > 0.5) vColor.xyz = cShirt;`)
+        else if (aPart > 2.5) vColor.xyz = fbit(aFlags, 1.0) > 0.5 || swim ? cSkin : cPants;
+        else if (aPart > 1.5) vColor.xyz = swim ? cAcc * 1.5 : cPants;
+        else if (aPart > 0.5) vColor.xyz = swim ? cSkin : cShirt;
+        if (swim && aKind > 2.5 && aKind < 3.5) vColor.xyz = cSkin;                                  // descalzos en la playa`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         if (aGate > 0.5 && fbit(aFlags, aGate - 1.0) < 0.5) transformed = vec3(0.0);
         float ph = uTime * 7.0 * aSpd + aPhase;
@@ -146,6 +179,7 @@ export function patchPedMaterial(mat: THREE.MeshStandardMaterial, timeU: { value
         if (aKind > 3.5) rotX(transformed, 1.18, phone ? -1.25 : -max(0.0, -sw) * 0.8 - 0.12 * amp);   // codo
         if (aKind > 0.5 && aKind < 1.5 || aKind > 3.5) rotX(transformed, aPivot, phone ? -0.5 : sw);  // hombro
         else if (aKind > 1.5) rotX(transformed, aPivot, seated ? -1.45 : sw);                            // cadera
-        transformed.y += bob - (seated ? 0.46 : 0.0);`);
+        transformed.y += bob - (seated ? 0.46 : 0.0);
+        if (fbit(aFlags, 14.0) > 0.5) { rotX(transformed, 0.0, -1.5708); transformed.y += 0.17; }   // tumbado boca arriba (cabeza hacia -z)`);
   };
 }

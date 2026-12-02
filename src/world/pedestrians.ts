@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { heightAt } from './geo';
-import { buildPedGeometry, F, patchPedMaterial, randomLook, type Look } from './pedlook';
+import { beachLook, buildPedGeometry, F, patchPedMaterial, randomLook, touristLook, type Look } from './pedlook';
 import { Dogs, type DogItem } from './dogs';
 import { nodeKey, type Traffic, type Way } from './traffic';
 import type { Signals } from './signals';
@@ -20,9 +20,9 @@ interface Ped {
 /** Peatón que cruza por un paso de cebra: espera en una acera, cruza cuando los coches de esa vía tienen rojo y vuelve a esperar. */
 interface Cross { cx: number; cz: number; fx: number; fz: number; w: number; side: 1 | -1; a: number; go: boolean; timer: number; trips: number }
 
-const MAX_PEDS = 200;
+const MAX_PEDS = 320;
 /** Peatón sentado en una terraza (fijo): posición del asiento, hacia dónde mira y aspecto. */
-interface Seated { x: number; z: number; yaw: number; look: Look }
+interface Seated { x: number; z: number; yaw: number; look: Look; lift?: number }
 const WALK_V = 1.35;
 
 /** Peatones por las aceras: siguen las calles de OSM por el lado de la acera, se paran un rato y se apartan del coche. */
@@ -58,6 +58,13 @@ export class Pedestrians {
   }
 
   private seated = new Map<string, Seated[]>();
+  private beach = new Map<string, Seated[]>();
+
+  /** Bañistas de la tesela: [x, z, yaw, tipo] (tipo 0 = tumbado en tumbona, 1 = de pie en la arena). */
+  addBeach(key: string, list: number[][]) {
+    this.beach.set(key, list.map(([x, z, yaw, kind]) => ({ x, z, yaw, look: beachLook(kind === 0), lift: kind === 0 ? 0.3 : 0 })));
+  }
+  removeBeach(key: string) { this.beach.delete(key); }
 
   addCrosswalks(key: string, list: number[][]) { this.crosswalks.set(key, list); }
 
@@ -146,7 +153,7 @@ export class Pedestrians {
     for (let tries = 0; tries < 12; tries++) {
       const w = ways[Math.floor(Math.random() * ways.length)];
       if (!w) return;
-      const look = randomLook();
+      const look = Math.random() < 0.14 ? touristLook() : randomLook();
       const p: Ped = {
         way: w, dir: Math.random() < 0.5 ? 1 : -1, s: 2 + Math.random() * (w.len - 4), side: Math.random() < 0.5 ? 1 : -1, off: 0,
         v: 0, vwalk: (1.05 + Math.random() * 0.5) * look.speed, x: 0, z: 0, fx: 0, fz: 1, phase: Math.random() * 6.28,
@@ -274,6 +281,19 @@ export class Pedestrians {
         const lk = s.look;
         this.tmpQ.setFromAxisAngle(this.ay, s.yaw);
         this.tmpM.compose(this.tmpV.set(s.x, heightAt(s.x, s.z) + 0.12, s.z), this.tmpQ, this.tmpS.set(lk.scale[0], lk.scale[1], lk.scale[2]));
+        this.mesh.setMatrixAt(total, this.tmpM);
+        this.inst.aLook.setXYZW(total, lk.shirt, lk.pants, lk.skin, lk.hair);
+        this.inst.aMisc.setXYZW(total, lk.acc, lk.flags, 0, 0);
+        total++;
+      }
+    }
+    for (const list of this.beach.values()) {                       // bañistas en la arena (tumbados o de pie)
+      for (const s of list) {
+        if (total >= MAX_PEDS) break;
+        if ((s.x - px) ** 2 + (s.z - pz) ** 2 > 120 * 120) continue;
+        const lk = s.look;
+        this.tmpQ.setFromAxisAngle(this.ay, s.yaw);
+        this.tmpM.compose(this.tmpV.set(s.x, heightAt(s.x, s.z) + 0.02 + (s.lift ?? 0), s.z), this.tmpQ, this.tmpS.set(lk.scale[0], lk.scale[1], lk.scale[2]));
         this.mesh.setMatrixAt(total, this.tmpM);
         this.inst.aLook.setXYZW(total, lk.shirt, lk.pants, lk.skin, lk.hair);
         this.inst.aMisc.setXYZW(total, lk.acc, lk.flags, 0, 0);
