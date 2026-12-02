@@ -897,6 +897,10 @@ export class WorldScene {
           vec3 scol = sk < 0.30 ? vec3(1.0, 0.94, 0.82) : sk < 0.50 ? vec3(1.0, 0.22, 0.14) : sk < 0.68 ? vec3(0.28, 0.52, 1.0) : sk < 0.84 ? vec3(0.22, 1.0, 0.5) : vec3(1.0, 0.70, 0.16);
           totalEmissiveRadiance += sgn * son * uNight * scol * 1.7;
         `)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor = mix(roughnessFactor, 0.07 + 0.06 * hB, win * 0.92);                                    // cristal: pulido, refleja el cielo (entorno) y el brillo del sol`)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+          metalnessFactor = mix(metalnessFactor, 0.62, win * 0.85 * (0.75 + 0.25 * shop));                         // la reflexión del cristal se tiñe con el color del vidrio`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           normal = reliefNormal(-vViewPosition, normal, dRelief, faceDirection);`);
     };
