@@ -1182,6 +1182,28 @@ export class WorldScene {
   /** True mientras se cargan teselas (la salida espera a que el mundo esté dibujado). */
   isStreaming(): boolean { return this.loading.size > 0; }
 
+  /** Punto de calzada más cercano a (x, z) a menos de maxD metros (carril derecho) y rumbo en grados a lo largo de la vía (el más próximo a `prefDeg`; en vías de sentido único, el suyo).
+   *  Solo conoce las vías de las teselas ya cargadas: devuelve null si no hay ninguna cerca. */
+  nearestRoad(x: number, z: number, maxD: number, prefDeg: number): { x: number; z: number; headingDeg: number } | null {
+    let best: { d: number; x: number; z: number; fx: number; fz: number; w: number; ow: number } | null = null;
+    for (const w of this.traffic.graph().ways) {
+      for (let i = 0; i < w.pts.length - 1; i++) {
+        const [ax, az] = w.pts[i], [bx, bz] = w.pts[i + 1];
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+        if (l2 < 1e-6) continue;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(x - px, z - pz);
+        if (d <= maxD && (!best || d < best.d)) { const l = Math.sqrt(l2); best = { d, x: px, z: pz, fx: dx / l, fz: dz / l, w: w.w, ow: w.ow }; }
+      }
+    }
+    if (!best) return null;
+    let { fx, fz } = best;
+    const pr = (prefDeg * Math.PI) / 180, hx = Math.sin(pr), hz = -Math.cos(pr);
+    if (best.ow === 1) { /* sentido de la vía */ } else if (best.ow === 2) { fx = -fx; fz = -fz; } else if (fx * hx + fz * hz < 0) { fx = -fx; fz = -fz; }
+    const off = Math.min(best.w / 4, 2.2);
+    return { x: best.x - fz * off, z: best.z + fx * off, headingDeg: ((Math.atan2(fx, -fz) * 180) / Math.PI + 360) % 360 };
+  }
+
   private beacon: THREE.Group | null = null;
   private beaconClock = 0;
 
