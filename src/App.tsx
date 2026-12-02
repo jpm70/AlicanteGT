@@ -207,13 +207,13 @@ export default function App() {
     const tick = () => {
       if (token !== snapToken.current) return;
       const t = toLocal(la, lo);
-      const hit = w.nearestRoad(t.x, t.z, 80, carStateRef.current.headingDeg);
+      const hit = w.nearestRoad(t.x, t.z, tries < 12 ? 80 : 250, carStateRef.current.headingDeg);
       if (hit) {
         const ll = toLatLng(hit.x, hit.z);
         carStateRef.current = createInitialCarState(ll.lat, ll.lng, hit.headingDeg);
         w.snapCamera();
         w.collision?.reset();
-      } else if (++tries < 24 || w.isStreaming()) setTimeout(tick, 250);
+      } else if (++tries < 60 || w.isStreaming()) setTimeout(tick, 250);
     };
     tick();
   }, []);
@@ -274,6 +274,11 @@ export default function App() {
     await sleep(500);
     let calm = 0;
     for (let i = 0; i < 100 && calm < 3; i++) { await sleep(150); calm = w.isStreaming() ? 0 : calm + 1; }
+    if (cfg.start.b === undefined && !cfg.start.ax) {                                    // salida en un lugar cualquiera (no un punto preparado): al carril más cercano, a lo largo de la vía
+      const t0 = toLocal(cfg.start.la, cfg.start.lo);
+      const hit = w.nearestRoad(t0.x, t0.z, 250, carStateRef.current.headingDeg);
+      if (hit) { const ll = toLatLng(hit.x, hit.z); carStateRef.current = createInitialCarState(ll.lat, ll.lng, hit.headingDeg); w.snapCamera(); w.collision?.reset(); }
+    }
     for (const n of [3, 2, 1]) {
       if (token !== raceRef.current.token) return;
       setCountdown(n); await sleep(800);

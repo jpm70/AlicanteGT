@@ -427,6 +427,7 @@ export class WorldScene {
     for (const t of manifest.tiles) this.infos.set(`${t.tx}_${t.tz}`, t);
     setDem(dem);
     this.collision = new CollisionWorld();
+    this.traffic.setLand((x, z) => this.collision?.walkable(x, z) ?? true);
     this.collision.setBounds(manifest.tx[0] * TILE, manifest.tz[0] * TILE, (manifest.tx[1] + 1) * TILE, (manifest.tz[1] + 1) * TILE);
     this.traffic.setBounds(manifest.tx[0] * TILE, manifest.tz[0] * TILE, (manifest.tx[1] + 1) * TILE, (manifest.tz[1] + 1) * TILE);
     onProgress?.('Cargando el barrio…');
