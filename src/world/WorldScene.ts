@@ -997,11 +997,17 @@ export class WorldScene {
     broad.forEach(([x, z], i) => {
       const sc = 0.8 + ((i * 37) % 10) / 25;
       const y = heightAt(x, z);
-      m.compose(new THREE.Vector3(x, y + 1.3, z), q, one); bt.setMatrixAt(i, m);
+      const sp = (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1, spc = sp < 0 ? sp + 1 : sp;               // especie según la posición: ciprés/ficus alto y estrecho, ficus ancho, naranjo bajo o árbol común
+      const species = spc < 0.12 ? 1 : spc < 0.30 ? 2 : spc < 0.42 ? 3 : 0;
+      const sx = species === 1 ? 0.55 : species === 2 ? 1.45 : species === 3 ? 0.72 : 1;
+      const sy = species === 1 ? 1.75 : species === 2 ? 0.92 : species === 3 ? 0.7 : 0.85;
+      const cy = species === 1 ? 4.6 : species === 3 ? 2.9 : 3.6;
+      m.compose(new THREE.Vector3(x, y + 1.3, z), q, species === 3 ? new THREE.Vector3(1.15, 0.7, 1.15) : one); bt.setMatrixAt(i, m);
       const rq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ((i * 53) % 100) / 100 * 6.28);
-      m.compose(new THREE.Vector3(x, y + 3.6 * sc, z), rq, new THREE.Vector3(sc, sc * 0.85, sc)); bc.setMatrixAt(i, m);
+      m.compose(new THREE.Vector3(x, y + cy * sc, z), rq, new THREE.Vector3(sc * sx, sc * sy, sc * sx)); bc.setMatrixAt(i, m);
       const tone = 0.82 + ((i * 29) % 40) / 100;
-      bc.setColorAt(i, new THREE.Color(tone * (0.95 + ((i * 7) % 10) / 100), tone, tone * (0.85 + ((i * 13) % 20) / 100)));
+      const tint = species === 1 ? [0.62, 0.78, 0.62] : species === 2 ? [0.72, 0.86, 0.66] : species === 3 ? [1.06, 1.05, 0.7] : [0.95 + ((i * 7) % 10) / 100, 1, 0.85 + ((i * 13) % 20) / 100];
+      bc.setColorAt(i, new THREE.Color(tone * tint[0], tone * tint[1], tone * tint[2]));
     });
     [bt, bc].forEach((im) => { im.instanceMatrix.needsUpdate = true; });
     if (bc.instanceColor) bc.instanceColor.needsUpdate = true;
@@ -1044,14 +1050,14 @@ export class WorldScene {
     planting(
       phoenix,
       mk(assets.phoenix.trunk, assets.phoenix.trunkMat, phoenix.length, true),
-      mk(assets.phoenix.crown, assets.phoenix.crownMat, phoenix.length),
+      mk(assets.phoenix.crown, assets.phoenix.crownMat, phoenix.length, true),
       mk(assets.bulbGeo, assets.phoenix.trunkMat, phoenix.length),
       null, 6.2, 9.8, 1, 1.0
     );
     planting(
       wash,
       mk(assets.wash.trunk, assets.wash.trunkMat, wash.length, true),
-      mk(assets.wash.crown, assets.wash.crownMat, wash.length),
+      mk(assets.wash.crown, assets.wash.crownMat, wash.length, true),
       mk(assets.bulbGeo, assets.wash.trunkMat, wash.length),
       mk(assets.wash.skirt, assets.wash.skirtMat, wash.length),
       9.0, 14.5, 1, 1.0

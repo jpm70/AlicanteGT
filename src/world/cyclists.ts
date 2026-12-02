@@ -128,7 +128,7 @@ export class Cyclists {
           if (aMeta.y > 1.5) rotX(transformed, 1.0, -0.3, thigh);                         // cadera`);
     };
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, MAX_CYC);
-    this.mesh.frustumCulled = false;
+    this.mesh.frustumCulled = false; this.mesh.castShadow = true;
     this.mesh.count = 0;
     this.aLook = new THREE.InstancedBufferAttribute(new Float32Array(MAX_CYC * 4), 4);
     this.aMisc = new THREE.InstancedBufferAttribute(new Float32Array(MAX_CYC * 4), 4);

@@ -49,7 +49,7 @@ export class Pedestrians {
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
     patchPedMaterial(this.mat, this.timeU);
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, MAX_PEDS);
-    this.mesh.frustumCulled = false;
+    this.mesh.frustumCulled = false; this.mesh.castShadow = true;   // los peatones proyectan sombra (la silueta no sigue la animación del paso, pero basta para que no floten)
     this.mesh.count = 0;
     for (const name of ['aLook', 'aMisc']) this.inst[name] = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PEDS * 4), 4);
     for (const [name, at] of Object.entries(this.inst)) this.geo.setAttribute(name, at);
