@@ -20,6 +20,21 @@ function squircle(n: number, a: number, b: number, e: number): [number, number][
 }
 
 /** Une anillos de N puntos en una malla cerrada con normales suaves y caras hacia fuera. */
+/** Interpolación Catmull-Rom entre estaciones (cada tramo se divide en k): carrocería de curvas suaves en vez de facetas. */
+function smoothPath(a: number[][], k: number): number[][] {
+  if (k <= 1 || a.length < 3) return a;
+  const out: number[][] = [];
+  for (let i = 0; i < a.length - 1; i++) {
+    const p0 = a[Math.max(i - 1, 0)], p1 = a[i], p2 = a[i + 1], p3 = a[Math.min(i + 2, a.length - 1)];
+    for (let s = 0; s < k; s++) {
+      const t = s / k;
+      out.push(p1.map((_, c) => 0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t * t + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t * t * t)));
+    }
+  }
+  out.push(a[a.length - 1]);
+  return out;
+}
+
 function loft(rings: number[][][], capStart: boolean, capEnd: boolean): THREE.BufferGeometry {
   const N = rings[0].length, pos: number[] = [], idx: number[] = [];
   for (const r of rings) for (const p of r) pos.push(p[0], p[1], p[2]);
@@ -241,10 +256,11 @@ function buildVariant(id: VariantId): VariantGeo {
   if (id === 'moto') return buildMoto();
   const sp = SPECS[id];
   const paint: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [], lights: THREE.BufferGeometry[] = [], tail: THREE.BufferGeometry[] = [], sigL: THREE.BufferGeometry[] = [], sigR: THREE.BufferGeometry[] = [];
-  const NB = 12;
-  const rings = sp.st.map(([z, hw, yb, yt]) => squircle(NB, hw, (yt - yb) / 2, sp.bus || sp.van ? 4.2 : 3.2).map(([x, y]) => [x, (yt + yb) / 2 + y, z]));
+  const NB = 20;
+  const K = sp.bus ? 1 : 3;                                                                                           // subdivisión de las estaciones (la carrocería sale más redondeada)
+  const rings = smoothPath(sp.st, K).map(([z, hw, yb, yt]) => squircle(NB, hw, (yt - yb) / 2, sp.bus || sp.van ? 4.2 : 3.2).map(([x, y]) => [x, (yt + yb) / 2 + y, z]));
   paint.push(loft(rings, true, true));
-  const cr = sp.cab.map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : 3).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
+  const cr = smoothPath(sp.cab, K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : 3).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
   glass.push(loft(cr, false, false));
   const roofR = cr[cr.length - 1];
   paint.push(loft([roofR, roofR.map(([x, y, z]) => [x * (sp.bus ? 0.98 : 0.96), y + 0.045, z])], false, true));
@@ -262,14 +278,17 @@ function buildVariant(id: VariantId): VariantGeo {
     sg.push(colorVerts(flatBox(0.16, 0.08, 0.07, sx * sp.hwMid * 0.9, sp.tailY + 0.12, sp.rear + 0.05), [1, 0.62, 0.08]));
     paint.push(flatBox(0.12, 0.09, 0.2, sx * (sp.hwMid + 0.07), sp.mirrorY, sp.mirrorZ));
     for (const sz of sp.wheelZ) {
-      trim.push(colorVerts(cyl(sp.wheelR, 0.24, sx * sp.track, sp.wheelR, sz, 10), [0.03, 0.03, 0.035]));
-      trim.push(colorVerts(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 8), [0.66, 0.68, 0.7]));
+      trim.push(colorVerts(cyl(sp.wheelR, 0.24, sx * sp.track, sp.wheelR, sz, 20), [0.03, 0.03, 0.035]));
+      trim.push(colorVerts(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 16), [0.66, 0.68, 0.7]));
       trim.push(colorVerts(cyl(sp.wheelR * 1.28, 0.03, sx * (x0 - 0.012), sp.wheelR * 1.05, sz, 8), [0.015, 0.015, 0.02]));      // paso de rueda
-      if (!sp.bus) {                                                                                                                              // radios de la llanta: cruz oscura sobre el disco claro
-        const sl = sp.wheelR * 1.1, xs = sx * (sp.track + 0.135);
-        trim.push(colorVerts(flatBox(0.012, sl, 0.05, xs, sp.wheelR, sz), [0.1, 0.1, 0.12]));
-        trim.push(colorVerts(flatBox(0.012, 0.05, sl, xs, sp.wheelR, sz), [0.1, 0.1, 0.12]));
-        trim.push(colorVerts(cyl(sp.wheelR * 0.14, 0.02, xs + sx * 0.002, sp.wheelR, sz, 6), [0.5, 0.52, 0.55]));                              // tapacubos central
+      if (!sp.bus) {                                                                                                                              // llanta: cinco radios oscuros y tapacubos central
+        const xs = sx * (sp.track + 0.135), sl = sp.wheelR * 1.0;
+        for (let q = 0; q < 5; q++) {
+          const sp_ = new THREE.BoxGeometry(0.012, 0.045, sl).rotateX((q * 2 * Math.PI) / 5).translate(xs, sp.wheelR, sz).toNonIndexed();
+          sp_.deleteAttribute('uv');
+          trim.push(colorVerts(sp_, [0.1, 0.1, 0.12]));
+        }
+        trim.push(colorVerts(cyl(sp.wheelR * 0.14, 0.02, xs + sx * 0.002, sp.wheelR, sz, 8), [0.5, 0.52, 0.55]));
       }
     }
     for (const dz of sp.doors) trim.push(colorVerts(flatBox(0.02, sp.bus ? 1.6 : 0.6, 0.025, sx * x0, sp.bus ? 1.3 : 0.64, dz), [0.07, 0.07, 0.08]));   // junta de puerta
