@@ -44,7 +44,7 @@ const SPEED: Record<string, number> = { trunk: 15, primary: 13, secondary: 11.5,
 const MAX_AGENTS = 56;
 const TARGET_AGENTS = 16;
 /** Capacidad de cada variante en circulación. */
-const CAP: Record<VariantId, number> = { sedan: 40, hatch: 40, suv: 40, van: 16, taxi: 16, bus: 8, police: 0, ambulance: 0, fire: 0 };
+const CAP: Record<VariantId, number> = { sedan: 40, hatch: 40, suv: 40, van: 16, taxi: 16, bus: 8, police: 0, ambulance: 0, fire: 0, minivan: 14, pickup: 10, box: 10, moto: 24 };
 /** Vehículos de emergencia aparcados junto a comisarías, bomberos y hospitales: [x, z, yaw, tipo (0 policía, 1 ambulancia, 2 bomberos, 3 autobús de estación)]. */
 export type SpecialRec = number[];
 const SPECIAL: { v: VariantId; hex: number }[] = [{ v: 'police', hex: 0xf4f4f6 }, { v: 'ambulance', hex: 0xf4f4f0 }, { v: 'fire', hex: 0xc41e1e }, { v: 'bus', hex: 0xf3f3f1 }];
@@ -362,10 +362,14 @@ export class Traffic {
     const r = this.rnd();
     const main = (w.cls === 'primary' || w.cls === 'secondary' || w.cls === 'tertiary') && w.len > 60;
     if (main && r < 0.1 && !this.busRoutes.length) return 'bus';
-    if (r < 0.1) return 'taxi';
-    if (r < 0.38) return 'hatch';
-    if (r < 0.62) return 'sedan';
-    if (r < 0.86) return 'suv';
+    if (r < 0.07) return 'taxi';
+    if (r < 0.19) return 'moto';
+    if (r < 0.39) return 'hatch';
+    if (r < 0.58) return 'sedan';
+    if (r < 0.74) return 'suv';
+    if (r < 0.80) return 'minivan';
+    if (r < 0.84) return 'pickup';
+    if (r < 0.89) return 'box';
     return 'van';
   }
 
