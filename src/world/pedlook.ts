@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Bits de `flags` de cada peatón (se decodifican en el shader de vértices). */
 export const F = {
-  LONG_SLEEVE: 0, SHORTS: 1, SKIRT: 2, BACKPACK: 3, BAG: 4, CAP: 5, LONG_HAIR: 6, GLASSES: 7, CHILD: 8, PHONE: 9, JACKET: 10, BEARD: 11, SEATED: 12, SWIM: 13, LYING: 14, HAT: 15, TROLLEY: 16,
+  LONG_SLEEVE: 0, SHORTS: 1, SKIRT: 2, BACKPACK: 3, BAG: 4, CAP: 5, LONG_HAIR: 6, GLASSES: 7, CHILD: 8, PHONE: 9, JACKET: 10, BEARD: 11, SEATED: 12, SWIM: 13, LYING: 14, HAT: 15, TROLLEY: 16, BUN: 17, BALD: 18, SNEAKERS: 19, SCARF: 20, BEANIE: 21,
 } as const;
 
 const SHIRTS = [0xd9d9d6, 0x2f4f8a, 0xb23a3a, 0x3f7a4f, 0xe0b23c, 0x1f1f24, 0x8a5a9c, 0xe8e2d0, 0x4aa0b8, 0xc96a2a, 0x6b6f75, 0xf1c8d0, 0x2a2f3a, 0x7a8a5a];
@@ -37,6 +37,9 @@ export function randomLook(): Look {
   const set = (bit: number, p: number) => { if (Math.random() < p) flags |= 1 << bit; };
   set(F.LONG_SLEEVE, 0.45); set(F.SHORTS, child ? 0.5 : 0.22); set(F.LONG_HAIR, child ? 0.3 : 0.28); set(F.GLASSES, 0.12);
   set(F.CAP, child ? 0.25 : 0.1); set(F.JACKET, 0.25); set(F.BEARD, child ? 0 : 0.14);
+  set(F.SNEAKERS, child ? 0.6 : 0.38); set(F.SCARF, child ? 0.1 : 0.07);
+  if (flags & (1 << F.LONG_HAIR)) { /* melena suelta */ } else { set(F.BUN, child ? 0 : 0.14); if (!child) set(F.BALD, elder ? 0.22 : 0.05); }
+  if (!(flags & (1 << F.CAP)) && !(flags & (1 << F.BALD))) set(F.BEANIE, child ? 0.1 : 0.06);
   if (!(flags & (1 << F.SHORTS))) set(F.SKIRT, child ? 0.1 : 0.09);
   if (flags & (1 << F.SKIRT)) flags &= ~(1 << F.BEARD);
   const bag = Math.random();
@@ -104,7 +107,7 @@ export function buildPedGeometry(): THREE.BufferGeometry {
   for (const [x, limb] of [[-0.1, 1], [0.1, -1]] as [number, number][]) {
     P.push(part(new THREE.CylinderGeometry(0.083, 0.068, 0.42, 8).translate(x, 0.71, 0), 0, { part: 2, kind: 2, limb, pivot: HIP }));                    // muslo
     P.push(part(new THREE.CylinderGeometry(0.064, 0.05, 0.42, 8).translate(x, 0.29, 0), 0, { part: 3, kind: 3, limb, pivot: HIP }));                    // pantorrilla
-    P.push(part(new THREE.BoxGeometry(0.11, 0.07, 0.25).translate(x, 0.035, 0.05), 0x1b1b1d, { kind: 3, limb, pivot: HIP }));                           // zapato
+    P.push(part(new THREE.BoxGeometry(0.11, 0.07, 0.25).translate(x, 0.035, 0.05), 0x1b1b1d, { part: 8, kind: 3, limb, pivot: HIP }));                      // zapato (zapatilla blanca u oscuro según el peatón)
   }
   P.push(part(new THREE.CylinderGeometry(0.2, 0.17, 0.6, 10).scale(1, 1, 0.62).translate(0, 1.2, 0), 0, { part: 1 }));                                   // torso
   P.push(part(new THREE.CylinderGeometry(0.18, 0.19, 0.22, 10).scale(1, 1, 0.64).translate(0, 0.96, 0), 0, { part: 2 }));                                // cadera
@@ -123,6 +126,9 @@ export function buildPedGeometry(): THREE.BufferGeometry {
   P.push(part(new THREE.SphereGeometry(0.02, 5, 4).translate(0, 1.66, 0.12), 0, { part: 5, head: 1 }));                                                   // nariz
   P.push(part(new THREE.SphereGeometry(0.119, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(1, 1.12, 1.12).translate(0, 1.69, -0.012), 0, { part: 4, head: 1 })); // pelo corto
   P.push(part(new THREE.BoxGeometry(0.2, 0.26, 0.09).translate(0, 1.6, -0.1), 0, { part: 4, head: 1, gate: F.LONG_HAIR + 1 }));                          // pelo largo
+  P.push(part(new THREE.SphereGeometry(0.068, 8, 6).translate(0, 1.745, -0.125), 0, { part: 4, head: 1, gate: F.BUN + 1 }));                              // moño
+  P.push(part(new THREE.SphereGeometry(0.122, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(1, 0.95, 1.08).translate(0, 1.69, -0.008), 0, { part: 6, head: 1, gate: F.BEANIE + 1 }));   // gorro de lana
+  P.push(part(new THREE.CylinderGeometry(0.075, 0.082, 0.075, 8).translate(0, 1.5, 0), 0, { part: 6, head: 1, gate: F.SCARF + 1 }));                       // bufanda
   P.push(part(new THREE.BoxGeometry(0.2, 0.05, 0.03).translate(0, 1.685, 0.1), 0x0d0d10, { head: 1, gate: F.GLASSES + 1 }));                            // gafas de sol
   P.push(part(new THREE.SphereGeometry(0.09, 8, 6, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45).scale(1.2, 1, 1).translate(0, 1.6, 0.06), 0, { part: 4, head: 1, gate: F.BEARD + 1 }));   // barba
   P.push(part(new THREE.SphereGeometry(0.125, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(1, 0.9, 1.1).translate(0, 1.71, -0.005), 0, { part: 6, head: 1, gate: F.CAP + 1 }));   // gorra
@@ -157,7 +163,8 @@ export function patchPedMaterial(mat: THREE.MeshStandardMaterial, timeU: { value
         float aFlags = aMisc.y, aPhase = aMisc.z, aSpd = aMisc.w;
         vec3 cShirt = uPal[int(aLook.x)], cPants = uPal[int(aLook.y)], cSkin = uPal[int(aLook.z)], cHair = uPal[int(aLook.w)], cAcc = uPal[int(aMisc.x)];
         bool swim = fbit(aFlags, 13.0) > 0.5;
-        if (aPart > 6.5) vColor.xyz = fbit(aFlags, 0.0) > 0.5 && !swim ? cShirt : cSkin;
+        if (aPart > 7.5) vColor.xyz = swim ? cSkin : fbit(aFlags, 19.0) > 0.5 ? vec3(0.78, 0.78, 0.8) : vec3(0.03, 0.03, 0.035);
+        else if (aPart > 6.5) vColor.xyz = fbit(aFlags, 0.0) > 0.5 && !swim ? cShirt : cSkin;
         else if (aPart > 5.5) vColor.xyz = cAcc;
         else if (aPart > 4.5) vColor.xyz = cSkin;
         else if (aPart > 3.5) vColor.xyz = cHair;
@@ -167,6 +174,7 @@ export function patchPedMaterial(mat: THREE.MeshStandardMaterial, timeU: { value
         if (swim && aKind > 2.5 && aKind < 3.5) vColor.xyz = cSkin;                                  // descalzos en la playa`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         if (aGate > 0.5 && fbit(aFlags, aGate - 1.0) < 0.5) transformed = vec3(0.0);
+        if (aGate < 0.5 && aPart > 3.5 && aPart < 4.5 && aHead > 0.5 && fbit(aFlags, 18.0) > 0.5) transformed = vec3(0.0);               // calvo: sin pelo corto
         float ph = uTime * 7.0 * aSpd + aPhase;
         float amp = min(aSpd, 1.0);
         float sw = sin(ph) * 0.62 * aLimb * amp;

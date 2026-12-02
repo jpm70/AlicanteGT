@@ -265,8 +265,15 @@ function buildVariant(id: VariantId): VariantGeo {
       trim.push(colorVerts(cyl(sp.wheelR, 0.24, sx * sp.track, sp.wheelR, sz, 10), [0.03, 0.03, 0.035]));
       trim.push(colorVerts(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 8), [0.66, 0.68, 0.7]));
       trim.push(colorVerts(cyl(sp.wheelR * 1.28, 0.03, sx * (x0 - 0.012), sp.wheelR * 1.05, sz, 8), [0.015, 0.015, 0.02]));      // paso de rueda
+      if (!sp.bus) {                                                                                                                              // radios de la llanta: cruz oscura sobre el disco claro
+        const sl = sp.wheelR * 1.1, xs = sx * (sp.track + 0.135);
+        trim.push(colorVerts(flatBox(0.012, sl, 0.05, xs, sp.wheelR, sz), [0.1, 0.1, 0.12]));
+        trim.push(colorVerts(flatBox(0.012, 0.05, sl, xs, sp.wheelR, sz), [0.1, 0.1, 0.12]));
+        trim.push(colorVerts(cyl(sp.wheelR * 0.14, 0.02, xs + sx * 0.002, sp.wheelR, sz, 6), [0.5, 0.52, 0.55]));                              // tapacubos central
+      }
     }
     for (const dz of sp.doors) trim.push(colorVerts(flatBox(0.02, sp.bus ? 1.6 : 0.6, 0.025, sx * x0, sp.bus ? 1.3 : 0.64, dz), [0.07, 0.07, 0.08]));   // junta de puerta
+    if (!sp.bus) for (const dz of sp.doors) trim.push(colorVerts(flatBox(0.035, 0.03, 0.16, sx * (x0 + 0.012), 0.86, dz + 0.3), [0.55, 0.57, 0.6]));   // tirador cromado
     if (!sp.bus) trim.push(colorVerts(flatBox(0.03, 0.44, 0.08, sx * (sp.cab[1][3] + 0.01), sp.cab[1][0] + 0.02, (sp.cab[1][1] + sp.cab[1][2]) / 2 - 0.1), dark));       // pilar B
   }
   if (!sp.bus) {
