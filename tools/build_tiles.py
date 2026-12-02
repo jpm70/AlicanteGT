@@ -1300,6 +1300,7 @@ def build_tile(args):
                     break
     # --- paseo marítimo de la Playa de San Juan (Av. de Niça; fotos del usuario): damero de baldosa beige y gris hacia la playa, hilera de palmeras, bolardos negros, bancos de madera,
     #     carril bici de franjas rojas en la calzada y, del lado de los edificios, vallado bajo de bloque calado blanco ---
+    niza_seats = []
     for r in road_lines:
         nm_ = r.get("nm") or ""
         if not (nm_.startswith("Avinguda de Ni") or nm_.startswith("Avenida de Ni")): continue
@@ -1332,6 +1333,34 @@ def build_tile(args):
                     bx3, bz3 = cx_ + nx2 * sd * (wr_ / 2 + 7.4), cz_ + nz2 * sd * (wr_ / 2 + 7.4)
                     bparts.append(box_at(bx3, bz3, gy_ + 0.4, gy_ + 0.55, 1.9, 0.5, ang_, hexrgb(0x6b4a30)))                                          # banco de madera
                     bparts.append(box_at(bx3 - nx2 * sd * 0.2, bz3 - nz2 * sd * 0.2, gy_ + 0.55, gy_ + 0.95, 1.9, 0.08, ang_, hexrgb(0x6b4a30)))
+                if key_ % 9 == 4:                                                                                                                  # pérgola de madera con listones
+                    pcx, pcz = cx_ + nx2 * sd * (wr_ / 2 + 9.5), cz_ + nz2 * sd * (wr_ / 2 + 9.5); pg_ = float(hf(pcx, pcz)); angn = -math.atan2(nz2, nx2); wood = hexrgb(0x6e5239)
+                    if pg_ > 0.3 and (roads_t.is_empty or roads_t.distance(Point(pcx, pcz)) > 2.0):
+                        for a_ in (-3.0, 3.0):
+                            for b_ in (-2.0, 2.0): bparts.append(box_at(pcx + fx_ * a_ + nx2 * b_, pcz + fz_ * a_ + nz2 * b_, pg_, pg_ + 2.7, 0.25, 0.25, ang_, wood))   # postes
+                        for b_ in (-2.0, 2.0): bparts.append(box_at(pcx + nx2 * b_, pcz + nz2 * b_, pg_ + 2.7, pg_ + 2.9, 6.6, 0.22, ang_, wood))                  # vigas
+                        for t2_ in range(-5, 6): bparts.append(box_at(pcx + fx_ * t2_ * 0.55, pcz + fz_ * t2_ * 0.55, pg_ + 2.9, pg_ + 3.0, 4.6, 0.14, angn, wood))  # listones
+                if key_ % 14 == 7:                                                                                                                 # terraza de bar: mesas, sillas naranjas y rojas, sombrilla y gente sentada
+                    tcx, tcz = cx_ + nx2 * sd * (wr_ / 2 + 8.0), cz_ + nz2 * sd * (wr_ / 2 + 8.0)
+                    for ti_, ta_ in enumerate((-2.6, 0.0, 2.6)):
+                        qx, qz = tcx + fx_ * ta_, tcz + fz_ * ta_; qg = float(hf(qx, qz))
+                        if roads_t.is_empty or roads_t.distance(Point(qx, qz)) > 2.5:
+                            bparts.append(box_at(qx, qz, qg + 0.7, qg + 0.78, 0.85, 0.85, ang_, hexrgb(0xc9ccd0))); bparts.append(box_at(qx, qz, qg, qg + 0.7, 0.1, 0.1, ang_, hexrgb(0x3a3d42)))
+                            for sg2, cc_ in ((-1, 0xe4752c), (1, 0xc0392b)):
+                                sx2, sz2 = qx + nx2 * sg2 * 0.75, qz + nz2 * sg2 * 0.75
+                                bparts.append(box_at(sx2, sz2, qg + 0.4, qg + 0.48, 0.45, 0.45, ang_, hexrgb(cc_))); bparts.append(box_at(sx2 + nx2 * sg2 * 0.2, sz2 + nz2 * sg2 * 0.2, qg + 0.48, qg + 0.9, 0.45, 0.08, ang_, hexrgb(cc_)))
+                                if (key_ + ti_ + sg2) % 3 != 0: niza_seats.append([round(sx2, 2), round(sz2, 2), round(math.atan2(-nx2 * sg2, -nz2 * sg2), 3)])
+                            if ti_ == 1:
+                                bparts.append(box_at(qx, qz, qg, qg + 2.3, 0.06, 0.06, ang_, hexrgb(0x8a8f96)))
+                                _um = trimesh.creation.cone(radius=1.7, height=0.55, sections=8); _um.apply_transform(trimesh.transformations.rotation_matrix(-math.pi / 2, [1, 0, 0])); _um.apply_translation([qx, qg + 2.15, qz])
+                                _V = np.asarray(_um.vertices); lm_parts.append((_V, np.asarray(_um.faces), np.tile(hexrgb(0xefe6d0), (len(_V), 1))))
+                if key_ % 45 == 20:                                                                                                                # torre de socorrista sobre la arena
+                    lcx, lcz = cx_ + nx2 * sd * (wr_ / 2 + 22.0), cz_ + nz2 * sd * (wr_ / 2 + 22.0); lg_ = float(hf(lcx, lcz))
+                    if lg_ > 0.3:
+                        for a_ in (-0.9, 0.9):
+                            for b_ in (-0.9, 0.9): bparts.append(box_at(lcx + fx_ * a_ + nx2 * b_, lcz + fz_ * a_ + nz2 * b_, lg_, lg_ + 1.7, 0.15, 0.15, ang_, hexrgb(0xe9e4d6)))
+                        bparts.append(box_at(lcx, lcz, lg_ + 1.7, lg_ + 3.4, 2.3, 2.3, ang_, hexrgb(0xf4f1e8))); bparts.append(box_at(lcx, lcz, lg_ + 3.4, lg_ + 3.6, 3.0, 3.0, ang_, hexrgb(0x2d5da8)))
+                        bparts.append(box_at(lcx - nx2 * sd * 1.17, lcz - nz2 * sd * 1.17, lg_ + 2.2, lg_ + 3.0, 1.4, 0.06, ang_, hexrgb(0x2d5da8)))   # ventana hacia el mar
                 if key_ % 4 != 3:
                     wxp, wzp = cx_ - nx2 * sd * (wr_ / 2 + 3.4), cz_ - nz2 * sd * (wr_ / 2 + 3.4)
                     if bidx is None or not any(bshapes[q_].distance(Point(wxp, wzp)) < 0.6 for q_ in bidx.query(Point(wxp, wzp).buffer(0.6))):
@@ -1386,6 +1415,7 @@ def build_tile(args):
             det.add_parts(_tp)
     except Exception as ex_:
         print("mobiliario:", tx, tz, repr(ex_), flush=True)
+    seats += niza_seats                                                                                                   # gente sentada en las terrazas del paseo de Niça
     DRIVE_K = ("primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "trunk", "primary_link", "secondary_link", "tertiary_link")
     roads_out = [[r["id"], r["k"], (0 if not r["ow"] else 2 if r["rv"] else 1), round(r["w"], 1), [[round(x_, 1), round(z_, 1)] for x_, z_ in r["p"]]]
                  for r in road_lines if r["k"] in DRIVE_K and len(r["p"]) >= 2]
