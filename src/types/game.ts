@@ -28,6 +28,8 @@ export interface ControlInput {
   left: boolean;
   right: boolean;
   handbrake: boolean;
+  /** Dirección analógica (táctil), de −1 a 1; si falta o es ~0 manda left/right. */
+  steer?: number;
 }
 
 export interface CarState {

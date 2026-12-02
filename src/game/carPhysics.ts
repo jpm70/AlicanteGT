@@ -112,7 +112,8 @@ export function stepCarPhysics(
   state.speedMps = Math.max(MAX_REVERSE_MPS, Math.min(MAX_FORWARD_MPS, state.speedMps));
 
   // 2. Dirección progresiva: el volante tarda en girar y vuelve solo al centro (más lento a velocidad alta)
-  const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  const digital = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  const steerInput = input.steer !== undefined && Math.abs(input.steer) > 0.02 ? Math.max(-1, Math.min(1, input.steer)) : digital;
   const speedRatio01 = Math.min(absSpeed / MAX_FORWARD_MPS, 1);
   const rate = steerInput === 0 ? 9 : (Math.sign(steerInput) !== Math.sign(state.steerCmd) && state.steerCmd !== 0 ? 12 : 7.0 - 2.5 * speedRatio01);
   const cmdTarget = steerInput;
