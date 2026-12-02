@@ -658,6 +658,8 @@ def road_marks(road_lines, signals, x0, z0, x1, z1, cw_out=None):
                     p0 = (ax + fx * t, az + fz * t); p1 = (ax + fx * t2, az + fz * t2)
                     oa, ob = off_at(r, sa), off_at(r, sb)
                     if not r["ow"] and (sa % 7.5) < 2.5: strip(p0[0], p0[1], p1[0], p1[1], 0.0, 0.07, oa, ob)          # eje discontinuo
+                    if not r["ow"] and w >= 11.0 and (sa % 7.5) < 2.5:                                                  # cuatro carriles: lineas discontinuas entre carriles de un mismo sentido
+                        for sd in (1, -1): strip(p0[0], p0[1], p1[0], p1[1], sd * w / 4, 0.07, oa, ob)
                     if r["ow"] and r["ln"] >= 2 and (sa % 7.5) < 2.5: strip(p0[0], p0[1], p1[0], p1[1], 0.0, 0.07, oa, ob)
                     if k in ("primary", "secondary", "tertiary"):                                                # bordes continuos
                         for sd in (1, -1): strip(p0[0], p0[1], p1[0], p1[1], sd * (w / 2 - 0.35), 0.06, oa, ob)
@@ -674,10 +676,15 @@ def road_marks(road_lines, signals, x0, z0, x1, z1, cw_out=None):
                 ax, az = pts[i]; bx, bz = pts[i + 1]; dx, dz = bx - ax, bz - az; l2 = dx * dx + dz * dz
                 if l2 < 0.01: continue
                 t = max(0, min(1, ((sx - ax) * dx + (sz - az) * dz) / l2)); px, pz = ax + t * dx, az + t * dz; d = math.hypot(sx - px, sz - pz)
-                if d < 14 and (best is None or d < best[0]): best = (d, px, pz, dx / math.sqrt(l2), dz / math.sqrt(l2), r["w"])
+                if d < 14 and (best is None or d < best[0]): best = (d, px, pz, dx / math.sqrt(l2), dz / math.sqrt(l2), r["w"], bool(r["ow"]), (-1.0 if r["rv"] else 1.0))
         if best is None: continue
-        _, px, pz, fx, fz, w = best; nx, nz = -fz, fx
+        _, px, pz, fx, fz, w, r_ow_, r_dir_ = best; nx, nz = -fz, fx
         if cw_out is not None: cw_out.append([round(px, 1), round(pz, 1), round(fx, 3), round(fz, 3), round(w, 1)])
+        for dirn_, (lat0, lat1) in ((1.0, (0.25, w / 2 - 0.4)), (-1.0, (-(w / 2 - 0.4), -0.25))):                                 # lineas de detencion antes del paso, en el carril de cada sentido
+            if r_ow_ and dirn_ != r_dir_: continue
+            if w < 5.5: continue
+            sx0 = px - fx * dirn_ * 2.7; sz0 = pz - fz * dirn_ * 2.7
+            quad((sx0 + nx * lat0 - fx * 0.22, sz0 + nz * lat0 - fz * 0.22), (sx0 + nx * lat1 - fx * 0.22, sz0 + nz * lat1 - fz * 0.22), (sx0 + nx * lat1 + fx * 0.22, sz0 + nz * lat1 + fz * 0.22), (sx0 + nx * lat0 + fx * 0.22, sz0 + nz * lat0 + fz * 0.22))
         n = int((w - 1.0) / 0.95)
         for j in range(n):
             lat = -((n - 1) * 0.95) / 2 + j * 0.95
@@ -936,7 +943,8 @@ def build_tile(args):
 
     # --- edificios ---
     wv, wf, wc, wu = [], [], [], []; rv, rf, rc = [], [], []
-    nwv = [0]; collid = []; lm_parts = []; castle_parts = []; lm_obst = []; styles = [0, 0, 0, 0]; chiri = []; beach_taken = []; beach_people = []
+    ao_v, ao_f, ao_c = [], [], []
+    nwv = [0]; collid = []; lm_parts = [];  castle_parts = []; lm_obst = []; styles = [0, 0, 0, 0]; chiri = []; beach_taken = []; beach_people = []
 
     def emit_ring(coords, ccw_outward, st, levels_f, col, ytop, ybase=None):
         ring = list(coords); rh_ = hf([c[0] for c in ring], [c[1] for c in ring]); s_acc = 0.0
@@ -1096,6 +1104,18 @@ def build_tile(args):
             if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_MALL, LM_IES, LM_TOURIST, LM_SAMOA, LM_OLD, LM_BIBLIO, LM_MELIA, LM_FAZ, LM_FAZ_TORRE) or e["id"] in LM_CHURCH) and pi == 0:
                 landmark_extras(e["id"], poly, rh, ytop, lm_parts, road_lines)
             collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in poly.exterior.coords]})
+            if h >= 6.0 and pi == 0 and not _chir:                                                                                 # sombra de contacto con el suelo (franja negra con alfa que se desvanece)
+                try:
+                    po_ = shapely.geometry.polygon.orient(poly, 1.0); rg_ = list(po_.exterior.coords)
+                    for (xa_, za_), (xb_, zb_) in zip(rg_[:-1], rg_[1:]):
+                        L_ = math.hypot(xb_ - xa_, zb_ - za_)
+                        if L_ < 3.0: continue
+                        nxo_, nzo_ = (zb_ - za_) / L_, -(xb_ - xa_) / L_; wao_ = 1.7
+                        q_ = [(xa_, za_), (xb_, zb_), (xb_ + nxo_ * wao_, zb_ + nzo_ * wao_), (xa_ + nxo_ * wao_, za_ + nzo_ * wao_)]
+                        yq_ = [float(hf(a_[0], a_[1])) + 0.17 for a_ in q_]; b0_ = len(ao_v)
+                        for (a_, y_), al_ in zip(zip(q_, yq_), (112, 112, 0, 0)): ao_v.append([a_[0], y_, a_[1]]); ao_c.append([0, 0, 0, al_])
+                        ao_f.extend([[b0_, b0_ + 2, b0_ + 1], [b0_, b0_ + 3, b0_ + 2]])
+                except Exception: pass
 
     # --- arbolado de calle y obstáculos de árboles ---
     _pl, _lp = explanada_palms(mosaic_geoms, x0, z0, x1, z1)
@@ -1313,21 +1333,23 @@ def build_tile(args):
                     for sg in (-1, 1):
                         if wd >= 7.0 and cnt_ % 8 != 0:
                             hx_, hz_ = cx_ + nx2 * sg * (wd / 2 - 2.0), cz_ + nz2 * sg * (wd / 2 - 2.0)
-                            bparts.append(box_at(hx_, hz_, gy_, gy_ + 0.75, ln_ + 0.05, 0.7, ang_, hexrgb(0x2c5a2c)))                          # seto
+                            if roads_t.is_empty or roads_t.distance(Point(hx_, hz_)) > 0.8: bparts.append(box_at(hx_, hz_, gy_, gy_ + 0.75, ln_ + 0.05, 0.7, ang_, hexrgb(0x2c5a2c)))   # seto (nunca sobre la calzada)
                         if cnt_ % 2 == 0 and wd >= 7.0:
                             px, pz = cx_ + nx2 * sg * (wd / 2 - 3.9), cz_ + nz2 * sg * (wd / 2 - 3.9)
                             if roads_t.is_empty or roads_t.distance(Point(px, pz)) > 1.5: trees.append([round(px, 2), round(pz, 2), 1])         # palmeras (dos filas)
                         if cnt_ % 8 == 4 and wd >= 7.0:
                             bx3, bz3 = cx_ + nx2 * sg * (wd / 2 - 2.9), cz_ + nz2 * sg * (wd / 2 - 2.9)
-                            bparts.append(box_at(bx3, bz3, gy_ + 0.3, gy_ + 0.5, 1.9, 0.5, ang_, hexrgb(0x6b4a30)))                              # banco: asiento y respaldo
-                            bparts.append(box_at(bx3 + nx2 * sg * 0.2, bz3 + nz2 * sg * 0.2, gy_ + 0.5, gy_ + 0.95, 1.9, 0.08, ang_, hexrgb(0x6b4a30)))
+                            if roads_t.is_empty or roads_t.distance(Point(bx3, bz3)) > 0.8:
+                                bparts.append(box_at(bx3, bz3, gy_ + 0.3, gy_ + 0.5, 1.9, 0.5, ang_, hexrgb(0x6b4a30)))                              # banco: asiento y respaldo
+                                bparts.append(box_at(bx3 + nx2 * sg * 0.2, bz3 + nz2 * sg * 0.2, gy_ + 0.5, gy_ + 0.95, 1.9, 0.08, ang_, hexrgb(0x6b4a30)))
                     if wd < 7.0:
                         _quad(-(wd / 2 - 0.8), 1.5, [158, 78, 62, 255])                                                                    # carril bici rojo en un lado
                         hx_, hz_ = cx_ + nx2 * (wd / 2 - 1.4), cz_ + nz2 * (wd / 2 - 1.4)
-                        bparts.append(box_at(hx_, hz_, gy_, gy_ + 0.7, ln_ + 0.05, 1.0, ang_, hexrgb(0x7f9a7c)))                       # seto de santolina
+                        if roads_t.is_empty or roads_t.distance(Point(hx_, hz_)) > 0.8: bparts.append(box_at(hx_, hz_, gy_, gy_ + 0.7, ln_ + 0.05, 1.0, ang_, hexrgb(0x7f9a7c)))                       # seto de santolina
                         sx_, sz_ = cx_ + nx2 * (wd / 2 - 2.9), cz_ + nz2 * (wd / 2 - 2.9)
-                        bparts.append(box_at(sx_, sz_, gy_, gy_ + 0.65, ln_ + 0.05, 1.1, ang_, hexrgb(0xb5a27f)))                       # jardinera de sillería
-                        bparts.append(box_at(sx_, sz_, gy_ + 0.65, gy_ + 1.0, ln_ - 0.2, 0.8, ang_, hexrgb(0x4f8a3f)))                  # plantas
+                        if roads_t.is_empty or roads_t.distance(Point(sx_, sz_)) > 0.8:
+                            bparts.append(box_at(sx_, sz_, gy_, gy_ + 0.65, ln_ + 0.05, 1.1, ang_, hexrgb(0xb5a27f)))                       # jardinera de sillería
+                            bparts.append(box_at(sx_, sz_, gy_ + 0.65, gy_ + 1.0, ln_ - 0.2, 0.8, ang_, hexrgb(0x4f8a3f)))                  # plantas
                         if cnt_ % 5 == 0 and (roads_t.is_empty or roads_t.distance(Point(cx_, cz_)) > 1.5): trees.append([round(cx_ - nx2 * (wd / 2 - 3.6), 2), round(cz_ - nz2 * (wd / 2 - 3.6), 2), 0])
                     if cnt_ % 6 == 0: lamps.append([round(cx_, 2), round(cz_, 2), 0, round(math.atan2(fx_, fz_), 3)])
                     break
@@ -1958,6 +1980,7 @@ def build_tile(args):
     crosswalks = []
     mk = road_marks(road_lines + dk["marks"], signals, x0, z0, x1, z1, crosswalks)
     if mk is not None: parts.append(("Marks", mk[0], mk[1], mk[2], None))
+    if ao_v: parts.append(("AO", np.array(ao_v), np.array(ao_f), np.array(ao_c).astype(np.uint8), None))
     cb = curbs(walk_t, roads_t, x0, z0, x1, z1)
     if cb is not None: parts.append(("Curb", cb[0], cb[1], cb[2], None))
     if not sea_free.is_empty:

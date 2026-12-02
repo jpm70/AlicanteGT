@@ -506,7 +506,8 @@ export class WorldScene {
         } else if (n === 'Mosaic') {
           m.material = this.mosaicMat ??= new THREE.MeshStandardMaterial({ map: createMosaicTexture(), roughness: 0.6, metalness: 0.05 });
         } else {
-          m.material = this.plainMats[n] ??= n === 'Glow' ? new THREE.MeshBasicMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({
+          m.material = this.plainMats[n] ??= n === 'Glow' ? new THREE.MeshBasicMaterial({ vertexColors: true })
+            : n === 'AO' ? new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }) : new THREE.MeshStandardMaterial({
             vertexColors: true,
             flatShading: true,
             roughness: n === 'Road' ? 0.92 : n === 'Water' ? 0.12 : 0.85,
@@ -880,6 +881,7 @@ export class WorldScene {
           float recess = 1.0 - smoothstep(0.05, 0.35, hC);                              // dentro del hueco de la ventana: más oscuro
           float ledge = smoothstep(0.62, 0.9, hC);                                      // molduras y balcones: algo más claros
           diffuseColor.rgb *= (1.0 - 0.18 * recess) * (1.0 + 0.07 * ledge);
+          diffuseColor.rgb *= mix(0.58, 1.0, smoothstep(0.0, 1.5, cuv.y));              // oclusión ambiental: la base de la fachada, donde se junta con la acera, más oscura
           // ventanas encendidas de noche: más luz en las plantas bajas (tiendas), temperatura de color y brillo distintos por ventana y algún televisor parpadeando
           vec2 wc = floor(cuv) + vec2(stl * 7.0, 3.0);
           float hA = h21(wc), hB = h21(wc + 17.3), hK = h21(wc + 41.7);
