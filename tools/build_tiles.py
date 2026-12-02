@@ -2274,7 +2274,6 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
         if fe:
             a_, b_, mid, dx, dz, nx, nz = fe; L_ = math.hypot(b_[0] - a_[0], b_[1] - a_[1]); ang = -math.atan2(dz, dx); gg = float(hf(mid[0], mid[1]))
             def at(t, off): return mid[0] + dx * t + nx * off, mid[1] + dz * t + nz * off
-            px, pz = at(-8.0, 0.45); lm_parts.append(box_at(px, pz, gg + 5.0, gg + 6.5, 10.0, 0.25, ang, hexrgb(0x1d8a5a))); lm_parts.append(box_at(px, pz, gg + 5.4, gg + 6.1, 6.0, 0.3, ang, white))   # cartel verde «adif»
             ed = (L_, a_, b_, mid, dx, dz, nx, nz)
             window_rows(lm_parts, ed, ytop, [(2.2 + 3.6 * k_, 2.0, 1.5, False) for k_ in range(max(1, int((ytop - gg - 3.0) / 3.6)))], 5.0, dark, frame=white, margin=3.0)                                 # ventanas cuadradas de los dos cuerpos laterales
             pass
@@ -2311,6 +2310,27 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
                 lm_parts.append(box_at(fx_, fz_, y_ - 0.55, y_ + 0.05, ln_ + 0.2, 0.2, ang_, band))                                     # antepechos de las plantas
             for sg_ in (-1, 1):
                 lm_parts.append(box_at(fx_ + dx_ * sg_ * (ln_ / 2 - 0.9), fz_ + dz_ * sg_ * (ln_ / 2 - 0.9), g_ - 0.3, top_r, 1.8, 0.35, ang_, pier))   # pilares laterales
+        # Fachada que da a la Av. de la Estación (las aristas con la normal hacia el este): torre de cristal azul con reloj al norte y, sobre el ala baja, el cartel verde de Adif
+        east = sorted([e for e in edge_list(poly) if e[6] > 0.85 and e[0] >= 10.0], key=lambda e: e[3][1])
+        if east:
+            blue = hexrgb(0x40566f); blue_d = hexrgb(0x1b2838); adif = hexrgb(0x1d8a5a)
+            e = east[0]; ang_e = -math.atan2(e[5], e[4]); g_e = float(hf(e[3][0], e[3][1])); th = ytop + 8.0
+            tcx, tcz = e[3][0] + e[6] * 4.2, e[3][1] + e[7] * 4.2
+            lm_parts.append(box_at(tcx, tcz, g_e - 0.3, th, 7.0, e[0], ang_e + math.pi / 2, blue))                                           # torre de cristal
+            lm_parts.append(box_at(tcx, tcz, th, th + 0.6, 7.6, e[0] + 0.6, ang_e + math.pi / 2, blue_d))
+            fx_, fz_ = tcx + e[6] * 3.55, tcz + e[7] * 3.55
+            y_ = g_e + 3.0
+            while y_ < th - 0.5:
+                lm_parts.append(box_at(fx_, fz_, y_, y_ + 0.25, 0.12, e[0], ang_e + math.pi / 2, blue_d)); y_ += 3.4                                   # forjados vistos
+            nm_ = max(2, int(e[0] // 2.4))
+            for k_ in range(nm_ + 1):
+                t_ = -e[0] / 2 + k_ * e[0] / nm_
+                lm_parts.append(box_at(fx_ + e[4] * t_, fz_ + e[5] * t_, g_e + 3.0, th - 0.5, 0.14, 0.14, ang_e + math.pi / 2, blue_d))                  # montantes
+            lm_parts.append(box_at(fx_ + e[6] * 0.1, fz_ + e[7] * 0.1, th - 4.5, th - 1.3, 0.2, 3.2, ang_e + math.pi / 2, white))               # esfera del reloj
+            e = east[-1]; ang_e = -math.atan2(e[5], e[4]); g_e = float(hf(e[3][0], e[3][1]))
+            sx_, sz_ = e[3][0] + e[6] * 0.9, e[3][1] + e[7] * 0.9
+            lm_parts.append(box_at(sx_, sz_, g_e + 4.8, g_e + 6.6, 0.3, min(e[0] - 1.0, 11.0), ang_e + math.pi / 2, adif))                        # cartel verde de Adif
+            lm_parts.append(box_at(sx_ + e[6] * 0.2, sz_ + e[7] * 0.2, g_e + 5.3, g_e + 6.1, 0.15, min(e[0] - 4.0, 6.0), ang_e + math.pi / 2, white))
     elif eid == LM_TEATRO:
         # Teatro Principal (1847, neoclásico): sillería clara con cinco filas de ventanas, balcones en el piso noble, cornisa volada y la caja escénica ocre más alta.
         cream = hexrgb(0xe6d8b6); ochre = hexrgb(0xdcc99b); dark = hexrgb(0x3c4046); iron = hexrgb(0x2b2f33); lite = hexrgb(0xf0e6c8)
