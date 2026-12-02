@@ -1,6 +1,8 @@
 /** Conversión lat/lng <-> metros locales. Origen = Explanada. x = este, z = sur (Three.js). */
 /** Lado de cada tesela del mundo (m); coincide con tools/world_config.py. */
 export const TILE = 1000;
+/** Extensión del mundo construido (m, locales); coincide con TX_RANGE/TZ_RANGE de tools/world_config.py. Lo de fuera no existe: ni se pinta ni se puede visitar. */
+export const WORLD = { x0: -3000, x1: 8000, z0: -8000, z1: 1000 };
 export const ORIGIN = { lat: 38.3432, lng: -0.4820 };
 const KLAT = 111320;
 const KLNG = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
