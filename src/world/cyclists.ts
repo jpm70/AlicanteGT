@@ -228,6 +228,7 @@ export class Cyclists {
       this.place(c);
       c.wheelAng += (c.v * dt) / 0.33;
       c.phase += c.v * dt * 2.6;
+      if (!this.traffic.isLand(c.x, c.z)) continue;                                                    // nunca en el mar
       keep.push(c);
     }
     this.cyc = keep;
