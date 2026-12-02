@@ -1298,6 +1298,44 @@ def build_tile(args):
                         if cnt_ % 5 == 0 and (roads_t.is_empty or roads_t.distance(Point(cx_, cz_)) > 1.5): trees.append([round(cx_ - nx2 * (wd / 2 - 3.6), 2), round(cz_ - nz2 * (wd / 2 - 3.6), 2), 0])
                     if cnt_ % 6 == 0: lamps.append([round(cx_, 2), round(cz_, 2), 0, round(math.atan2(fx_, fz_), 3)])
                     break
+    # --- paseo marítimo de la Playa de San Juan (Av. de Niça; fotos del usuario): damero de baldosa beige y gris hacia la playa, hilera de palmeras, bolardos negros, bancos de madera,
+    #     carril bici de franjas rojas en la calzada y, del lado de los edificios, vallado bajo de bloque calado blanco ---
+    for r in road_lines:
+        nm_ = r.get("nm") or ""
+        if not (nm_.startswith("Avinguda de Ni") or nm_.startswith("Avenida de Ni")): continue
+        pts_, wr_ = r["p"], r["w"]
+        for i_ in range(len(pts_) - 1):
+            ax_, az_ = pts_[i_]; bx_, bz_ = pts_[i_ + 1]; L_ = math.hypot(bx_ - ax_, bz_ - az_)
+            if L_ < 2.0: continue
+            fx_, fz_ = (bx_ - ax_) / L_, (bz_ - az_) / L_; nx2, nz2 = -fz_, fx_
+            m0x, m0z = (ax_ + bx_) / 2, (az_ + bz_) / 2
+            sd = 1 if float(hf(m0x + nx2 * 90, m0z + nz2 * 90)) <= float(hf(m0x - nx2 * 90, m0z - nz2 * 90)) else -1                                  # lado de la playa: el que baja hacia el mar
+            nb = max(1, int(L_ // 6)); ln_ = L_ / nb; ang_ = -math.atan2(fz_, fx_)
+            for k_ in range(nb):
+                t_ = (k_ + 0.5) / nb; cx_, cz_ = ax_ + (bx_ - ax_) * t_, az_ + (bz_ - az_) * t_
+                if not (x0 <= cx_ < x1 and z0 <= cz_ < z1): continue
+                gy_ = float(hf(cx_, cz_)); key_ = k_ + i_ * 7
+                def _strip(off, w_, col, dy=0.22):
+                    a1 = (cx_ - fx_ * ln_ / 2 + nx2 * (off - w_ / 2), cz_ - fz_ * ln_ / 2 + nz2 * (off - w_ / 2)); a2 = (cx_ + fx_ * ln_ / 2 + nx2 * (off - w_ / 2), cz_ + fz_ * ln_ / 2 + nz2 * (off - w_ / 2))
+                    b2 = (cx_ + fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ + fz_ * ln_ / 2 + nz2 * (off + w_ / 2)); b1 = (cx_ - fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ - fz_ * ln_ / 2 + nz2 * (off + w_ / 2))
+                    det.quad([(a1[0], float(hf(*a1)) + dy, a1[1]), (a2[0], float(hf(*a2)) + dy, a2[1]), (b2[0], float(hf(*b2)) + dy, b2[1]), (b1[0], float(hf(*b1)) + dy, b1[1])], (0.0, 1.0, 0.0), col)
+                for j_, w_ in enumerate((3.0, 3.0, 3.0)):                                                                                              # tres bandas de baldosa en damero
+                    _strip(sd * (wr_ / 2 + 1.6 + j_ * 3.0), w_, [224, 186, 134, 255] if (key_ + j_) % 2 == 0 else [132, 126, 120, 255])
+                _strip(-sd * (wr_ / 2 + 1.4), 2.8, [214, 176, 126, 255] if key_ % 2 == 0 else [140, 134, 128, 255])                                     # acera del lado de los edificios
+                if key_ % 2 == 0: _strip(0.0, 1.1, [160, 70, 60, 255], 0.1)                                                                                # franja roja del carril bici
+                if roads_t.is_empty or roads_t.distance(Point(cx_ + nx2 * sd * (wr_ / 2 + 4.2), cz_ + nz2 * sd * (wr_ / 2 + 4.2))) > 1.0:
+                    trees.append([round(cx_ + nx2 * sd * (wr_ / 2 + 4.2), 2), round(cz_ + nz2 * sd * (wr_ / 2 + 4.2), 2), 1])                              # palmera
+                for sg_ in (-1, 1):
+                    bxp, bzp = cx_ + nx2 * sg_ * (wr_ / 2 + 0.8), cz_ + nz2 * sg_ * (wr_ / 2 + 0.8)
+                    bparts.append(box_at(bxp, bzp, gy_, gy_ + 0.9, 0.22, 0.22, ang_, hexrgb(0x2b2d30)))                                                # bolardo
+                if key_ % 6 == 3:
+                    bx3, bz3 = cx_ + nx2 * sd * (wr_ / 2 + 7.4), cz_ + nz2 * sd * (wr_ / 2 + 7.4)
+                    bparts.append(box_at(bx3, bz3, gy_ + 0.4, gy_ + 0.55, 1.9, 0.5, ang_, hexrgb(0x6b4a30)))                                          # banco de madera
+                    bparts.append(box_at(bx3 - nx2 * sd * 0.2, bz3 - nz2 * sd * 0.2, gy_ + 0.55, gy_ + 0.95, 1.9, 0.08, ang_, hexrgb(0x6b4a30)))
+                if key_ % 4 != 3:
+                    wxp, wzp = cx_ - nx2 * sd * (wr_ / 2 + 3.4), cz_ - nz2 * sd * (wr_ / 2 + 3.4)
+                    if bidx is None or not any(bshapes[q_].distance(Point(wxp, wzp)) < 0.6 for q_ in bidx.query(Point(wxp, wzp).buffer(0.6))):
+                        bparts.append(box_at(wxp, wzp, gy_, gy_ + 1.15, ln_ + 0.05, 0.25, ang_, hexrgb(0xf1ece0)))                                      # vallado bajo de bloque calado
     if bparts: det.add_parts(bparts)
     # --- Plaza de Castalla (rotonda de la Gran Vía): isleta de césped con paseos, bordillo y arbolado ---
     if x0 <= GV_C[0] < x1 and z0 <= GV_C[1] < z1:
