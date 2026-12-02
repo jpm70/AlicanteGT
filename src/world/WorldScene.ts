@@ -178,6 +178,8 @@ export class WorldScene {
     uZenith: { value: new THREE.Color(0x3a7fd0) },
     uMid: { value: new THREE.Color(0x86bdea) },
     uHorizon: { value: new THREE.Color(0xd2e8f6) },
+    uTime: { value: 0 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(0xfff1d0) }, uCover: { value: 0.5 },
+    uCloudLit: { value: new THREE.Color(1, 1, 1) }, uCloudShade: { value: new THREE.Color(0.62, 0.68, 0.8) },
   };
   private clouds: { sprite: THREE.Sprite; ox: number; oz: number; alt: number; seed: number }[] = [];
   private sunSprite: THREE.Sprite | null = null;
@@ -1068,8 +1070,29 @@ export class WorldScene {
         fog: false,
         vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: `varying vec3 vDir; uniform vec3 uZenith; uniform vec3 uMid; uniform vec3 uHorizon;
-          void main(){ float h = clamp(vDir.y, 0.0, 1.0);
+          uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uCover; uniform vec3 uCloudLit; uniform vec3 uCloudShade;
+          float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), f.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + vec2(1.0, 1.0)), f.x), f.y); }
+          float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + vec2(17.0, 9.0); a *= 0.5; } return s; }
+          void main(){
+            vec3 dir = normalize(vDir);
+            float h = clamp(dir.y, 0.0, 1.0);
             vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.28, h)); c = mix(c, uZenith, smoothstep(0.22, 0.9, h));
+            float sd = max(dot(dir, uSunDir), 0.0);
+            c += uSunCol * (pow(sd, 6.0) * 0.12 + pow(sd, 48.0) * 0.28);                                           // dispersión alrededor del sol
+            if (dir.y > 0.01) {
+              // capa de nubes proyectada sobre un plano alto: se acumulan hacia el horizonte (perspectiva) y se mueven con el viento
+              vec2 uv = dir.xz / (dir.y + 0.10) * 0.55 + vec2(uTime * 0.006, uTime * 0.0025);
+              float n = fbm(uv * 1.2);
+              float cl = smoothstep(1.0 - uCover, 1.0 - uCover + 0.13, n) * smoothstep(0.0, 0.10, dir.y);
+              float nl = fbm(uv * 1.2 + uSunDir.xz * 0.16);                                                           // misma capa desplazada hacia el sol: da relieve (lado iluminado / sombra)
+              float lit = clamp((n - nl) * 4.5 + 0.5, 0.0, 1.0);
+              vec3 cc = mix(uCloudShade, uCloudLit, lit);
+              cc += uSunCol * pow(sd, 10.0) * 0.55 * (1.0 - cl * 0.4);                                              // borde plateado hacia el sol
+              c = mix(c, cc, cl * 0.94);
+              c = mix(c, uHorizon, (1.0 - smoothstep(0.0, 0.16, dir.y)) * cl * 0.6);                                  // las nubes se pierden en la calima del horizonte
+            }
             gl_FragColor = vec4(c, 1.0);
             #include <colorspace_fragment>
           }`,
@@ -1100,7 +1123,7 @@ export class WorldScene {
     c.fillStyle = shade; c.fillRect(0, 0, 256, 128);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
-    for (let i = 0; i < 72; i++) {
+    for (let i = 0; i < 0; i++) {                                                                  // las nubes ahora son procedurales en la cúpula (ya no se usan billboards)
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: 0 });
       const sprite = new THREE.Sprite(mat);
       const size = 420 + rnd() * 420;
@@ -1132,6 +1155,12 @@ export class WorldScene {
     else if (this.mode === 'sunset') set(0x34457f, 0xd98d84, 0xf6b184);
     else set(0x3a7fd0, 0x86bdea, 0xd2e8f6);
     for (const c of this.clouds) (c.sprite.material as THREE.SpriteMaterial).color.setHex(tint);
+    const su = this.skyU;
+    const kp = ATMOSPHERE_SPECS[this.mode].keyPosition;
+    su.uSunDir.value.set(kp[0], Math.abs(kp[1]) + 8, kp[2]).normalize();
+    if (this.mode === 'night') { su.uSunCol.value.setHex(0x8aa0ff); su.uCover.value = 0.42; su.uCloudLit.value.setRGB(0.20, 0.24, 0.40); su.uCloudShade.value.setRGB(0.06, 0.08, 0.16); }
+    else if (this.mode === 'sunset') { su.uSunCol.value.setHex(0xffa060); su.uCover.value = 0.58; su.uCloudLit.value.setRGB(1.0, 0.70, 0.52); su.uCloudShade.value.setRGB(0.50, 0.40, 0.52); }
+    else { su.uSunCol.value.setHex(0xfff1d0); su.uCover.value = 0.56; su.uCloudLit.value.setRGB(1.0, 1.0, 1.0); su.uCloudShade.value.setRGB(0.55, 0.62, 0.78); }
     if (this.sunSprite) {
       const m = this.sunSprite.material as THREE.SpriteMaterial;
       m.color.setHex(this.mode === 'night' ? 0xbfd0ff : this.mode === 'sunset' ? 0xff9a5a : 0xfff4d6);
@@ -1153,6 +1182,7 @@ export class WorldScene {
   private tickSky(px: number, pz: number, dt: number) {
     if (!this.sky) return;
     this.skyTime += dt;
+    this.skyU.uTime.value = this.skyTime;
     const cam = this.camera.position;
     this.sky.position.copy(cam);
     const base = this.mode === 'night' ? 0.32 : this.mode === 'sunset' ? 0.92 : 0.95;
