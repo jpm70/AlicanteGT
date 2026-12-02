@@ -11,6 +11,7 @@ import base64, hashlib, json, math, os, shutil, sys
 from collections import Counter
 from multiprocessing import Pool
 
+import zlib
 import numpy as np, trimesh, shapely
 from shapely import STRtree, make_valid
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
@@ -1994,12 +1995,53 @@ def build_tile(args):
     bm = boats_mesh(boats, -0.45) if boats else None
     if bm is not None: parts.append(("Boats", bm[0], bm[1], bm[2], None))
     nsigns = 0
+    sg = []
     if G.get("POIS") and bl:
         sg = place_signs(G["POIS"], bl, roads_near, hf, (x0, z0, x1, z1))
         os.makedirs(OUT, exist_ok=True)
         sm = signs_mesh(sg, f"{OUT}/{tx}_{tz}_signs.jpg")
         if sm is not None:
             parts.append(("Signs", sm[0], sm[1], sm[2], sm[3])); nsigns = len(sg)
+    # --- escaparates y mobiliario de tienda según el tipo de negocio (OSM): pizarra de menú, cajas de fruta, perchero, cruz de farmacia, poste de barbero, cajero ---
+    if sg:
+        shop_parts = []
+        for s_ in sg:
+            if len(s_) > 8: continue
+            nm_, cs_, cx_, cz_, nx_, nz_, W_, y0_ = s_[:8]
+            cat_, _, sub_ = cs_.partition("|"); hh_ = zlib.crc32(nm_.encode("utf-8")); tx_, tz_ = nz_, -nx_; ang_ = -math.atan2(tz_, tx_); gy_ = float(hf(cx_, cz_))
+            def at_(d, l=0.0): return cx_ + nx_ * d + tx_ * l, cz_ + nz_ * d + tz_ * l
+            def ok_(px, pz): return (roads_t.is_empty or roads_t.distance(Point(px, pz)) > 0.9) and (bidx is None or not any(bshapes[q_].contains(Point(px, pz)) for q_ in bidx.query(Point(px, pz))))
+            side_ = (W_ / 2 + 0.7) * (1 if hh_ % 2 else -1)
+            if sub_ in ("restaurant", "cafe", "bar", "pub", "fast_food", "ice_cream", "bakery"):                 # pizarra de menú junto a la puerta
+                px, pz = at_(0.75, side_)
+                if ok_(px, pz):
+                    shop_parts.append(box_at(px, pz, gy_, gy_ + 0.95, 0.58, 0.07, ang_, hexrgb(0x23262b))); shop_parts.append(box_at(px - nx_ * 0.04, pz - nz_ * 0.04, gy_ + 0.2, gy_ + 0.86, 0.46, 0.02, ang_, hexrgb(0xe9e4d2 if hh_ % 3 else 0xf2c14e)))
+            elif cat_ == "market" and sub_ in ("supermarket", "convenience", "variety_store", "kiosk", "tobacco", "greengrocer"):   # cajas de fruta y verdura
+                for k_ in range(2):
+                    px, pz = at_(0.8, side_ + (k_ - 0.5) * 1.0)
+                    if ok_(px, pz):
+                        shop_parts.append(box_at(px, pz, gy_, gy_ + 0.34, 0.9, 0.55, ang_, hexrgb(0x9a7648)))
+                        shop_parts.append(box_at(px, pz, gy_ + 0.34, gy_ + 0.44, 0.78, 0.45, ang_, hexrgb((0xd9453a, 0xe2a22f, 0x6fae3f, 0xc7612f)[(hh_ + k_) % 4])))
+            elif cat_ == "fashion":                                                                                 # perchero con prendas de colores
+                px, pz = at_(0.8, side_)
+                if ok_(px, pz):
+                    shop_parts.append(box_at(px, pz, gy_ + 1.5, gy_ + 1.54, 1.3, 0.04, ang_, hexrgb(0x8a8f96)))
+                    for e_ in (-0.62, 0.62): shop_parts.append(box_at(px + tx_ * e_, pz + tz_ * e_, gy_, gy_ + 1.5, 0.04, 0.04, ang_, hexrgb(0x8a8f96)))
+                    for k_ in range(5): shop_parts.append(box_at(px + tx_ * (-0.5 + k_ * 0.25), pz + tz_ * (-0.5 + k_ * 0.25), gy_ + 0.75, gy_ + 1.48, 0.2, 0.07, ang_, hexrgb((0xc8352f, 0x2f5fa3, 0xe9e4d2, 0x3f8a5a, 0x1f1f24, 0xe2a22f, 0x8a4f9c)[(hh_ + k_ * 3) % 7])))
+            elif sub_ == "pharmacy":                                                                                # cruz verde de farmacia, en bandera sobre la acera
+                px, pz = at_(0.65, 0.0)
+                if ok_(px, pz):
+                    g_ = hexrgb(0x13a35c)
+                    shop_parts.append(box_at(px, pz, gy_ + 2.5, gy_ + 3.5, 0.2, 0.2, ang_, g_)); shop_parts.append(box_at(px, pz, gy_ + 2.85, gy_ + 3.15, 1.0, 0.2, ang_, g_))
+            elif sub_ in ("hairdresser", "beauty"):                                                                 # poste de barbero (rojo, blanco y azul)
+                px, pz = at_(0.45, side_)
+                if ok_(px, pz):
+                    for k_, c_ in enumerate((0xc8352f, 0xf4f1e8, 0x2f5fa3, 0xf4f1e8, 0xc8352f, 0xf4f1e8, 0x2f5fa3)): shop_parts.append(cyl_at(px, pz, gy_ + 1.2 + k_ * 0.13, gy_ + 1.33 + k_ * 0.13, 0.07, hexrgb(c_), 8))
+            elif sub_ == "atm":                                                                                     # cajero en la fachada
+                px, pz = at_(0.2, 0.0)
+                if ok_(px, pz):
+                    shop_parts.append(box_at(px, pz, gy_ + 0.9, gy_ + 2.0, 0.8, 0.28, ang_, hexrgb(0x2b3138))); shop_parts.append(box_at(px + nx_ * 0.15, pz + nz_ * 0.15, gy_ + 1.35, gy_ + 1.7, 0.4, 0.03, ang_, hexrgb(0x2a7fd0)))
+        if shop_parts: det.add_parts(shop_parts)
     if wv: parts.append(("Walls", np.array(wv), np.array(wf), np.array(wc), np.array(wu)))
     dm = det.out()
     if dm is not None: parts.append(("Detail", dm[0], dm[1], dm[2], None))
