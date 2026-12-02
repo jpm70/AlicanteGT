@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { buildSignCells, CELL_LOGO, CELL_STAR, CELL_WHEEL, createSignAtlas, SIGN_COLS, type CellSpec } from './busSigns';
-export type VariantId = 'sedan' | 'hatch' | 'suv' | 'van' | 'taxi' | 'bus' | 'police' | 'ambulance' | 'fire';
-export const VARIANT_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'police', 'ambulance', 'fire'];
+export type VariantId = 'sedan' | 'hatch' | 'suv' | 'van' | 'taxi' | 'bus' | 'police' | 'ambulance' | 'fire' | 'minivan' | 'pickup' | 'box' | 'moto';
+export const VARIANT_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'police', 'ambulance', 'fire', 'minivan', 'pickup', 'box', 'moto'];
 /** Variantes que circulan (las de emergencia solo se aparcan junto a sus edificios). */
-export const MOVING_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus'];
+export const MOVING_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'minivan', 'pickup', 'box', 'moto'];
 /** Largo aproximado (m) de cada variante: separaciones al seguir y colisiones. */
-export const VARIANT_LEN: Record<VariantId, number> = { sedan: 4.3, hatch: 4.0, suv: 4.55, van: 5.1, taxi: 4.3, bus: 17.8, police: 4.3, ambulance: 5.1, fire: 9.2 };
+export const VARIANT_LEN: Record<VariantId, number> = { sedan: 4.3, hatch: 4.0, suv: 4.55, van: 5.1, taxi: 4.3, bus: 17.8, police: 4.3, ambulance: 5.1, fire: 9.2, minivan: 4.7, pickup: 5.3, box: 5.7, moto: 2.0 };
 
 /** Superelipse (esquinas redondeadas) de n puntos con semiejes a, b y exponente e. */
 function squircle(n: number, a: number, b: number, e: number): [number, number][] {
@@ -107,7 +107,25 @@ interface Spec {
 }
 
 const SPECS: Record<VariantId, Spec> = {
-  police: null as unknown as Spec, ambulance: null as unknown as Spec, fire: null as unknown as Spec,
+  police: null as unknown as Spec, ambulance: null as unknown as Spec, fire: null as unknown as Spec, moto: null as unknown as Spec,
+  // monovolumen (tipo Renault Espace / Citroën Berlingo): techo alto y cabina larga
+  minivan: {
+    st: [[-2.35, 0.7, 0.46, 1.0], [-2.25, 0.86, 0.38, 1.18], [-1.9, 0.94, 0.34, 1.24], [-0.8, 0.96, 0.32, 1.2], [0.5, 0.96, 0.32, 1.12], [1.4, 0.93, 0.34, 1.0], [2.0, 0.86, 0.38, 0.88], [2.35, 0.74, 0.44, 0.78]],
+    cab: [[1.16, -2.2, 1.0, 0.88], [1.4, -2.12, 0.78, 0.84], [1.68, -2.0, 0.48, 0.78], [1.84, -1.8, 0.2, 0.7]],
+    wheelZ: [-1.5, 1.55], wheelR: 0.34, track: 0.9, hwMid: 0.96, doors: [0.7, -0.5], front: 2.35, rear: -2.35, headY: 0.9, tailY: 1.0, plateY: 0.72, mirrorZ: 1.0, mirrorY: 1.25,
+  },
+  // pick-up de doble cabina: cabina corta delante y caja baja detrás
+  pickup: {
+    st: [[-2.65, 0.82, 0.5, 1.0], [-2.55, 0.93, 0.42, 1.06], [-1.0, 0.95, 0.4, 1.06], [0.0, 0.96, 0.38, 1.06], [1.0, 0.95, 0.38, 1.0], [1.9, 0.9, 0.4, 0.92], [2.5, 0.8, 0.46, 0.84], [2.65, 0.7, 0.5, 0.76]],
+    cab: [[1.0, -0.45, 1.0, 0.82], [1.2, -0.4, 0.75, 0.78], [1.42, -0.3, 0.42, 0.72], [1.6, -0.1, 0.1, 0.64]],
+    wheelZ: [-1.6, 1.65], wheelR: 0.38, track: 0.95, hwMid: 0.96, doors: [0.55, -0.1], front: 2.65, rear: -2.65, headY: 0.95, tailY: 0.95, plateY: 0.7, mirrorZ: 0.9, mirrorY: 1.25,
+  },
+  // furgón de reparto con caja (tipo Renault Master)
+  box: {
+    st: [[-3.4, 0.9, 0.5, 2.3], [-3.3, 1.0, 0.45, 2.7], [-2.9, 1.0, 0.42, 2.8], [0.6, 1.0, 0.42, 2.75], [1.2, 0.98, 0.42, 1.7], [1.9, 0.9, 0.45, 1.2], [2.3, 0.8, 0.48, 0.95]],
+    cab: [[1.2, 0.6, 1.9, 0.9], [1.6, 0.7, 1.7, 0.84], [1.95, 0.85, 1.4, 0.76]],
+    wheelZ: [-2.2, 1.7], wheelR: 0.38, track: 0.95, hwMid: 1.0, doors: [0.7], front: 2.3, rear: -3.4, headY: 0.95, tailY: 1.1, plateY: 0.8, mirrorZ: 1.6, mirrorY: 1.45, van: true,
+  },
   sedan: {
     st: [[-2.15, 0.62, 0.42, 0.8], [-2.05, 0.78, 0.34, 0.93], [-1.75, 0.87, 0.3, 0.99], [-1.0, 0.9, 0.27, 0.99], [0.0, 0.91, 0.27, 0.96], [0.9, 0.9, 0.27, 0.94], [1.5, 0.87, 0.28, 0.88], [1.95, 0.8, 0.32, 0.77], [2.15, 0.66, 0.4, 0.64]],
     cab: [[0.94, -1.78, 0.98, 0.79], [1.1, -1.62, 0.66, 0.75], [1.28, -1.3, 0.28, 0.68], [1.42, -0.98, -0.02, 0.6]],
@@ -192,7 +210,35 @@ function buildBusPlanes(sp: Spec): THREE.BufferGeometry {
   return mergeGeometries(P, false)!;
 }
 
+/** Scooter con piloto (eje largo +Z, ruedas pequeñas, escudo delantero, asiento, casco y chaqueta): la moto típica de las calles de Alicante. Mallas aparte como el resto de variantes. */
+function buildMoto(): VariantGeo {
+  const dark = [0.03, 0.03, 0.035], jeans = [0.03, 0.05, 0.12], jacket = [0.045, 0.05, 0.07], helmet = [0.55, 0.05, 0.04], metal = [0.35, 0.36, 0.38];
+  const paint = [flatBox(0.34, 0.5, 0.14, 0, 0.62, 0.5), flatBox(0.34, 0.34, 0.7, 0, 0.5, -0.45), flatBox(0.38, 0.08, 0.56, 0, 0.27, 0.1)];
+  const trim = [
+    cyl(0.28, 0.12, 0, 0.28, 0.68, 12), cyl(0.28, 0.14, 0, 0.28, -0.7, 12),
+    flatBox(0.08, 0.55, 0.08, 0, 0.55, 0.62), flatBox(0.3, 0.1, 0.55, 0, 0.72, -0.32), flatBox(0.62, 0.05, 0.06, 0, 1.03, 0.42), flatBox(0.08, 0.1, 0.5, 0.19, 0.32, -0.5),
+  ].map((g, i) => colorVerts(g, i === 5 ? metal : dark));
+  for (const sx of [-1, 1]) {
+    trim.push(colorVerts(flatBox(0.13, 0.55, 0.2, sx * 0.12, 0.92, -0.02), jeans));                                   // piernas
+    trim.push(colorVerts(flatBox(0.09, 0.09, 0.55, sx * 0.23, 1.22, 0.1), jacket));                                   // brazos al manillar
+  }
+  trim.push(colorVerts(flatBox(0.38, 0.58, 0.24, 0, 1.3, -0.3), jacket));                                            // torso
+  trim.push(colorVerts(flatBox(0.22, 0.24, 0.26, 0, 1.76, -0.27), helmet));                                          // casco
+  trim.push(colorVerts(flatBox(0.2, 0.09, 0.05, 0, 1.76, -0.14), dark));                                             // visera
+  const glass = [flatBox(0.3, 0.22, 0.03, 0, 1.12, 0.38)];
+  const lights = [colorVerts(flatBox(0.16, 0.1, 0.06, 0, 0.82, 0.6), [0.95, 0.95, 0.85])];
+  const tail = [colorVerts(flatBox(0.18, 0.07, 0.06, 0, 0.58, -0.82), [0.85, 0.06, 0.06])];
+  const sigL = [colorVerts(flatBox(0.07, 0.05, 0.05, -0.2, 0.84, 0.58), [1, 0.62, 0.08]), colorVerts(flatBox(0.07, 0.05, 0.05, -0.14, 0.56, -0.8), [1, 0.62, 0.08])];
+  const sigR = [colorVerts(flatBox(0.07, 0.05, 0.05, 0.2, 0.84, 0.58), [1, 0.62, 0.08]), colorVerts(flatBox(0.07, 0.05, 0.05, 0.14, 0.56, -0.8), [1, 0.62, 0.08])];
+  return {
+    paint: mergeGeometries(paint, false)!, trim: mergeGeometries(trim, false)!, glass: mergeGeometries(glass, false)!,
+    lights: mergeGeometries(lights, false)!, tail: mergeGeometries(tail, false)!, sigL: mergeGeometries(sigL, false)!, sigR: mergeGeometries(sigR, false)!,
+    lightsAll: mergeGeometries([...lights, ...tail], false)!, sign: null,
+  };
+}
+
 function buildVariant(id: VariantId): VariantGeo {
+  if (id === 'moto') return buildMoto();
   const sp = SPECS[id];
   const paint: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [], lights: THREE.BufferGeometry[] = [], tail: THREE.BufferGeometry[] = [], sigL: THREE.BufferGeometry[] = [], sigR: THREE.BufferGeometry[] = [];
   const NB = 12;
