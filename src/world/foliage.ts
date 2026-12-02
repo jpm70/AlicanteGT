@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyFoliageWind } from './wind';
 
 /** Pequeño generador pseudoaleatorio determinista (la copa es igual en todos los árboles; la variedad la da la escala, el giro y el tinte de cada uno). */
 function mulberry(seed: number) {
@@ -140,5 +141,7 @@ export function createFoliageGeometry(): THREE.BufferGeometry {
 }
 
 export function createFoliageMaterial(): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ map: createFoliageTexture(), vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.92, metalness: 0 });
+  const m = new THREE.MeshStandardMaterial({ map: createFoliageTexture(), vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.92, metalness: 0 });
+  applyFoliageWind(m, { ref: 1.9, amp: 0.10, flutter: 0.03, back: 0.5, outerOnly: true }, 'foliage');   // balanceo con viento y luz que atraviesa las hojas
+  return m;
 }
