@@ -63,7 +63,8 @@ LM_ECI1, LM_ECI2, LM_SABA = 20929405, 20929398, 274134314      # El Corte Inglé
 EST_C, EST_R = (-1086.4, -6.4), 11.6                              # Glorieta de la Estrella: centro y radio de la isleta (el eje de la calzada tiene 17,9 m)
 LM_IES = 9035826860                                   # IES Jorge Juan (final de la Av. del General Marvá)
 LM_COL[LM_IES] = 0xdcc49a
-STATUE_C = (-528.0, 15.0)                                      # estatua de la plaza de Calvo Sotelo (final de la Av. del Doctor Gadea)
+STATUE_C = (-603.0, -28.0)                                     # estatua de la plaza de Calvo Sotelo: isla peatonal frente al Corte Inglés de Maisonnave (fotos del usuario)
+ECI_ROUND_REF = (-528.0, 15.0)                                 # hacia dónde mira la esquina redondeada del Corte Inglés de Maisonnave
 LM_BIBLIO = 22560736                                  # Biblioteca Pública del Estado «Azorín»
 LM_COL[LM_BIBLIO] = 0xe8dfc8
 LM_MELIA = 156841485                                       # Hotel Meliá Alicante
@@ -1060,7 +1061,7 @@ def build_tile(args):
             if _chir: h = min(h, 3.8)                                                                                     # chiringuito de playa: una planta
             elif not is_lm and math.hypot(poly.centroid.x - SANTA_CRUZ[0], poly.centroid.y - SANTA_CRUZ[1]) < SANTA_CRUZ[2]: h = min(h, 9.6)   # Santa Cruz: casas de 1-3 plantas
             if not is_lm and h > 5.2 and poly.area < 1500 and not (lv and lv.isdigit() and int(lv) >= 3) and _near_fuel(poly): h = 4.6      # edificio de una gasolinera (tienda y marquesina): una planta, no un bloque
-            if e["id"] == LM_ECI2: poly = round_corner(poly, STATUE_C, 12.0)                                                       # esquina redondeada hacia la plaza de la estatua
+            if e["id"] == LM_ECI2: poly = round_corner(poly, ECI_ROUND_REF, 12.0)                                                       # esquina redondeada hacia la plaza de la estatua
             levels_f = h / FLOOR
             st = style_for(levels, seed)
             col = hexrgb(WALL_COLS[seed % len(WALL_COLS)])
@@ -1154,6 +1155,10 @@ def build_tile(args):
     if x0 <= STATUE_C[0] < x1 and z0 <= STATUE_C[1] < z1:
         lm_parts += statue_parts(STATUE_C[0], STATUE_C[1], float(hf(*STATUE_C)))
         lm_obst.append({"id": -5, "h": 3, "p": [[round(STATUE_C[0] + 1.8 * math.cos(a_ * math.pi / 4), 2), round(STATUE_C[1] + 1.8 * math.sin(a_ * math.pi / 4), 2)] for a_ in range(9)]})
+        for tz_off_ in (-6.5, 6.5):                                                                                        # dos maceteros escalonados de flores a los lados de la estatua
+            tcx_, tcz_ = STATUE_C[0], STATUE_C[1] + tz_off_
+            lm_parts += topiary_parts(tcx_, tcz_, float(hf(tcx_, tcz_)))
+            lm_obst.append({"id": -5, "h": 3, "p": [[round(tcx_ + 1.2 * math.cos(a_ * math.pi / 4), 2), round(tcz_ + 1.2 * math.sin(a_ * math.pi / 4), 2)] for a_ in range(9)]})
     if True:                                                                                                            # arbolado de parques y jardines (no sobre edificios ni sobre otros árboles)
         for pt_ in park_vegetation(parks_t, x0, z0, x1, z1):
             q_ = Point(pt_[0], pt_[1])
@@ -2154,6 +2159,20 @@ def baroque_portal(lm_parts, mid, dx, dz, nx, nz, stone, dark, gold, wide=3.4, h
     px, pz = at(0, 1.05); lm_parts.append(box_at(px, pz, gg + high + 2.0, gg + high + 4.4, 1.5, 0.3, ang, dark))                       # hornacina
     px, pz = at(0, 1.15); lm_parts.append(box_at(px, pz, gg + high + 2.1, gg + high + 3.9, 0.5, 0.3, ang, lite))                       # imagen
     px, pz = at(0, 1.0); lm_parts.append(box_at(px, pz, gg + high + 4.4, gg + high + 5.0, wide + 2.2, 1.1, ang, lite))                # frontón
+
+
+def topiary_parts(x, z, y):
+    """Macetero escalonado de flores (como los de la plaza de Calvo Sotelo): base de piedra y cuatro pisos de verde que se estrechan, salpicados de flores rojas y rosas."""
+    stone = hexrgb(0xcfc3a6); green = hexrgb(0x3d7a35); parts = [cyl_at(x, z, y, y + 0.55, 1.05, stone, 14)]
+    yy = y + 0.55
+    for k, r in enumerate((0.95, 0.8, 0.62, 0.42)):
+        parts.append(cyl_at(x, z, yy, yy + 0.5, r, green, 12))
+        for q in range(7):
+            a = q * 0.9 + k * 0.5
+            parts.append(box_at(x + math.cos(a) * r, z + math.sin(a) * r, yy + 0.18, yy + 0.34, 0.2, 0.2, a, hexrgb((0xc8352f, 0xe27ca0, 0xd9453a, 0xf0b6c8)[(q + k) % 4])))
+        yy += 0.5
+    parts.append(cyl_at(x, z, yy, yy + 0.35, 0.22, green, 8))
+    return parts
 
 
 def statue_parts(x, z, y):
