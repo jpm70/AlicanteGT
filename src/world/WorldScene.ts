@@ -763,7 +763,12 @@ export class WorldScene {
           uniform vec3 uSkyRefl;
           float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-            return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), f.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+            return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), f.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + vec2(1.0, 1.0)), f.x), f.y); }
+          // distancia a la arista más cercana de una malla de celdas (grietas del asfalto)
+          float crackD(vec2 p){ vec2 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0;
+            for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(float(x), float(y)); vec2 o = vec2(hs(i + g), hs(i + g + 19.3)); vec2 r = g + o - f; float d = dot(r, r);
+              if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+            return sqrt(d2) - sqrt(d1); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 ouv = (vOXZ - uOB.xy) / uOB.zw;
           if (uOMix > 0.0 && ouv.x > 0.0 && ouv.x < 1.0 && ouv.y > 0.0 && ouv.y < 1.0) {
@@ -783,10 +788,38 @@ export class WorldScene {
           diffuseColor.rgb *= 0.9 + 0.13 * g1 + 0.07 * g2;
           float pn = vn(vOXZ / 9.0) * 0.65 + vn(vOXZ / 3.1) * 0.35;
           float pud = smoothstep(0.50, 0.60, pn);                                          // charcos: manchas de unos metros repartidas por la calzada
-          diffuseColor.rgb *= mix(1.0, 0.6, uWet * (0.3 + 0.7 * pud));                     // el asfalto mojado se oscurece` : ''}
-          ${kind === 2 ? `vec2 q = vOXZ / 0.6; vec2 f = fract(q); vec2 id = floor(q);
-          float joint = min(step(f.x, 0.05) + step(f.y, 0.05), 1.0);
-          diffuseColor.rgb *= (0.97 + hs(id) * 0.07) * (1.0 - 0.2 * joint);` : ''}`);
+          diffuseColor.rgb *= mix(1.0, 0.6, uWet * (0.3 + 0.7 * pud));                     // el asfalto mojado se oscurece
+          {
+            float dd = length(vViewPosition);
+            float nearF = 1.0 - smoothstep(14.0, 48.0, dd);
+            float mp = vn(vOXZ / 23.0) * 0.6 + vn(vOXZ / 7.0) * 0.4;                          // manchas grandes: asfalto más claro/oscuro según el tramo
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.145, 0.145, 0.15) * (0.82 + 0.4 * mp), 0.6);   // asfalto gris cálido (el color de vértice era casi azul marino)
+            vec2 pc = floor(vOXZ / 5.0), pf = fract(vOXZ / 5.0);                               // parches de reparación: rectángulos más oscuros y rugosos
+            float inP = step(0.12, pf.x) * step(pf.x, 0.88) * step(0.2, pf.y) * step(pf.y, 0.8) * step(0.93, hs(pc));
+            diffuseColor.rgb *= mix(1.0, 0.74 + 0.1 * hs(pc + 3.0), inP);
+            if (nearF > 0.0) {
+              float cr = crackD(vOXZ / 2.2); float cm = step(0.80, hs(floor(vOXZ / 2.2) + 7.0));
+              diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.045, cr)) * cm * nearF;   // grietas
+              diffuseColor.rgb *= 1.0 + (hs(floor(vOXZ * 38.0)) - 0.5) * 0.24 * nearF;           // grano del árido
+            }
+          }` : ''}
+          ${kind === 2 ? `{
+            float dd = length(vViewPosition);
+            float vr = hs(floor(vOXZ / 37.0));                                                 // el solado cambia de un tramo a otro: baldosa cuadrada, adoquín a tresbolillo o losas grandes
+            vec2 sz = vr < 0.34 ? vec2(0.6, 0.6) : vr < 0.67 ? vec2(0.44, 0.22) : vec2(0.9, 0.6);
+            vec2 q = vOXZ / sz; if (vr >= 0.34 && vr < 0.67) q.x += floor(q.y) * 0.5;
+            vec2 f = fract(q), id = floor(q);
+            float joint = min(step(f.x, 0.022 / sz.x) + step(f.y, 0.022 / sz.y), 1.0) * (1.0 - smoothstep(22.0, 70.0, dd));
+            float wear = vn(vOXZ / 1.6) * 0.55 + vn(vOXZ / 0.45) * 0.45;
+            diffuseColor.rgb *= (0.93 + hs(id + vr) * 0.12) * (1.0 - 0.28 * joint) * (0.9 + 0.18 * wear);
+            diffuseColor.rgb *= 1.0 - 0.35 * step(0.985, hs(floor(vOXZ * 9.0))) * (1.0 - smoothstep(8.0, 25.0, dd));   // chicles y manchas
+          }` : ''}
+          ${name === 'Ground' ? `{ float dd2 = length(vViewPosition); float nf = 1.0 - smoothstep(30.0, 110.0, dd2);
+            float gd = (hs(floor(vOXZ * 6.0)) - 0.5) * 0.14 + (vn(vOXZ * 1.9) - 0.5) * 0.16 + (vn(vOXZ / 6.0) - 0.5) * 0.12;
+            diffuseColor.rgb *= 1.0 + gd * nf; }` : ''}
+          ${name === 'Park' ? `{ float dd3 = length(vViewPosition); float nf3 = 1.0 - smoothstep(30.0, 120.0, dd3);
+            float gv = vn(vOXZ * 0.7) * 0.5 + vn(vOXZ * 2.6) * 0.3 + hs(floor(vOXZ * 14.0)) * 0.2;
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.78 + 0.5 * gv, 0.84 + 0.36 * gv, 0.72 + 0.4 * gv), nf3); }` : ''}`);
       if (kind === 1) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
