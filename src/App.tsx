@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DriverCockpitOverlay } from './components/DriverCockpitOverlay';
 import { RacingHud } from './components/RacingHud';
+import { tryLandscape } from './components/TouchControls';
 import { PlacesPanel, type Place } from './components/PlacesPanel';
 import { MiniMap } from './components/MiniMap';
 import { StartScreen } from './components/StartScreen';
@@ -152,7 +153,7 @@ export default function App() {
 
   const [currentLandmarkId, setCurrentLandmarkId] = useState<string>(ALICANTE_LANDMARKS[0].id);
   const [audioEnabled, setAudioEnabled] = useState(false);
-  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [dockCollapsed, setDockCollapsed] = useState(() => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);   // en táctil el panel empieza plegado
   const [placesOpen, setPlacesOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [places, setPlaces] = useState<Place[] | null>(null);
@@ -229,6 +230,7 @@ export default function App() {
   const beginSession = useCallback(async (cfg: RaceConfig, quick = false) => {
     const w = worldRef.current;
     if (!w) return;
+    if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) tryLandscape();   // móvil: pantalla completa y horizontal si el navegador deja
     saveMenu(cfg);
     sessionRef.current = cfg;
     resumeRef.current = null; setCanResume(false);
@@ -298,8 +300,10 @@ export default function App() {
     });
   }, []);
 
+  const handleTouchSteer = useCallback((v: number) => { controlsRef.current.steer = v; }, []);
+
   const handleTouchControl = useCallback(
-    (key: keyof ControlInput, active: boolean) => {
+    (key: Exclude<keyof ControlInput, 'steer'>, active: boolean) => {
       controlsRef.current[key] = active;
     },
     []
@@ -635,6 +639,7 @@ export default function App() {
         dockCollapsed={dockCollapsed}
         onToggleDock={() => setDockCollapsed((prev) => !prev)}
         onTouchControl={handleTouchControl}
+        onTouchSteer={handleTouchSteer}
       />
       </>)}
     </main>

@@ -11,6 +11,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { RotatePrompt, TouchControls, useCoarsePointer } from './TouchControls';
 import { ALICANTE_LANDMARKS, CAR_PAINT_PRESETS } from '../game/constants';
 import type {
   AtmosphereMode,
@@ -36,6 +37,7 @@ interface RacingHudProps {
   dockCollapsed: boolean;
   onToggleDock: () => void;
   onTouchControl: (key: 'throttle' | 'brake' | 'left' | 'right' | 'handbrake', active: boolean) => void;
+  onTouchSteer: (value: number) => void;
 }
 
 const CAMERA_LABELS: Record<CameraPreset, string> = {
@@ -71,7 +73,9 @@ export const RacingHud: React.FC<RacingHudProps> = ({
   dockCollapsed,
   onToggleDock,
   onTouchControl,
+  onTouchSteer,
 }) => {
+  const coarse = useCoarsePointer();
   const speedRounded = Math.round(telemetry.speedKmh);
   const rpmPct = Math.round(Math.min(1, Math.max(0.08, telemetry.rpm)) * 100);
   const headingRounded = String(Math.round(telemetry.headingDeg) % 360).padStart(3, '0');
@@ -111,7 +115,7 @@ export const RacingHud: React.FC<RacingHudProps> = ({
             </span>
           </div>
           <div
-            className={`mt-0.5 flex items-center gap-2 text-xs ${
+            className={`mt-0.5 flex items-center gap-2 text-xs [@media(max-height:500px)]:hidden ${
               isLightDay ? 'text-slate-600' : 'text-slate-400'
             }`}
           >
@@ -120,7 +124,7 @@ export const RacingHud: React.FC<RacingHudProps> = ({
             <span className="whitespace-nowrap">Alicante</span>
           </div>
           <div
-            className={`font-telemetry mt-1 flex items-center gap-2 text-[11px] ${
+            className={`font-telemetry mt-1 flex items-center gap-2 text-[11px] [@media(max-height:500px)]:hidden ${
               isLightDay ? 'text-slate-600' : 'text-slate-400'
             }`}
           >
@@ -150,69 +154,9 @@ export const RacingHud: React.FC<RacingHudProps> = ({
         </div>
       </header>
 
-      {/* Mobile / Touch Pedals & Steering (hidden on desktop) */}
-      <div className="pointer-events-none flex items-end justify-between pb-24 md:hidden">
-        <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Girar izquierda"
-            onPointerDown={() => onTouchControl('left', true)}
-            onPointerUp={() => onTouchControl('left', false)}
-            onPointerLeave={() => onTouchControl('left', false)}
-            onPointerCancel={() => onTouchControl('left', false)}
-            className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/15 bg-[#0a0f1c]/88 font-display text-lg font-bold text-white active:bg-amber-500 active:text-slate-950"
-          >
-            ←
-          </button>
-          <button
-            type="button"
-            aria-label="Girar derecha"
-            onPointerDown={() => onTouchControl('right', true)}
-            onPointerUp={() => onTouchControl('right', false)}
-            onPointerLeave={() => onTouchControl('right', false)}
-            onPointerCancel={() => onTouchControl('right', false)}
-            className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/15 bg-[#0a0f1c]/88 font-display text-lg font-bold text-white active:bg-amber-500 active:text-slate-950"
-          >
-            →
-          </button>
-        </div>
-
-        <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Freno de mano y derrape"
-            onPointerDown={() => onTouchControl('handbrake', true)}
-            onPointerUp={() => onTouchControl('handbrake', false)}
-            onPointerLeave={() => onTouchControl('handbrake', false)}
-            onPointerCancel={() => onTouchControl('handbrake', false)}
-            className="flex h-12 items-center justify-center rounded-xl border border-amber-400/30 bg-[#0a0f1c]/88 px-3 font-display text-xs font-semibold text-amber-300 active:bg-amber-500 active:text-slate-950"
-          >
-            Derrape
-          </button>
-          <button
-            type="button"
-            aria-label="Frenar o marcha atrás"
-            onPointerDown={() => onTouchControl('brake', true)}
-            onPointerUp={() => onTouchControl('brake', false)}
-            onPointerLeave={() => onTouchControl('brake', false)}
-            onPointerCancel={() => onTouchControl('brake', false)}
-            className="flex h-12 items-center justify-center rounded-xl border border-rose-400/30 bg-[#0a0f1c]/88 px-3 font-display text-xs font-semibold text-rose-300 active:bg-rose-500 active:text-white"
-          >
-            Freno
-          </button>
-          <button
-            type="button"
-            aria-label="Acelerar"
-            onPointerDown={() => onTouchControl('throttle', true)}
-            onPointerUp={() => onTouchControl('throttle', false)}
-            onPointerLeave={() => onTouchControl('throttle', false)}
-            onPointerCancel={() => onTouchControl('throttle', false)}
-            className="flex h-12 items-center justify-center rounded-xl border border-white/20 bg-amber-500 px-4 font-display text-xs font-bold text-slate-950 active:bg-amber-400"
-          >
-            Gas
-          </button>
-        </div>
-      </div>
+      {/* Mandos táctiles: volante analógico + pedales (solo pantallas táctiles) */}
+      {coarse ? <TouchControls onKey={onTouchControl} onSteer={onTouchSteer} /> : <div />}
+      {coarse && <RotatePrompt />}
 
       {/* Unified Collapsible Bottom Control Dock (Zero Center Occlusion) */}
       <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 flex w-[min(940px,95vw)] -translate-x-1/2 flex-col items-center">

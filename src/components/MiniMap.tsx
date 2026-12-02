@@ -222,7 +222,7 @@ export function MiniMap({ carStateRef, places, expanded, onToggle, onGo }: Props
   return (
     <>
       {!expanded && (
-        <div className="fixed left-3 top-[7.4rem] z-20 h-[150px] w-[150px] overflow-hidden rounded-2xl border border-white/20 bg-[#0b1220] shadow-xl sm:h-[184px] sm:w-[184px]" aria-label="Minimapa">
+        <div className="fixed left-3 top-[7.4rem] z-20 h-[150px] w-[150px] [@media(max-height:500px)]:top-[4.6rem] [@media(max-height:500px)]:h-[96px] [@media(max-height:500px)]:w-[96px] overflow-hidden rounded-2xl border border-white/20 bg-[#0b1220] shadow-xl sm:h-[184px] sm:w-[184px]" aria-label="Minimapa">
           <canvas ref={miniRef} className="h-full w-full" />
           <div className="absolute right-1 top-1 flex flex-col gap-1">
             <button type="button" onClick={onToggle} title="Mapa grande (M)" className="rounded-md bg-black/55 p-1 text-slate-100 hover:bg-black/75"><Maximize2 className="h-3.5 w-3.5" /></button>
