@@ -1,6 +1,6 @@
 # Alicante GT — Carreras 3D en las calles reales de Alicante
 
-Juego de conducción 3D **100 % client-side** por **Alicante** (Explanada de España, Puerto, Postiguet, Rambla, Luceros, Benalúa, Carolinas, el Castillo de Santa Bárbara y la zona del Hospital), hecho con **React**, **TypeScript**, **Tailwind CSS** y **Three.js**.
+Juego de conducción 3D **100 % client-side** por **Alicante** (Explanada, Puerto, Postiguet, Rambla, Luceros, Benalúa, Carolinas, el Castillo de Santa Bárbara, el Hospital de San Juan, la Playa de San Juan y la de l'Horta-Mutxavista), hecho con **React**, **TypeScript**, **Tailwind CSS** y **Three.js**.
 
 No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generado a partir de **datos abiertos** (OpenStreetMap, EU-DEM y la ortofoto del PNOA del IGN).
 
@@ -14,7 +14,10 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 - **Mar, costa, muelles, parques**, 738 árboles (62 palmeras *Phoenix canariensis*), farolas y semáforos de OSM.
 - **Hitos**: Castillo de Santa Bárbara (murallas con almenas, torres y torre del Homenaje), **mosaico ondulado de la Explanada**, Ayuntamiento con torres, Concatedral de San Nicolás, Basílica de Santa María, Mercado Central (cúpula con linterna, torres de esquina y portada), Auditorio La Concha, la **fuente con estatua de la Plaza de los Luceros**, la Fuente de la Aguadora y el barrio de Santa Cruz en blanco y pastel.
 - **Túneles y puentes** (OSM `tunnel=yes` / `bridge=*`): las vías bajan con rampas del 10 % a trincheras con muros y tramos cubiertos con techo y luminarias (túneles de la Av. de Dénia), o suben a puentes con tablero, pretiles y pilares (Av. Doctor Jiménez). El coche sube y baja por ellos y puede pasar por debajo de un puente.
-- **Física y límites**: colisión con edificios, mar y troncos, y **límite de calzada** (el coche solo circula por calzada, aceras, plazas y la Explanada).
+- **Vida en las calles**: tráfico con IA (turismos, taxis, furgonetas, monovolúmenes, pick-ups, furgones de reparto, **motos con piloto**, autobuses rojos con sus líneas reales y policía/ambulancia/bomberos), **TRAM de FGV** con sus paradas, semáforos, peatones (con perros, parejas, turistas con maleta y gente sentada en las terrazas), ciclistas y, en la playa, **bañistas con toalla y sombrilla**.
+- **Imagen**: bruma atmosférica por profundidad, gradación de color por ambiente, ventanas y rótulos de tiendas que se encienden de noche, asfalto mojado con charcos y reflejo, sombras del sol que siguen al coche y follaje que se mueve con el viento. Los efectos se pueden apagar con `?fx=0`.
+- **Física y límites**: colisión con edificios, mar y troncos, y **límite de calzada** (el coche solo circula por calzada, aceras, plazas y la Explanada). Los daños por choque se ven en la carrocería y se reparan con `R`.
+- **Mapa y lugares**: minimapa (`M`) con ~150 lugares de interés filtrables y panel de lugares (`L`) para teletransportarse; salida y meta elegibles con cronómetro.
 
 ## Coche, cámaras y ambientes
 
@@ -28,20 +31,23 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 
 | Acción | Teclado | Táctil |
 | :--- | :--- | :--- |
-| Acelerar | `W` o `↑` | Botón **Gas** |
-| Frenar / marcha atrás | `S` o `↓` | Botón **Freno** |
-| Girar | `A` / `D` o `←` / `→` | Botones `←` / `→` |
+| Acelerar | `W` o `↑` | Pedal **Gas** (derecha) |
+| Frenar / marcha atrás | `S` o `↓` | Pedal **Freno** |
+| Girar | `A` / `D` o `←` / `→` | **Volante** deslizante analógico (izquierda) |
 | Freno de mano / derrape | `Espacio` | Botón **Derrape** |
 | Cambiar cámara | `C` | Botón de cámara |
 | Cambiar ambiente | `1` / `2` / `3` | Selector del HUD |
 | Reiniciar posición | `R` | Botón reiniciar |
 | Ocultar / mostrar panel | `H` | Pestaña superior |
+| Mapa / lugares | `M` / `L` | Botón **Lugares** |
+
+En el móvil se pide girar el teléfono a horizontal y, si el navegador lo permite, se pasa a pantalla completa. Los mandos táctiles solo aparecen en pantallas táctiles.
 
 ---
 
 ## Cómo se genera el mundo
 
-El mundo no se descarga en tiempo de juego: se construye una vez con scripts de Python y se guarda en `public/world/`, dividido en **35 teselas de 1 km** (7 × 5, ~35 km² entre Playa de San Juan, Benalúa, Carolinas, Hospital y el Puerto). El juego carga las 9 teselas cercanas al coche y descarga las lejanas.
+El mundo no se descarga en tiempo de juego: se construye una vez con scripts de Python y se guarda en `public/world/`, dividido en **teselas de 1 km** (11 × 9, ~99 km² entre el Puerto, el Hospital, la Playa de San Juan y Muchavista; la parte de mar no genera tesela). El juego carga las 9 teselas cercanas al coche y descarga las lejanas.
 
 ```bash
 pip install requests numpy shapely trimesh mapbox_earcut pyproj pygltflib pillow osmium
@@ -52,13 +58,23 @@ python tools/pbf_to_tiles.py
 python tools/fetch_dem.py            # elevaciones EU-DEM 25 m (opentopodata.org), ~50.000 puntos
 python tools/fetch_catastro.py       # plantas, año y uso (Catastro INSPIRE, zip municipal de 22 MB)
 python tools/fetch_ortho_tiles.py    # ortofoto PNOA (WMS del IGN) por teselas
-python tools/build_tiles.py          # genera public/world/tiles/*, manifest.json y dem.json
+# 2. Datos derivados de OSM (en este orden)
+python tools/pbf_building_relations.py && python tools/pbf_barriers.py && python tools/pbf_pois.py
+python tools/pbf_furniture.py && python tools/pbf_landmarks.py && python tools/pbf_addresses.py
+python tools/pbf_bus_routes.py && python tools/pbf_tram.py
+python tools/make_dem_fine.py        # relieve de 10 m con las huellas de edificios aplanadas (si cambia el terreno)
+# 3. Teselas
+python tools/build_tiles.py          # genera public/world/tiles/*, manifest.json y dem.json (≈ 30-45 min)
 python tools/build_tiles.py 0,-1     # (opcional) reconstruye solo una tesela
+python tools/compress_tiles.py       # meshopt; con el servidor de desarrollo PARADO, y repetirlo una segunda vez
+python tools/make_map.py             # fondo del minimapa (public/world/map.json) con la extensión actual
 ```
 
-- Los datos descargados quedan en `tools/data/` (en `.gitignore`); `public/world/` sí está versionado (~90 MB).
+Parámetros de la URL (útiles para depurar): `?debug=1` (expone `window.__gt`, `window.__tp(lat, lng, rumbo)` para teletransportar y el perfilador `__gt.profile()`), `?fx=0` (sin postproceso), `?ao=1` (oclusión ambiental, experimental), `?traffic=0` y `?peds=0` (sin tráfico / peatones), `?pedtest=1`, `?cartest=1` y `?cyctest=1` (bancos de pruebas de peatones, coches y ciclistas), `?zoom=N`, y `?lat=&lng=&brg=&cam=` para empezar en un punto (se salta el menú).
+
+- Los datos descargados quedan en `tools/data/` (en `.gitignore`); `public/world/` sí está versionado (~130 MB comprimido). Las teselas se regeneran con pequeñas diferencias entre ejecuciones: al subir un PR conviene incluir solo las que cambian de verdad.
 - `tools/world_config.py` define el origen (Explanada), el tamaño de tesela y la región. Para otra zona, cambia ahí el rango `TX_RANGE`/`TZ_RANGE` y el origen.
-- Cada tesela tiene `<tx>_<tz>.glb` (capas `Ground`, `Park`, `Road`, `Sidewalk`, `Mosaic`, `Water`, `Walls`, `Roofs`, `Castle`, `Landmark`), `<tx>_<tz>.json` (huellas de edificios, obstáculos, árboles, farolas y máscara transitable a 2 m) y `<tx>_<tz>.jpg` (ortofoto: 2048 px cerca del centro, 1024 px fuera).
+- Cada tesela tiene `<tx>_<tz>.glb` (capas `Ground`, `Park`, `Road`, `Sidewalk`, `Mosaic`, `Water`, `Walls`, `Roofs`, `Castle`, `Landmark`), `<tx>_<tz>.json` (huellas de edificios, obstáculos, árboles, farolas, asientos de terraza, bañistas, pasos de cebra y máscara transitable a 2 m) y `<tx>_<tz>.jpg` (ortofoto: 2048 px cerca del centro, 1024 px fuera).
 - Los servidores públicos de Overpass se saturan a menudo; por eso se usa el extracto de Geofabrik. El WMS del IGN solo responde bien a algunos tamaños (640, 900, 1024, 1280 px) y el script reintenta.
 
 ## Estructura
@@ -73,12 +89,14 @@ python tools/build_tiles.py 0,-1     # (opcional) reconstruye solo una tesela
     ├── scene/
     │   ├── createSportsCar.ts  # Deportivo 3D procedimental (luces, ruedas, humo)
     │   └── carBody.ts          # Carrocería moldeada por secciones, neumáticos y llantas
+    ├── components/             # HUD, cockpit, mapa y mandos táctiles (TouchControls)
     ├── world/
     │   ├── WorldScene.ts       # Escena Three.js: teselas, coche, cámara, luces, árboles
     │   ├── facades.ts          # Atlas procedimental de fachadas y mosaico de la Explanada
     │   ├── collision.ts        # Colisión con edificios/mar y límite de calzada, por teselas
+    │   ├── traffic.ts · vehicles.ts · pedestrians.ts · pedlook.ts · trams.ts   # tráfico, vehículos, peatones y TRAM
     │   └── geo.ts              # lat/lng ↔ metros locales y altura del terreno
-    └── components/             # HUD y cockpit
+    └── types/                  # tipos de juego
 ```
 
 ## Desarrollo local
