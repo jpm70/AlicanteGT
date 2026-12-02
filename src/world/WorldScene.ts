@@ -160,6 +160,8 @@ export class WorldScene {
   private loading = new Set<string>();
   private lastTileKey = '';
   private wallMat: THREE.MeshStandardMaterial | null = null;
+  private wetU = { value: 0 };                       // humedad del asfalto: 0 de día, 0,45 al atardecer, 1 de noche (charcos con reflejo del cielo)
+  private wetOf(mode: AtmosphereMode) { return mode === 'night' ? 1 : mode === 'sunset' ? 0.45 : 0; }
   private mosaicMat: THREE.MeshStandardMaterial | null = null;
   private plainMats: Record<string, THREE.Material> = {};
   private dummyTex: THREE.DataTexture | null = null;
@@ -270,6 +272,7 @@ export class WorldScene {
     this.scene.fog = this.composer ? null : this.fog;                                                 // con postproceso la bruma la pone AeroPass; sin él, la niebla lineal de siempre
     this.buildSky();
     this.wallUniforms.uNight.value = mode === 'night' ? 1 : mode === 'sunset' ? 0.3 : 0;
+    this.wetU.value = this.wetOf(mode);
     this.applySky();
 
     this.ro = new ResizeObserver(() => this.resize());
@@ -732,10 +735,13 @@ export class WorldScene {
     const kind = name === 'Road' ? 1 : name === 'Sidewalk' ? 2 : 0;
     const dummy = this.dummyTex ??= new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
     dummy.needsUpdate = true;
+    mat.customProgramCacheKey = () => `ortho-${name}`;                      // sin esto Suelo, Calzada y Acera compartían programa (la misma cadena onBeforeCompile) y solo valía el código del primero
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uOrtho = { value: tex ?? dummy };
       sh.uniforms.uOB = { value: new THREE.Vector4(info.tx * TILE, info.tz * TILE, TILE, TILE) };
       sh.uniforms.uOMix = { value: tex ? mix : 0 };
+      sh.uniforms.uWet = this.wetU;
+      sh.uniforms.uSkyRefl = { value: this.skyU.uHorizon.value };
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec2 vOXZ;\nvarying vec3 vWP;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -746,7 +752,11 @@ export class WorldScene {
           uniform sampler2D uOrtho;
           uniform vec4 uOB;
           uniform float uOMix;
-          float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+          uniform float uWet;
+          uniform vec3 uSkyRefl;
+          float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), f.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + vec2(1.0, 1.0)), f.x), f.y); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 ouv = (vOXZ - uOB.xy) / uOB.zw;
           if (uOMix > 0.0 && ouv.x > 0.0 && ouv.x < 1.0 && ouv.y > 0.0 && ouv.y < 1.0) {
@@ -763,10 +773,22 @@ export class WorldScene {
             diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep * 0.85);
           }` : ''}
           ${kind === 1 ? `float g1 = hs(floor(vOXZ * 6.0)); float g2 = hs(floor(vOXZ * 0.8));
-          diffuseColor.rgb *= 0.9 + 0.13 * g1 + 0.07 * g2;` : ''}
+          diffuseColor.rgb *= 0.9 + 0.13 * g1 + 0.07 * g2;
+          float pn = vn(vOXZ / 9.0) * 0.65 + vn(vOXZ / 3.1) * 0.35;
+          float pud = smoothstep(0.50, 0.60, pn);                                          // charcos: manchas de unos metros repartidas por la calzada
+          diffuseColor.rgb *= mix(1.0, 0.6, uWet * (0.3 + 0.7 * pud));                     // el asfalto mojado se oscurece` : ''}
           ${kind === 2 ? `vec2 q = vOXZ / 0.6; vec2 f = fract(q); vec2 id = floor(q);
           float joint = min(step(f.x, 0.05) + step(f.y, 0.05), 1.0);
           diffuseColor.rgb *= (0.97 + hs(id) * 0.07) * (1.0 - 0.2 * joint);` : ''}`);
+      if (kind === 1) {
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+            roughnessFactor = clamp(mix(roughnessFactor, mix(0.55, 0.05, pud), uWet), 0.04, 1.0);`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            { float fr = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
+              vec3 refl = uSkyRefl * 2.2 + vec3(0.045, 0.028, 0.014);                                 // reflejo del cielo + resplandor anaranjado de la ciudad
+              totalEmissiveRadiance += uWet * pud * (0.03 + 0.97 * fr) * refl * 1.2; }`);
+      }
     };
     return mat;
   }
@@ -1131,6 +1153,7 @@ export class WorldScene {
     this.rim.intensity = spec.rimIntensity * LK;
     this.rig.setAtmosphere(mode);
     this.wallUniforms.uNight.value = mode === 'night' ? 1 : mode === 'sunset' ? 0.3 : 0;
+    this.wetU.value = this.wetOf(mode);
     this.applySky();
     this.applyLamps();
   }
