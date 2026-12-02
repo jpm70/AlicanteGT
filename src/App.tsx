@@ -20,7 +20,7 @@ import {
 import { EngineAudioSynth } from './game/engineAudio';
 import { getSkyBackdropCss } from './game/sky';
 import { WorldScene } from './world/WorldScene';
-import { toLocal } from './world/geo';
+import { toLocal, WORLD } from './world/geo';
 import type {
   AtmosphereMode,
   CameraPreset,
@@ -287,7 +287,7 @@ export default function App() {
   }, [setPhase]);
 
   useEffect(() => {
-    fetch(`${import.meta.env.BASE_URL}world/places.json`).then((r) => r.json()).then((d: Place[]) => setPlaces(d)).catch(() => setPlaces([]));
+    fetch(`${import.meta.env.BASE_URL}world/places.json`).then((r) => r.json()).then((d: Place[]) => setPlaces(d.filter((p) => { const l = toLocal(p.la, p.lo); return l.x >= WORLD.x0 && l.x < WORLD.x1 && l.z >= WORLD.z0 && l.z < WORLD.z1; }))).catch(() => setPlaces([]));
   }, []);
 
   const handleCycleCamera = useCallback(() => {
