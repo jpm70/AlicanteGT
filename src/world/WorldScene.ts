@@ -29,6 +29,9 @@ const SRGB8_TO_LINEAR8 = (() => { const t = new Uint8Array(256); for (let i = 0;
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 /** Las luces de constants.ts están pensadas para el coche solo; en un mundo claro saturan. */
 const LK = 0.5;
+/** Semilado (m) del cuadro de sombras del sol: 2048 px / (2·SHADOW_HALF) = resolución del mapa. El cuadro se adelanta hacia donde mira la cámara. */
+const SHADOW_HALF = 80;
+const SHADOW_AHEAD = 0.4;
 const damp = (a: number, b: number, l: number, dt: number) => a + (b - a) * (1 - Math.exp(-l * dt));
 
 const SKY: Record<AtmosphereMode, { sky: number; fog: number; fogFar: number }> = {
@@ -206,6 +209,8 @@ export class WorldScene {
   private groundRoll = 0;
   private camGround = 0;
   private camPos = new THREE.Vector3();
+  private tmpDir = new THREE.Vector3();
+  private tmpLight = new THREE.Vector3();
   private ro: ResizeObserver;
   private mode: AtmosphereMode;
   private envTarget: THREE.WebGLRenderTarget | null = null;
@@ -242,7 +247,7 @@ export class WorldScene {
     this.key.castShadow = !lowPower;
     this.key.shadow.mapSize.set(2048, 2048);
     const sc = this.key.shadow.camera;
-    sc.left = -70; sc.right = 70; sc.top = 70; sc.bottom = -70; sc.near = 1; sc.far = 400;
+    sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF; sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF; sc.near = 1; sc.far = 400;
     this.key.shadow.bias = -0.0004;
     this.scene.add(this.key, this.key.target);
     this.hemi = new THREE.HemisphereLight(spec.hemiSkyColor, spec.hemiGroundColor, spec.hemiIntensity * LK);
@@ -1299,8 +1304,23 @@ export class WorldScene {
 
     // sombra y luz siguen al coche
     const kp = ATMOSPHERE_SPECS[this.mode].keyPosition;
-    this.key.position.set(p.x + kp[0] * 6, gy + Math.abs(kp[1]) * 6 + 40, p.z + kp[2] * 6);
-    this.key.target.position.set(p.x, gy, p.z);
+    // el cuadro de sombras se adelanta hacia donde mira la cámara (más sombra útil por delante) y se ajusta a la rejilla de texels de la luz, para que no tiemble al avanzar
+    this.camera.getWorldDirection(this.tmpDir); this.tmpDir.y = 0;
+    const dl = this.tmpDir.length() || 1;
+    let sx = p.x + (this.tmpDir.x / dl) * SHADOW_HALF * SHADOW_AHEAD, sz = p.z + (this.tmpDir.z / dl) * SHADOW_HALF * SHADOW_AHEAD;
+    {
+      const ld = this.tmpLight.set(kp[0] * 6, Math.abs(kp[1]) * 6 + 40, kp[2] * 6).normalize();
+      const rl = Math.hypot(ld.x, ld.z) || 1;
+      const hx = ld.x / rl, hz = ld.z / rl;                                            // dirección horizontal de la luz y su perpendicular en el suelo
+      const rx = hz, rz = -hx;
+      const texel = (2 * SHADOW_HALF) / this.key.shadow.mapSize.x;
+      const tc = texel / Math.max(ld.y, 0.2);                                          // en el eje «hacia el sol» un texel de la luz abarca más suelo cuanto más baja está
+      const a = sx * rx + sz * rz, c = sx * hx + sz * hz;
+      const ea = a - Math.floor(a / texel) * texel, ec = c - Math.floor(c / tc) * tc;
+      sx -= ea * rx + ec * hx; sz -= ea * rz + ec * hz;
+    }
+    this.key.position.set(sx + kp[0] * 6, gy + Math.abs(kp[1]) * 6 + 40, sz + kp[2] * 6);
+    this.key.target.position.set(sx, gy, sz);
     this.rim.position.set(p.x + 14, 9, p.z + 16);
 
     const t_lamps = this.prof ? performance.now() : 0;
