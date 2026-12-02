@@ -239,7 +239,7 @@ export class WorldScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.shadowMap.enabled = !lowPower;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;                                                // (three ya no tiene PCFSoftShadowMap: usaba esta y avisaba en la consola)
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
 
@@ -344,7 +344,7 @@ export class WorldScene {
 
   /** Postproceso: oclusión ambiental (GTAO), bloom, tonemapping y realce final. fx=0 en la URL lo desactiva. */
   private initComposer() {
-    const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+    const w = Math.max(64, this.container.clientWidth), h = Math.max(64, this.container.clientHeight);   // con el contenedor aún sin tamaño, las mallas del bloom salían de 0 px (avisos GL al cargar); resize() lo ajusta enseguida
     const pr = this.renderer.getPixelRatio();
     const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: 4 });
     rt.depthTexture = new THREE.DepthTexture(w * pr, h * pr);                                       // la bruma atmosférica necesita la profundidad de la escena
