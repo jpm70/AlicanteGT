@@ -915,7 +915,7 @@ def build_tile(args):
 
     # --- edificios ---
     wv, wf, wc, wu = [], [], [], []; rv, rf, rc = [], [], []
-    nwv = [0]; collid = []; lm_parts = []; castle_parts = []; lm_obst = []; styles = [0, 0, 0, 0]; chiri = []; beach_taken = []
+    nwv = [0]; collid = []; lm_parts = []; castle_parts = []; lm_obst = []; styles = [0, 0, 0, 0]; chiri = []; beach_taken = []; beach_people = []
 
     def emit_ring(coords, ccw_outward, st, levels_f, col, ytop, ybase=None):
         ring = list(coords); rh_ = hf([c[0] for c in ring], [c[1] for c in ring]); s_acc = 0.0
@@ -1779,6 +1779,8 @@ def build_tile(args):
             V_ = np.asarray(m_.vertices); lm_parts.append((V_, np.asarray(m_.faces), np.tile(hexrgb(uc), (len(V_), 1))))
             for sg in (-1, 1):
                 lm_parts.append(box_at(px + sg * 0.9, pz + 0.5, gy_, gy_ + 0.28, 0.7, 1.8, 0.2 * sg, hexrgb(0xf4f1e8)))                               # tumbonas
+                if ((hh_ >> (4 + (sg > 0))) % 100) < 55: beach_people.append([round(px + sg * 0.9, 2), round(pz + 0.5, 2), 0.0, 0])                  # bañista tumbado
+            if (hh_ >> 8) % 100 < 30: beach_people.append([round(px + 1.9 * math.cos(a_ + 1.0), 2), round(pz + 1.9 * math.sin(a_ + 1.0), 2), round(((hh_ >> 12) % 628) / 100.0, 2), 1])   # bañista de pie
     # --- fuentes con estatua ---
     stone_c = hexrgb(0xd9d3c3); water_c = hexrgb(0x4aa3d6); bronze_c = hexrgb(0x6b5a3a)
     for (fx, fz, R, sc, star, fid) in FOUNTAINS:
@@ -1881,7 +1883,7 @@ def build_tile(args):
         except OSError:
             if _try == 7: raise
             time.sleep(1.5)
-    json.dump({"tile": [tx, tz], "buildings": collid, "obstacles": tree_obst + sea_tiles + lm_obst + dk["obst"] + park_obst + wall_obst + poi_obst + fur_obst + jov_obst, "seats": seats, "parked": parked, "special": special, "roads": roads_out, "cross": crosswalks, "trees": trees, "lamps": lamps, "decks": dk["decks"], "streets": streets,
+    json.dump({"tile": [tx, tz], "buildings": collid, "obstacles": tree_obst + sea_tiles + lm_obst + dk["obst"] + park_obst + wall_obst + poi_obst + fur_obst + jov_obst, "seats": seats, "beach": beach_people, "parked": parked, "special": special, "roads": roads_out, "cross": crosswalks, "trees": trees, "lamps": lamps, "decks": dk["decks"], "streets": streets,
                "drive": {"x0": x0, "z0": z0, "cell": DC, "nx": n, "nz": n, "bits": bits}, "walk": wbits}, open(f"{OUT}/{name}.json", "w"))
     ortho = 0
     src = f"{D}ortho_t/{name}.jpg"
