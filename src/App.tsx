@@ -20,7 +20,7 @@ import {
 import { EngineAudioSynth } from './game/engineAudio';
 import { getSkyBackdropCss } from './game/sky';
 import { WorldScene } from './world/WorldScene';
-import { toLocal, WORLD } from './world/geo';
+import { toLatLng, toLocal, WORLD } from './world/geo';
 import type {
   AtmosphereMode,
   CameraPreset,
@@ -199,13 +199,34 @@ export default function App() {
     worldRef.current?.collision?.reset();
   }, []);
 
+  /** Coloca el coche en la calzada más cercana al sitio (delante de su fachada). Las vías de la tesela de destino tardan en cargar: se reintenta unos segundos y, si no hay ninguna a menos de 80 m, se queda donde está. */
+  const snapToRoadSoon = useCallback((la: number, lo: number, token: number) => {
+    const w = worldRef.current;
+    if (!w) return;
+    let tries = 0;
+    const tick = () => {
+      if (token !== snapToken.current) return;
+      const t = toLocal(la, lo);
+      const hit = w.nearestRoad(t.x, t.z, 80, carStateRef.current.headingDeg);
+      if (hit) {
+        const ll = toLatLng(hit.x, hit.z);
+        carStateRef.current = createInitialCarState(ll.lat, ll.lng, hit.headingDeg);
+        w.snapCamera();
+        w.collision?.reset();
+      } else if (++tries < 24 || w.isStreaming()) setTimeout(tick, 250);
+    };
+    tick();
+  }, []);
+  const snapToken = useRef(0);
+
   const teleportToPlace = useCallback((pl: Place) => {
     carStateRef.current = createInitialCarState(pl.la, pl.lo, carStateRef.current.headingDeg);
     worldRef.current?.snapCamera();
     worldRef.current?.collision?.reset();
+    snapToRoadSoon(pl.la, pl.lo, ++snapToken.current);
     setPlacesOpen(false);
     setMapOpen(false);
-  }, []);
+  }, [snapToRoadSoon]);
 
   // Solo con ?debug=1: window.__tp(lat, lng, rumbo) coloca el coche (para comprobar zonas del mundo sin conducir hasta ellas).
   useEffect(() => {
