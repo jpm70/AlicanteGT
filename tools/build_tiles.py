@@ -66,6 +66,8 @@ LM_COL[LM_IES] = 0xdcc49a
 STATUE_C = (-528.0, 15.0)                                      # estatua de la plaza de Calvo Sotelo (final de la Av. del Doctor Gadea)
 LM_BIBLIO = 22560736                                  # Biblioteca Pública del Estado «Azorín»
 LM_COL[LM_BIBLIO] = 0xe8dfc8
+LM_MELIA = 156841485                                       # Hotel Meliá Alicante
+LM_COL[LM_MELIA] = 0xe9e1cf
 LM_TOURIST, LM_SAMOA, LM_OLD = 1025678113, 119312919, 156841467            # Oficina de turismo, Samoa (cafe del puerto) y edificio antiguo amarillo frente al kiosco Peret
 LM_COL[LM_TOURIST] = 0xcfd2d4; LM_COL[LM_SAMOA] = 0xf1f1ec; LM_COL[LM_OLD] = 0xe3c27a
 REMOVE_B = {264920872, 1110501513}                                         # torre de 12 plantas entre las calzadas de la Av. Poeta Carmelo Calvo (el usuario dice que no está ahí)
@@ -1019,6 +1021,8 @@ def build_tile(args):
             if e["id"] == LM_MALL: h = 15.0
             if e["id"] == LM_TOURIST: h = 8.0
             if e["id"] == LM_BIBLIO: h = 26.0
+            if e["id"] == LM_MELIA: h = 27.0
+            if e["id"] == 137955550: h = 40.0                                                                                           # torre de ladrillo del Hospital General (Av. Pintor Baeza)
             if e["id"] == LM_SAMOA: h = 5.0
             if e["id"] == LM_OLD: h = 13.0
             if e["id"] == LM_IES: h = 19.0
@@ -1032,6 +1036,7 @@ def build_tile(args):
             if _chir: h = min(h, 3.8)                                                                                     # chiringuito de playa: una planta
             elif not is_lm and math.hypot(poly.centroid.x - SANTA_CRUZ[0], poly.centroid.y - SANTA_CRUZ[1]) < SANTA_CRUZ[2]: h = min(h, 9.6)   # Santa Cruz: casas de 1-3 plantas
             if not is_lm and h > 5.2 and poly.area < 1500 and not (lv and lv.isdigit() and int(lv) >= 3) and _near_fuel(poly): h = 4.6      # edificio de una gasolinera (tienda y marquesina): una planta, no un bloque
+            if e["id"] == LM_ECI2: poly = round_corner(poly, STATUE_C, 12.0)                                                       # esquina redondeada hacia la plaza de la estatua
             levels_f = h / FLOOR
             st = style_for(levels, seed)
             col = hexrgb(WALL_COLS[seed % len(WALL_COLS)])
@@ -1047,7 +1052,7 @@ def build_tile(args):
             elif math.hypot(_c.x - SANTA_CRUZ[0], _c.y - SANTA_CRUZ[1]) < SANTA_CRUZ[2]:
                 col = hexrgb(SC_COLS[seed % len(SC_COLS)]); st = 2; rcol = hexrgb((0xb4684a, 0xa85a3c, 0xb9704f, 0x9c5238)[(seed >> 3) % 4])
             if e["id"] == LM_SOL: st = 1
-            if e["id"] in HOSP_GEN: col = hexrgb(0xe3d2ac); st = 3; rcol = hexrgb(0x9c968c)                                                          # Hospital General: estuco crema con ventanas sueltas y marcos claros (no cintas de cristal azul)
+            if e["id"] in HOSP_GEN: col = hexrgb(0x7d4b3c if e["id"] == 137955550 else 0xe3d2ac); st = 3; rcol = hexrgb(0x9c968c)                                                          # Hospital General: estuco crema con ventanas sueltas y marcos claros (no cintas de cristal azul)
             if e["id"] == LM_MERCAT: rcol = hexrgb(0xb7b0a0)
             if e["id"] == LM_DIPUT: rcol = hexrgb(0x8c8176)
             if e["id"] in (LM_ECI1, LM_ECI2): rcol = hexrgb(0xa59d90)
@@ -1057,6 +1062,7 @@ def build_tile(args):
             if e["id"] == LM_STATION: rcol = hexrgb(0x8a5a48)
             if e["id"] == LM_OLD: rcol = hexrgb(0x9a5a40)
             if e["id"] == LM_BIBLIO: rcol = hexrgb(0x8c8c88)
+            if e["id"] == LM_MELIA: rcol = hexrgb(0xb9b5ab)
             if _chir: col = hexrgb((0xf3ead6, 0xe9d8b4, 0xf1f1ec)[seed % 3]); rcol = hexrgb(0x9c7a52); st = 2; chiri.append((poly.centroid.x, poly.centroid.y))
             styles[st] += 1
             ext = list(poly.exterior.coords)
@@ -1071,7 +1077,7 @@ def build_tile(args):
             if rm is not None:
                 base = sum(len(a) for a in rv)
                 rv.append(np.asarray(rm.vertices)); rf.append(np.asarray(rm.faces) + base); rc.append(np.asarray(rm.visual.vertex_colors))
-            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_MALL, LM_IES, LM_TOURIST, LM_SAMOA, LM_OLD, LM_BIBLIO, LM_FAZ, LM_FAZ_TORRE) or e["id"] in LM_CHURCH) and pi == 0:
+            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_MALL, LM_IES, LM_TOURIST, LM_SAMOA, LM_OLD, LM_BIBLIO, LM_MELIA, LM_FAZ, LM_FAZ_TORRE) or e["id"] in LM_CHURCH) and pi == 0:
                 landmark_extras(e["id"], poly, rh, ytop, lm_parts, road_lines)
             collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in poly.exterior.coords]})
 
@@ -1950,6 +1956,16 @@ def wall_slab(poly, ytop, col, lm_parts):
         lm_parts.append(box_at(mx + nx * 0.17, mz + nz * 0.17, float(hf(mx, mz)) - 0.4, ytop, L_ + 0.25, 0.34, -math.atan2(dz, dx), col))
 
 
+def round_corner(poly, near_pt, r=12.0):
+    """Redondea la esquina del polígono más cercana a un punto (radio r, con la curva suave de un buffer); el resto queda igual."""
+    best = min(list(poly.exterior.coords)[:-1], key=lambda q: math.hypot(q[0] - near_pt[0], q[1] - near_pt[1]))
+    disc = Point(best).buffer(r * 2.2)
+    rounded = poly.buffer(-r, join_style=1).buffer(r, resolution=4, join_style=1)
+    out = poly.difference(disc).union(rounded.intersection(disc))
+    if out.geom_type == "MultiPolygon": out = max(out.geoms, key=lambda g: g.area)
+    return out if out.geom_type == "Polygon" and out.area > poly.area * 0.8 else poly
+
+
 def front_edge_of(poly, road_lines, min_len=8.0, near=90.0):
     """Arista larga de la huella más cercana a una calle (distancia a la calzada, no al nodo). Devuelve (a, b, mid, dx, dz, nx, nz) con la normal hacia FUERA, o None."""
     pts = list(poly.exterior.coords)[:-1]; n_ = len(pts); cc = poly.centroid; best = None
@@ -2458,6 +2474,35 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
                             lm_parts.append(box_at(fx_, fz_, y, y + 0.3, 2 * HW + 0.2, 0.16, an_, mull)); y += 3.6                                # forjados
                         for k in range(-2, 3):
                             lm_parts.append(box_at(fx_ + bx_ * k * 3.2, fz_ + bz_ * k * 3.2, g0 + 4.0, top, 0.14, 0.16, an_, mull))                # montantes
+    elif eid == LM_MELIA:
+        # Hotel Meliá Alicante (fotos del usuario): bloque largo crema de 8 plantas con cintas de ventanas turquesa y balcones corridos, torre escalonada en el extremo del Postiguet
+        # y rótulo en la cubierta.
+        cream = hexrgb(0xe9e1cf); teal = hexrgb(0x3f9fae); slab = hexrgb(0xf3eee2); graye = hexrgb(0x8c8f94)
+        wall_slab(poly, ytop, cream, lm_parts)
+        for e in edge_list(poly):
+            L = e[0]
+            if L < 10.0: continue
+            dx, dz, nx, nz = e[4], e[5], e[6], e[7]; ang = -math.atan2(dz, dx); gg = float(hf(e[3][0], e[3][1]))
+            y = gg + 4.6
+            while y < ytop - 1.5:
+                lm_parts.append(box_at(e[3][0] + nx * 0.45, e[3][1] + nz * 0.45, y, y + 1.55, L - 2.0, 0.16, ang, teal))                                  # cinta de ventanas turquesa
+                lm_parts.append(box_at(e[3][0] + nx * 0.9, e[3][1] + nz * 0.9, y - 0.12, y + 0.06, L - 1.0, 1.0, ang, slab))                             # forjado/balcón corrido
+                y += 3.2
+            lm_parts.append(box_at(e[3][0] + nx * 0.5, e[3][1] + nz * 0.5, ytop - 0.5, ytop + 0.35, L + 0.6, 1.1, ang, slab))                             # cornisa
+        mr = poly.minimum_rotated_rectangle; rc = list(mr.exterior.coords)[:4]
+        e1 = (rc[1][0] - rc[0][0], rc[1][1] - rc[0][1]); e2 = (rc[2][0] - rc[1][0], rc[2][1] - rc[1][1])
+        la, sa = (e1, e2) if math.hypot(*e1) >= math.hypot(*e2) else (e2, e1)                                                                          # eje largo y corto
+        ll, sl_ = math.hypot(*la) or 1.0, math.hypot(*sa) or 1.0; ux, uz = la[0] / ll, la[1] / ll; cx_, cz_ = mr.centroid.x, mr.centroid.y
+        ends = [(cx_ + ux * ll * 0.5 * s, cz_ + uz * ll * 0.5 * s) for s in (1, -1)]
+        k_ = min(range(2), key=lambda m: math.hypot(ends[m][0] - 721.0, ends[m][1] + 537.0)); sg_ = 1 if k_ == 0 else -1                                  # extremo más cercano al Postiguet
+        tx_, tz_ = ends[k_][0] - sg_ * ux * 6.5, ends[k_][1] - sg_ * uz * 6.5
+        ang_u = -math.atan2(uz, ux); g0 = float(hf(tx_, tz_))
+        lm_parts.append(box_at(tx_, tz_, ytop, ytop + 9.0, 11.0, min(sl_ * 0.8, 15.0), ang_u, cream))                                                   # torre: primer cuerpo
+        lm_parts.append(box_at(tx_, tz_, ytop + 9.0, ytop + 12.4, 8.0, min(sl_ * 0.55, 10.0), ang_u, slab))                                           # segundo cuerpo retranqueado
+        lm_parts.append(box_at(tx_, tz_, ytop + 12.4, ytop + 14.0, 5.0, 5.0, ang_u, graye))                                                             # remate técnico
+        for k in range(3):
+            lm_parts.append(box_at(tx_, tz_, ytop + 1.5 + k * 3.0, ytop + 2.6 + k * 3.0, 11.2, min(sl_ * 0.8, 15.0) + 0.2, ang_u, teal))               # cintas de la torre
+        lm_parts.append(box_at(cx_ - ux * ll * 0.12, cz_ - uz * ll * 0.12, ytop + 0.35, ytop + 2.2, 26.0, 0.5, ang_u, hexrgb(0xf7f7f4)))              # rótulo MELIÁ ALICANTE (aprox.)
     elif eid == LM_MALL:
         # Centro Comercial Gran Vía (referencia: foto del usuario): zócalo beige con seto, franja de mural geométrico (verdes, naranjas, violetas, turquesa), banda gris oscuro y
         # coronación de paneles naranja-rojizos; rótulo GRAN VÍA y marquesina blanca de entrada con óvalos.
