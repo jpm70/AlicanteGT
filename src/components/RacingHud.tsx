@@ -34,6 +34,7 @@ interface RacingHudProps {
   audioEnabled: boolean;
   onToggleAudio: () => void;
   onReset: () => void;
+  onRepair: () => void;
   dockCollapsed: boolean;
   onToggleDock: () => void;
   onTouchControl: (key: 'throttle' | 'brake' | 'left' | 'right' | 'handbrake', active: boolean) => void;
@@ -70,6 +71,7 @@ export const RacingHud: React.FC<RacingHudProps> = ({
   audioEnabled,
   onToggleAudio,
   onReset,
+  onRepair,
   dockCollapsed,
   onToggleDock,
   onTouchControl,
@@ -132,8 +134,16 @@ export const RacingHud: React.FC<RacingHudProps> = ({
               {telemetry.lat.toFixed(4)}, {telemetry.lng.toFixed(4)}
             </span>
             {telemetry.damage > 0.04 && (
-              <span className="whitespace-nowrap font-semibold text-red-500" title="Daños del coche (R reinicia y repara)">
+              <span className="flex items-center gap-1.5 whitespace-nowrap font-semibold text-red-500">
                 · Daños {Math.round(telemetry.damage * 100)} %
+                <button
+                  type="button"
+                  onClick={onRepair}
+                  className="pointer-events-auto rounded border border-red-400/60 px-1.5 py-0.5 text-[10px] font-semibold text-red-400 hover:bg-red-500/20 focus-visible:outline-2 focus-visible:outline-amber-400"
+                  title="Reparar el coche (F). Hay que estar parado; R reinicia la partida y también repara"
+                >
+                  🔧 Reparar (F)
+                </button>
               </span>
             )}
             <span aria-hidden="true">·</span>
