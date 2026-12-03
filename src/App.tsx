@@ -312,6 +312,13 @@ export default function App() {
     showToast('Reparando… no te muevas');
   }, [showToast]);
 
+  const [raining, setRaining] = useState(false);
+  const handleToggleRain = useCallback(() => {
+    const w = worldRef.current; if (!w) return;
+    const on = !w.isRaining; w.setRain(on); audioRef.current?.setRain(on); setRaining(on);
+    showToast(on ? 'Lluvia 🌧' : 'Sin lluvia');
+  }, [showToast]);
+
   const handleReset = useCallback(() => {
     const cfg = sessionRef.current;
     if (cfg && phaseRef.current !== 'menu' && phaseRef.current !== 'countdown') { void beginSession(cfg, !cfg.dest); return; }
@@ -384,6 +391,8 @@ export default function App() {
         handleReset();
       } else if (code === 'KeyF' && !e.repeat) {
         handleRepair();                                  // F: repara el coche (parado)
+      } else if (code === 'KeyV' && !e.repeat) {
+        handleToggleRain();                              // V: lluvia sí/no
       } else if (code === 'KeyC' && !e.repeat) {
         handleCycleCamera();
       } else if (code === 'KeyQ' && !e.repeat) {
@@ -749,6 +758,8 @@ export default function App() {
         onToggleAudio={handleToggleAudio}
         onReset={handleReset}
         onRepair={handleRepair}
+        raining={raining}
+        onToggleRain={handleToggleRain}
         dockCollapsed={dockCollapsed}
         onToggleDock={() => setDockCollapsed((prev) => !prev)}
         onTouchControl={handleTouchControl}

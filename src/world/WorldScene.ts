@@ -22,6 +22,7 @@ import { Trams, type TramData } from './trams';
 import { createFoliageGeometry, createFoliageMaterial, organicTrunk } from './foliage';
 import { WIND } from './wind';
 import { Signals } from './signals';
+import { Rain } from './rain';
 import { createFacadeAtlas, createMosaicTexture, FACADE_STYLES } from './facades';
 
 const DEG = Math.PI / 180;
@@ -192,8 +193,10 @@ export class WorldScene {
   private loading = new Set<string>();
   private lastTileKey = '';
   private wallMat: THREE.MeshStandardMaterial | null = null;
+  private rain = new Rain();
+  private raining = false;
   private wetU = { value: 0 };                       // humedad del asfalto: 0 de día, 0,45 al atardecer, 1 de noche (charcos con reflejo del cielo)
-  private wetOf(mode: AtmosphereMode) { return mode === 'night' ? 1 : mode === 'sunset' ? 0.45 : 0; }
+  private wetOf(mode: AtmosphereMode) { return this.raining ? 1 : mode === 'night' ? 1 : mode === 'sunset' ? 0.45 : 0; }
   private mosaicMat: THREE.MeshStandardMaterial | null = null;
   private plainMats: Record<string, THREE.Material> = {};
   private dummyTex: THREE.DataTexture | null = null;
@@ -298,6 +301,7 @@ export class WorldScene {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
     });
     this.scene.add(this.rig.root);
+    this.scene.add(this.rain.mesh);
     this.traffic = new Traffic(this.scene);
     this.traffic.setSignals(this.signals);
     this.peds = new Pedestrians(this.scene, this.traffic, (x, z) => this.collision?.sidewalk(x, z) ?? true, this.signals);
@@ -1376,7 +1380,8 @@ export class WorldScene {
     this.mode = mode;
     const spec = ATMOSPHERE_SPECS[mode];
     this.key.color.setHex(spec.keyColor);
-    this.key.intensity = spec.keyIntensity * LK;
+    const dim = this.raining ? 0.5 : 1;                                   // con lluvia el cielo está cubierto: menos sol directo
+    this.key.intensity = spec.keyIntensity * LK * dim;
     this.hemi.color.setHex(spec.hemiSkyColor);
     this.hemi.groundColor.setHex(spec.hemiGroundColor);
     this.hemi.intensity = spec.hemiIntensity * LK;
@@ -1388,6 +1393,13 @@ export class WorldScene {
     this.applySky();
     this.applyLamps();
   }
+
+  /** Lluvia sí/no: rayas alrededor de la cámara, asfalto mojado con reflejos y luz más apagada. */
+  setRain(on: boolean) {
+    this.raining = on; this.rain.visible = on;
+    this.setAtmosphere(this.mode);
+  }
+  get isRaining() { return this.raining; }
 
   setPaint(p: CarPaintPreset) {
     this.rig.setPaint(p);
@@ -1748,6 +1760,7 @@ export class WorldScene {
     this.peds.update(dt, p.x, p.z, hd, Math.abs(state.speedMps), this.mode === 'night' ? 0.4 : this.mode === 'sunset' ? 0.8 : 1);
     if (this.prof) this.mark('peds', t_peds);
     const t_sky = this.prof ? performance.now() : 0;
+    this.rain.update(dt, this.camera.position, Math.sin(hd) * state.speedMps, -Math.cos(hd) * state.speedMps, this.mode === 'night');
     this.tickSky(p.x, p.z, dt);
     if (this.prof) this.mark('sky', t_sky);
     const t_draw = this.prof ? performance.now() : 0;

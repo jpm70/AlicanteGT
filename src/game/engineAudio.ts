@@ -15,6 +15,7 @@ export class EngineAudioSynth {
   private rollFilter: BiquadFilterNode | null = null;
   private scrapeGain: GainNode | null = null;
   private noise: AudioBuffer | null = null;
+  private rainGain: GainNode | null = null;
   private enabled = false;
 
   public setEnabled(next: boolean): void {
@@ -115,9 +116,18 @@ export class EngineAudioSynth {
     const scrapeGain = ctx.createGain(); scrapeGain.gain.value = 0;
     scrapeSrc.connect(scrapeFilter); scrapeFilter.connect(scrapeGain); scrapeGain.connect(masterGain); scrapeSrc.start();
 
+    // Lluvia: ruido filtrado (siseo agudo) con nivel propio
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = noiseBuffer; rainSrc.loop = true; rainSrc.playbackRate.value = 1.3;
+    const rainHp = ctx.createBiquadFilter(); rainHp.type = 'highpass'; rainHp.frequency.value = 1800;
+    const rainLp = ctx.createBiquadFilter(); rainLp.type = 'lowpass'; rainLp.frequency.value = 7500;
+    const rainGain = ctx.createGain(); rainGain.gain.value = 0;
+    rainSrc.connect(rainHp); rainHp.connect(rainLp); rainLp.connect(rainGain); rainGain.connect(masterGain); rainSrc.start();
+    this.rainGain = rainGain;
     this.noise = noiseBuffer;
     this.rollGain = rollGain; this.rollFilter = rollFilter; this.scrapeGain = scrapeGain;
     this.ctx = ctx;
+    if (this.rainWanted) rainGain.gain.value = 0.22;
     this.masterGain = masterGain;
     this.oscPrimary = oscPrimary;
     this.oscHarmonic = oscHarmonic;
@@ -181,6 +191,13 @@ export class EngineAudioSynth {
     if (!this.enabled || !this.ctx || !this.scrapeGain) return;
     this.scrapeGain.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.16, this.ctx.currentTime, 0.04);
   }
+
+  /** Sonido de lluvia sí/no. */
+  public setRain(on: boolean): void {
+    this.rainWanted = on;
+    if (this.ctx && this.rainGain) this.rainGain.gain.setTargetAtTime(on ? 0.22 : 0, this.ctx.currentTime, 0.5);
+  }
+  private rainWanted = false;
 
   public dispose(): void {
     if (this.ctx) {
