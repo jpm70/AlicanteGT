@@ -290,6 +290,27 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
   const cr = smoothPath(sp.cab.map(([y, zr, zf, hw]) => [y, zr, zf, hw * cabW] as [number, number, number, number]), K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : sp.van ? 3 : 2.4).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
   glass.push(loft(cr, false, false));
   const roofR = cr[cr.length - 1];
+  if (!sp.bus && !sp.van && !sp.ladder) {                                                              // montantes A, B y C: tubos del color de la carrocería que parten el cristal en parabrisas, ventanillas y luneta
+    const T = 0.055, up = new THREE.Vector3(0, 0, 1), q = new THREE.Quaternion();
+    const pillar = (k: number, th: number) => {
+      const pts = cr.map((ring) => {
+        const cx = ring.reduce((m, v) => m + v[0], 0) / ring.length, cz = ring.reduce((m, v) => m + v[2], 0) / ring.length, v = ring[k];
+        const dx = v[0] - cx, dz = v[2] - cz, l = Math.hypot(dx, dz) || 1;
+        return new THREE.Vector3(v[0] + (dx / l) * 0.014, v[1], v[2] + (dz / l) * 0.014);
+      });
+      for (let i = 0; i < pts.length - 1; i++) {
+        const d = pts[i + 1].clone().sub(pts[i]), L = d.length();
+        if (L < 1e-4) continue;
+        q.setFromUnitVectors(up, d.clone().normalize());
+        const g = new THREE.BoxGeometry(th, th, L + 0.02).applyQuaternion(q).translate((pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2, (pts[i].z + pts[i + 1].z) / 2).toNonIndexed();
+        g.deleteAttribute('uv'); paint.push(g);
+      }
+    };
+    const h = NB / 2, aK = Math.round(NB * 42 / 360), bK = Math.round(NB * 88 / 360), cK = Math.round(h - NB * 40 / 360);
+    for (const k of [aK, NB - aK]) pillar(k, T);                    // A: arranca en la base del parabrisas
+    for (const k of [cK, NB - cK]) pillar(k, T * 1.25);             // C: tras la ventanilla trasera
+    for (const k of [bK, NB - bK]) pillar(k, T * 0.9);              // B: entre puertas
+  }
   paint.push(loft(sp.bus || sp.van ? [roofR, roofR.map(([x, y, z]) => [x * (sp.bus ? 0.98 : 0.96), y + 0.045, z])] : [roofR, roofR.map(([x, y, z]) => [x * 0.94, y + 0.04, z]), roofR.map(([x, y, z]) => [x * 0.72, y + 0.075, z])], false, true));   // techo ligeramente abombado en los turismos
   const dark = [0.045, 0.045, 0.05];
   const x0 = sp.hwMid + 0.004;
