@@ -269,6 +269,7 @@ export class WorldScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.shadowMap.enabled = !lowPower;
+    this.renderer.shadowMap.autoUpdate = false;                                                       // el mapa de sombras se redibuja a mano (en fotogramas alternos si sobran fps): es la mitad de las llamadas de dibujo
     this.renderer.shadowMap.type = THREE.PCFShadowMap;                                                // (three ya no tiene PCFSoftShadowMap: usaba esta y avisaba en la consola)
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
@@ -1434,6 +1435,7 @@ export class WorldScene {
   perfInfo() { const i = this.renderer.info; return { calls: i.render.calls, tris: i.render.triangles, geos: i.memory.geometries, tex: i.memory.textures, tiles: this.tiles.size, loading: this.loading.size, gpuMs: this.gpuMs, cpuMs: this.cpuDrawMs }; }
 
   // Medición del tiempo real de GPU con EXT_disjoint_timer_query_webgl2 (si el navegador la ofrece): dice si el cuello de botella es la tarjeta gráfica o la CPU.
+  private shadowTick = 0;
   gpuMs = -1;
   cpuDrawMs = 0;
   private gpuExt: { ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }; gl: WebGL2RenderingContext } | null | undefined;
@@ -1701,7 +1703,9 @@ export class WorldScene {
       this.camera.updateProjectionMatrix();
     }
 
-    // sombra y luz siguen al coche
+    // sombra y luz siguen al coche; con calidad alta y fps de sobra, el mapa se actualiza un fotograma sí y otro no (la luz solo se mueve en los que se redibuja, para que no haya desfase)
+    const shUpd = !(this.quality <= 2 && dt < 0.022 && (++this.shadowTick & 1));
+    this.renderer.shadowMap.needsUpdate = shUpd;
     const kp = ATMOSPHERE_SPECS[this.mode].keyPosition;
     // el cuadro de sombras se adelanta hacia donde mira la cámara (más sombra útil por delante) y se ajusta a la rejilla de texels de la luz, para que no tiemble al avanzar
     this.camera.getWorldDirection(this.tmpDir); this.tmpDir.y = 0;
@@ -1718,8 +1722,10 @@ export class WorldScene {
       const ea = a - Math.floor(a / texel) * texel, ec = c - Math.floor(c / tc) * tc;
       sx -= ea * rx + ec * hx; sz -= ea * rz + ec * hz;
     }
-    this.key.position.set(sx + kp[0] * 6, gy + Math.abs(kp[1]) * 6 + 40, sz + kp[2] * 6);
-    this.key.target.position.set(sx, gy, sz);
+    if (shUpd) {
+      this.key.position.set(sx + kp[0] * 6, gy + Math.abs(kp[1]) * 6 + 40, sz + kp[2] * 6);
+      this.key.target.position.set(sx, gy, sz);
+    }
     this.rim.position.set(p.x + 14, 9, p.z + 16);
 
     const t_lamps = this.prof ? performance.now() : 0;
