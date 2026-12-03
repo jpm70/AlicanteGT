@@ -250,7 +250,8 @@ export class WorldScene {
     const spec = ATMOSPHERE_SPECS[mode];
     this.key = new THREE.DirectionalLight(spec.keyColor, spec.keyIntensity * LK);
     this.key.castShadow = !lowPower;
-    this.key.shadow.mapSize.set(2048, 2048);
+    this.hiEnd = this.suggestQuality() === 0;                                                         // tarjeta dedicada: sombras al doble de resolución y texturas más nítidas en ángulos rasantes (solo en calidad 0)
+    this.key.shadow.mapSize.set(this.hiEnd ? 4096 : 2048, this.hiEnd ? 4096 : 2048);
     const sc = this.key.shadow.camera;
     sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF; sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF; sc.near = 1; sc.far = 400;
     this.key.shadow.bias = -0.0004;
@@ -462,7 +463,7 @@ export class WorldScene {
       const lt: LoadedTile = { key, group: new THREE.Group(), textures: [], materials: [] };
       if (signTex) {
         signTex.colorSpace = THREE.SRGBColorSpace;
-        signTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+        signTex.anisotropy = Math.min(this.hiEnd ? 16 : 8, this.renderer.capabilities.getMaxAnisotropy());
         lt.textures.push(signTex);
       }
       let orthoTex: THREE.Texture | null = null;
@@ -479,7 +480,7 @@ export class WorldScene {
           ortho.needsUpdate = true;
         }
         ortho.colorSpace = THREE.SRGBColorSpace;
-        ortho.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+        ortho.anisotropy = Math.min(this.hiEnd ? 16 : 8, this.renderer.capabilities.getMaxAnisotropy());
         ortho.wrapS = ortho.wrapT = THREE.ClampToEdgeWrapping;
         orthoTex = ortho;
         lt.textures.push(ortho);
@@ -1517,12 +1518,15 @@ export class WorldScene {
     if (this.bloom) this.bloom.enabled = post;
     this.applyFogRange();
     this.lowU.value = q >= 3 ? 1 : 0;
+    const ss = q === 0 && this.hiEnd ? 4096 : 2048;                                                  // mapa de sombras: 4096 solo en calidad 0 con tarjeta dedicada
+    if (this.key.shadow.mapSize.x !== ss) { this.key.shadow.mapSize.set(ss, ss); this.key.shadow.map?.dispose(); this.key.shadow.map = null; }
     this.shadowsOn = q < 4;                                                                           // 4: sin sombras del sol (se apagan los emisores, sin tocar los programas: no hay recompilación)
     this.applyShadowFlags(this.scene);
     this.lodTick = 0;                                                                                 // recalcula ya el nivel de detalle por distancia
   }
 
   private shadowsOn = true;
+  private hiEnd = false;
   /** 1 en los niveles de calidad bajos (≥3): los shaders omiten detalle fino (grietas del asfalto, relieve de fachadas). Es un uniform: no recompila nada. 0 = calidad completa, idéntica a la de siempre. */
   private lowU = { value: 0 };
   /** Activa o desactiva el MSAA ×4 de los buffers del postproceso (sin tocar ningún shader). */
