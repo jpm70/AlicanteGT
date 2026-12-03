@@ -105,26 +105,34 @@ export function buildPedGeometry(): THREE.BufferGeometry {
   const P: THREE.BufferGeometry[] = [];
   const HIP = 0.9, KNEE = 0.5, SHOULDER = 1.46, ELBOW = 1.2;
   for (const [x, limb] of [[-0.1, 1], [0.1, -1]] as [number, number][]) {
-    P.push(part(new THREE.CylinderGeometry(0.083, 0.068, 0.42, 8).translate(x, 0.71, 0), 0, { part: 2, kind: 2, limb, pivot: HIP }));                    // muslo
-    P.push(part(new THREE.CylinderGeometry(0.064, 0.05, 0.42, 8).translate(x, 0.29, 0), 0, { part: 3, kind: 3, limb, pivot: HIP }));                    // pantorrilla
-    P.push(part(new THREE.BoxGeometry(0.11, 0.07, 0.25).translate(x, 0.035, 0.05), 0x1b1b1d, { part: 8, kind: 3, limb, pivot: HIP }));                      // zapato (zapatilla blanca u oscuro según el peatón)
+    P.push(part(new THREE.CylinderGeometry(0.083, 0.068, 0.42, 14).translate(x, 0.71, 0), 0, { part: 2, kind: 2, limb, pivot: HIP }));                    // muslo
+    P.push(part(new THREE.CylinderGeometry(0.064, 0.05, 0.42, 14).translate(x, 0.29, 0), 0, { part: 3, kind: 3, limb, pivot: HIP }));                    // pantorrilla
+    P.push(part(new THREE.SphereGeometry(0.06, 12, 9).scale(0.95, 0.68, 2.15).translate(x, 0.04, 0.05), 0x1b1b1d, { part: 8, kind: 3, limb, pivot: HIP }));                      // zapato (zapatilla blanca u oscuro según el peatón)
   }
-  P.push(part(new THREE.CylinderGeometry(0.2, 0.17, 0.6, 10).scale(1, 1, 0.62).translate(0, 1.2, 0), 0, { part: 1 }));                                   // torso
-  P.push(part(new THREE.CylinderGeometry(0.18, 0.19, 0.22, 10).scale(1, 1, 0.64).translate(0, 0.96, 0), 0, { part: 2 }));                                // cadera
-  P.push(part(new THREE.CylinderGeometry(0.205, 0.215, 0.24, 10).scale(1, 1, 0.66).translate(0, 1.0, 0), 0x2a2a30, { part: 1, gate: F.JACKET + 1 }));   // bajo de la chaqueta
+  P.push(part(new THREE.CylinderGeometry(0.2, 0.17, 0.6, 20, 3).scale(1, 1, 0.62).translate(0, 1.2, 0), 0, { part: 1 }));                                   // torso
+  P.push(part(new THREE.CylinderGeometry(0.18, 0.19, 0.22, 18).scale(1, 1, 0.64).translate(0, 0.96, 0), 0, { part: 2 }));                                // cadera
+  P.push(part(new THREE.CylinderGeometry(0.205, 0.215, 0.24, 18).scale(1, 1, 0.66).translate(0, 1.0, 0), 0x2a2a30, { part: 1, gate: F.JACKET + 1 }));   // bajo de la chaqueta
   for (const [x, limb] of [[-0.265, -1], [0.265, 1]] as [number, number][]) {
-    P.push(part(new THREE.CylinderGeometry(0.052, 0.046, 0.3, 7).translate(x, 1.31, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                 // brazo
-    P.push(part(new THREE.CylinderGeometry(0.046, 0.04, 0.27, 7).translate(x, 1.06, 0), 0, { part: 7, kind: 4, limb, pivot: SHOULDER }));               // antebrazo
-    P.push(part(new THREE.SphereGeometry(0.052, 7, 6).translate(x, 0.9, 0), 0, { part: 5, kind: 4, limb, pivot: SHOULDER }));                           // mano
+    P.push(part(new THREE.CylinderGeometry(0.052, 0.046, 0.3, 12).translate(x, 1.31, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                 // brazo
+    P.push(part(new THREE.CylinderGeometry(0.046, 0.04, 0.27, 12).translate(x, 1.06, 0), 0, { part: 7, kind: 4, limb, pivot: SHOULDER }));               // antebrazo
+    P.push(part(new THREE.SphereGeometry(0.052, 12, 9).translate(x, 0.9, 0), 0, { part: 5, kind: 4, limb, pivot: SHOULDER }));                           // mano
   }
+  for (const [x, limb] of [[-0.255, -1], [0.255, 1]] as [number, number][])
+    P.push(part(new THREE.SphereGeometry(0.062, 12, 9).translate(x, 1.45, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                              // hombro: tapa la junta entre torso y brazo
   P.push(part(new THREE.BoxGeometry(0.06, 0.12, 0.02).translate(0.265, 0.95, 0.07), 0x15171b, { kind: 4, limb: 1, pivot: SHOULDER, gate: F.PHONE + 1 }));  // móvil
   // faldas
   P.push(part(new THREE.CylinderGeometry(0.19, 0.27, 0.36, 12).translate(0, 0.72, 0), 0, { part: 2, gate: F.SKIRT + 1 }));
   // cabeza y cuello
-  P.push(part(new THREE.CylinderGeometry(0.045, 0.05, 0.1, 7).translate(0, 1.56, 0), 0, { part: 5, head: 1 }));
-  P.push(part(new THREE.SphereGeometry(0.112, 12, 9).scale(0.95, 1.18, 1.05).translate(0, 1.67, 0), 0, { part: 5, head: 1 }));
-  P.push(part(new THREE.SphereGeometry(0.02, 5, 4).translate(0, 1.66, 0.12), 0, { part: 5, head: 1 }));                                                   // nariz
-  P.push(part(new THREE.SphereGeometry(0.119, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(1, 1.12, 1.12).translate(0, 1.69, -0.012), 0, { part: 4, head: 1 })); // pelo corto
+  P.push(part(new THREE.CylinderGeometry(0.045, 0.05, 0.1, 12).translate(0, 1.56, 0), 0, { part: 5, head: 1 }));
+  P.push(part(new THREE.SphereGeometry(0.112, 24, 16).scale(0.95, 1.18, 1.05).translate(0, 1.67, 0), 0, { part: 5, head: 1 }));
+  P.push(part(new THREE.SphereGeometry(0.02, 8, 6).translate(0, 1.66, 0.12), 0, { part: 5, head: 1 }));                                                   // nariz
+  for (const sx of [-1, 1]) {
+    P.push(part(new THREE.SphereGeometry(0.016, 8, 6).scale(1, 1.15, 0.6).translate(sx * 0.042, 1.688, 0.104), 0x14100d, { head: 1 }));                       // ojo
+    P.push(part(new THREE.BoxGeometry(0.044, 0.008, 0.012).translate(sx * 0.044, 1.715, 0.1), 0x2b2118, { head: 1 }));                                       // ceja
+    P.push(part(new THREE.SphereGeometry(0.026, 8, 6).scale(0.5, 1, 0.8).translate(sx * 0.108, 1.665, 0), 0, { part: 5, head: 1 }));                           // oreja
+  }
+  P.push(part(new THREE.BoxGeometry(0.04, 0.007, 0.01).translate(0, 1.627, 0.111), 0x7a3b3b, { head: 1 }));                                                     // boca
+  P.push(part(new THREE.SphereGeometry(0.119, 24, 11, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(1, 1.14, 1.075).translate(0, 1.69, -0.02), 0, { part: 4, head: 1 })); // pelo corto: línea del pelo alta, la cara queda a la vista
   P.push(part(new THREE.BoxGeometry(0.2, 0.26, 0.09).translate(0, 1.6, -0.1), 0, { part: 4, head: 1, gate: F.LONG_HAIR + 1 }));                          // pelo largo
   P.push(part(new THREE.SphereGeometry(0.068, 8, 6).translate(0, 1.745, -0.125), 0, { part: 4, head: 1, gate: F.BUN + 1 }));                              // moño
   P.push(part(new THREE.SphereGeometry(0.122, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(1, 0.95, 1.08).translate(0, 1.69, -0.008), 0, { part: 6, head: 1, gate: F.BEANIE + 1 }));   // gorro de lana
