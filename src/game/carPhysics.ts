@@ -46,6 +46,7 @@ export function createInitialCarState(
     latAccel: 0,
     shake: 0,
     damage: 0,
+    dmgZ: [0, 0, 0, 0],
   };
 }
 
