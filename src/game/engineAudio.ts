@@ -2,7 +2,11 @@
  * 100% Procedural Web Audio V8 sports car engine & tire-screech synthesizer.
  * Zero external audio files; gracefully unlocks on user gesture.
  */
+import { Ambience, Radio } from './ambience';
+
 export class EngineAudioSynth {
+  private amb: Ambience | null = null;
+  private radio: Radio | null = null;
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private oscPrimary: OscillatorNode | null = null;
@@ -138,6 +142,8 @@ export class EngineAudioSynth {
     this.ctx = ctx;
     if (this.rainWanted) rainGain.gain.value = 0.22;
     this.masterGain = masterGain;
+    this.amb = new Ambience(ctx, masterGain);
+    this.radio = new Radio(ctx, masterGain);
     this.oscPrimary = oscPrimary;
     this.oscHarmonic = oscHarmonic;
     this.engineFilter = engineFilter;
@@ -200,6 +206,12 @@ export class EngineAudioSynth {
     if (!this.enabled || !this.ctx || !this.scrapeGain) return;
     this.scrapeGain.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.16, this.ctx.currentTime, 0.04);
   }
+
+  /** Ambiente (gaviotas, gente, campanas, obras) según la posición local del coche. */
+  public ambience(dt: number, x: number, z: number, raining: boolean): void { if (this.enabled) this.amb?.update(dt, x, z, raining); }
+
+  /** Cambia de emisora (Costa FM → Ghost Synthwave → Clásica → apagada). Devuelve el nombre o null si se apaga; undefined si no hay audio. */
+  public nextStation(): string | null | undefined { return this.enabled ? this.radio?.next() : undefined; }
 
   /** Sirena: distancia (m) a la patrulla más cercana; Infinity la apaga. */
   public siren(dist: number): void {
