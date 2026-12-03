@@ -111,7 +111,7 @@ export const RacingHud: React.FC<RacingHudProps> = ({
         >
           <div className="flex items-baseline gap-3">
             <h1 className="font-display text-lg font-bold tracking-tight whitespace-nowrap sm:text-xl">
-              Alicante GT
+              GTA Alicante
             </h1>
             <span
               className={`font-telemetry text-xs whitespace-nowrap ${
