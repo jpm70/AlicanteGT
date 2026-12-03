@@ -1225,6 +1225,58 @@ def build_tile(args):
                                      nn_, STONE[hb_ % len(STONE)])
                     det.quad([(p0[0], hr_ + hw_ - 0.4, p0[1]), (p1[0], hr_ + hw_ - 0.4, p1[1]), (p1[0] + nx_ * 0.5 * sd, hr_ + hw_ - 0.4, p1[1] + nz_ * 0.5 * sd), (p0[0] + nx_ * 0.5 * sd, hr_ + hw_ - 0.4, p0[1] + nz_ * 0.5 * sd)],
                              (0.0, 1.0, 0.0), [206, 192, 164, 255])                                                       # coronación
+    # --- Av. de Villajoyosa bajo la cantera (referencias: capturas de Street View del usuario): muro bajo de piedra irregular al pie del talud con postes naranja sobre él,
+    # y en el lado del mar un murete color arena con barandilla blanca. El talud solo se reconoce por el relieve: ≥ 6 m de subida a 12 m del bordillo. ---
+    VJ_STONE = ([150, 140, 130, 255], [132, 124, 116, 255], [166, 154, 142, 255], [118, 110, 102, 255], [158, 146, 134, 255], [140, 132, 122, 255])
+    vj_parts = []
+    vj_roads = [r_ for r_ in road_lines if "Vila Joiosa" in (r_.get("nm") or "") and r_["k"] in ("secondary", "primary")]
+    for r in vj_roads:
+        pw = r["p"]
+        for i in range(len(pw) - 1):
+            ax_, az_ = pw[i]; bx_, bz_ = pw[i + 1]; L_ = math.hypot(bx_ - ax_, bz_ - az_)
+            if L_ < 0.5: continue
+            fx_, fz_ = (bx_ - ax_) / L_, (bz_ - az_) / L_; nx_, nz_ = -fz_, fx_
+            nb = max(1, int(L_ // 1.8))
+            for k_ in range(nb):
+                t0, t1 = k_ / nb, (k_ + 1) / nb; tm = (t0 + t1) / 2
+                cxm, czm = ax_ + (bx_ - ax_) * tm, az_ + (bz_ - az_) * tm
+                if not (x0 <= cxm < x1 and z0 <= czm < z1): continue
+                hr_ = float(hf(cxm, czm))
+                for sd in (1, -1):
+                    # ¿otra calzada de la avenida entre este punto y el borde (o pegada)? entonces no es el borde de esta calzada
+                    off = r["w"] / 2 + 1.5
+                    q0 = (ax_ + (bx_ - ax_) * t0 + nx_ * off * sd, az_ + (bz_ - az_) * t0 + nz_ * off * sd)
+                    q1 = (ax_ + (bx_ - ax_) * t1 + nx_ * off * sd, az_ + (bz_ - az_) * t1 + nz_ * off * sd)
+                    mx_, mz_ = (q0[0] + q1[0]) / 2, (q0[1] + q1[1]) / 2
+                    if any(o_ is not r and any(_seg_dist(mx_ + nx_ * sd * d_, mz_ + nz_ * sd * d_, o_["p"][m_], o_["p"][m_ + 1]) < o_["w"] / 2 + 2.0 for m_ in range(len(o_["p"]) - 1)) for o_ in vj_roads for d_ in (0.0, 5.0, 10.0)): continue
+                    rise = float(hf(mx_ + nx_ * sd * 12.0, mz_ + nz_ * sd * 12.0)) - hr_
+                    if rise >= 6.0:                                                                                                    # lado del talud: muro de piedra con postes
+                        g0 = float(hf(q0[0], q0[1])) - 0.3; g1 = float(hf(q1[0], q1[1])) - 0.3; top_ = hr_ + 2.4; nn_ = (-nx_ * sd, 0.0, -nz_ * sd)
+                        det.quad([(q0[0], g0, q0[1]), (q1[0], g1, q1[1]), (q1[0], top_, q1[1]), (q0[0], top_, q0[1])], nn_, [78, 72, 66, 255])
+                        rows_ = max(4, int(round((top_ - min(g0, g1)) / 0.45)))
+                        for j_ in range(rows_):
+                            f0, f1 = (j_ + 0.06) / rows_, (j_ + 0.94) / rows_
+                            hj_ = int(hashlib.md5(f"v{round(mx_ * 3)}_{round(mz_ * 3)}_{j_}".encode()).hexdigest()[:8], 16)
+                            cut_ = 0.25 + ((hj_ % 100) / 100.0) * 0.5
+                            for bi_, (ua, ub) in enumerate(((0.015, cut_ - 0.015), (cut_ + 0.015, 0.985))):
+                                hb_ = (hj_ >> (4 + bi_ * 3)) % 97; ox_, oz_ = -nx_ * sd * 0.04, -nz_ * sd * 0.04
+                                ya0, yb0 = g0 + (g1 - g0) * ua, g0 + (g1 - g0) * ub
+                                xa_, za_ = q0[0] + (q1[0] - q0[0]) * ua + ox_, q0[1] + (q1[1] - q0[1]) * ua + oz_
+                                xb_, zb_ = q0[0] + (q1[0] - q0[0]) * ub + ox_, q0[1] + (q1[1] - q0[1]) * ub + oz_
+                                det.quad([(xa_, ya0 + (top_ - ya0) * f0, za_), (xb_, yb0 + (top_ - yb0) * f0, zb_), (xb_, yb0 + (top_ - yb0) * f1, zb_), (xa_, ya0 + (top_ - ya0) * f1, za_)], nn_, VJ_STONE[hb_ % len(VJ_STONE)])
+                        det.quad([(q0[0], top_, q0[1]), (q1[0], top_, q1[1]), (q1[0] + nx_ * 0.5 * sd, top_, q1[1] + nz_ * 0.5 * sd), (q0[0] + nx_ * 0.5 * sd, top_, q0[1] + nz_ * 0.5 * sd)], (0.0, 1.0, 0.0), [168, 156, 140, 255])
+                        if k_ % 2 == 0:                                                                                                  # postes naranja (cada ~3,6 m) sobre el muro
+                            px_, pz_ = mx_ + nx_ * sd * 0.25, mz_ + nz_ * sd * 0.25
+                            vj_parts.append(box_at(px_, pz_, top_, top_ + 2.6, 0.26, 0.26, -math.atan2(fz_, fx_), hexrgb(0xb8582c)))
+                    elif rise <= -3.0:                                                                                                   # lado del mar: murete arena + barandilla blanca al borde de la acera
+                        d2 = r["w"] / 2 + 8.2
+                        bx0 = ax_ + (bx_ - ax_) * tm + nx_ * d2 * sd; bz0 = az_ + (bz_ - az_) * tm + nz_ * d2 * sd
+                        gb = float(hf(bx0, bz0))
+                        vj_parts.append(box_at(bx0, bz0, gb - 0.4, gb + 1.0, L_ / nb + 0.05, 0.4, -math.atan2(fz_, fx_), hexrgb(0xe0b98a)))               # murete
+                        vj_parts.append(box_at(bx0, bz0, gb + 1.0, gb + 1.08, L_ / nb + 0.05, 0.06, -math.atan2(fz_, fx_), hexrgb(0xf2f2f0)))             # pasamanos
+                        if k_ % 2 == 0: vj_parts.append(box_at(bx0, bz0, gb + 1.0, gb + 1.55, 0.05, 0.05, -math.atan2(fz_, fx_), hexrgb(0xf2f2f0)))        # montante
+                        vj_parts.append(box_at(bx0, bz0, gb + 1.35, gb + 1.41, L_ / nb + 0.05, 0.04, -math.atan2(fz_, fx_), hexrgb(0xf2f2f0)))           # barra alta
+    if vj_parts: det.add_parts(vj_parts)
     # --- Av. Jovellanos / Jaume II: mediana con jardinera de hormigón y seto; en la playa del Postiguet, barrera de hormigón junto al tranvía, seto y barandilla azul ---
     jov_obst = []; jparts = []
     fam_roads = [r_ for r_ in road_lines if any(k_ in (r_.get("nm") or "") for k_ in ("Jovellanos", "Jaume II", "Jaime II")) and r_["k"] in ("primary", "secondary")]
@@ -1818,6 +1870,7 @@ def build_tile(args):
 
     # --- muros de piedra (OSM: contención, murallas, muros altos) y escaleras (highway=steps) ---
     wall_obst = []
+    WALL_STONES = ([150, 140, 130, 255], [132, 124, 116, 255], [166, 154, 142, 255], [118, 110, 102, 255], [158, 146, 134, 255], [140, 132, 122, 255])
     STONE = [178, 160, 128, 255]; STONE_TOP = [206, 192, 160, 255]; PLASTER = [222, 212, 196, 255]; TREAD = [204, 200, 190, 255]; RISER = [170, 166, 156, 255]
 
     def height_tag(t):
@@ -1853,10 +1906,31 @@ def build_tile(args):
             L = math.hypot(xb - xa, zb - za)
             if L < 0.2: continue
             h = th / 2
+            stone_blocks = kind == "wall" and col is STONE and L >= 0.8                                                       # muro de piedra: sillarejo irregular gris en vez de un plano liso
             for sd in (1, -1):
+                if stone_blocks:
+                    p0_ = (xa + nxa * h * sd, za + nza * h * sd); p1_ = (xb + nxb * h * sd, zb + nzb * h * sd)
+                    det.quad([(p0_[0], ba, p0_[1]), (p1_[0], bb, p1_[1]), (p1_[0], tb, p1_[1]), (p0_[0], ta, p0_[1])], (nxa * sd, 0.0, nza * sd), [78, 72, 66, 255])
+                    rows_ = max(3, int(round((min(ta, tb) - max(ba, bb)) / 0.45)))
+                    for j_ in range(rows_):
+                        f0, f1 = (j_ + 0.06) / rows_, (j_ + 0.94) / rows_
+                        hj_ = int(hashlib.md5(f"s{round(xa * 3)}_{round(za * 3)}_{j_}_{sd}".encode()).hexdigest()[:8], 16)
+                        cut_ = 0.25 + ((hj_ % 100) / 100.0) * 0.5
+                        for bi_, (ua, ub) in enumerate(((0.015, cut_ - 0.015), (cut_ + 0.015, 0.985))):
+                            hb_ = (hj_ >> (4 + bi_ * 3)) % 97; ox_, oz_ = nxa * sd * 0.03, nza * sd * 0.03
+                            ya0, yb0 = ba + (bb - ba) * ua, ba + (bb - ba) * ub; yta, ytb = ta + (tb - ta) * ua, ta + (tb - ta) * ub
+                            xa_, za_ = p0_[0] + (p1_[0] - p0_[0]) * ua + ox_, p0_[1] + (p1_[1] - p0_[1]) * ua + oz_
+                            xb_, zb_ = p0_[0] + (p1_[0] - p0_[0]) * ub + ox_, p0_[1] + (p1_[1] - p0_[1]) * ub + oz_
+                            det.quad([(xa_, ya0 + (yta - ya0) * f0, za_), (xb_, yb0 + (ytb - yb0) * f0, zb_), (xb_, yb0 + (ytb - yb0) * f1, zb_), (xa_, ya0 + (yta - ya0) * f1, za_)],
+                                     (nxa * sd, 0.0, nza * sd), WALL_STONES[hb_ % len(WALL_STONES)])
+                    continue
                 det.quad([(xa + nxa * h * sd, ba, za + nza * h * sd), (xb + nxb * h * sd, bb, zb + nzb * h * sd),
                           (xb + nxb * h * sd, tb, zb + nzb * h * sd), (xa + nxa * h * sd, ta, za + nza * h * sd)], (nxa * sd, 0.0, nza * sd), col)
             det.quad([(xa + nxa * h, ta, za + nza * h), (xb + nxb * h, tb, zb + nzb * h), (xb - nxb * h, tb, zb - nzb * h), (xa - nxa * h, ta, za - nza * h)], (0.0, 1.0, 0.0), STONE_TOP)
+            if stone_blocks and max(float(hf(mx + nxa * 12.0, mz + nza * 12.0)), float(hf(mx - nxa * 12.0, mz - nza * 12.0))) - float(hf(mx, mz)) >= 6.0:       # al pie de un talud: postes naranja sobre el muro
+                for q_ in range(max(1, int(L // 3.6))):
+                    tq = (q_ + 0.5) / max(1, int(L // 3.6)); qx_, qz_ = xa + (xb - xa) * tq, za + (zb - za) * tq
+                    det.add_parts([box_at(qx_, qz_, ta + (tb - ta) * tq, ta + (tb - ta) * tq + 2.6, 0.26, 0.26, -math.atan2(zb - za, xb - xa), hexrgb(0xb8582c))])
             ux, uz = (xb - xa) / L, (zb - za) / L
             wall_obst.append({"id": 0, "h": round(max(ta, tb) - min(ba, bb), 1), "p": [[round(xa + nxa * h * 1.2, 2), round(za + nza * h * 1.2, 2)], [round(xb + nxb * h * 1.2, 2), round(zb + nzb * h * 1.2, 2)],
                                                                                          [round(xb - nxb * h * 1.2, 2), round(zb - nzb * h * 1.2, 2)], [round(xa - nxa * h * 1.2, 2), round(za - nza * h * 1.2, 2)],

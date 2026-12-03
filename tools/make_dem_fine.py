@@ -255,6 +255,23 @@ for pid, pg, forced in areas:
     if not forced:                                                      # una plaza no inclina la calzada que la bordea: los nodos de calle conservan su cota
         wt = np.where(inside, wt, wt * (1.0 - np.clip(Wmax[j0:j1 + 1, i0:i1 + 1], 0.0, 1.0)))
     out[j0:j1 + 1, i0:i1 + 1] = sub * (1 - wt) + target * wt; nplz += 1
+# --- Av. de Villajoyosa bajo la cantera: la plataforma del lado mar (calzada + acera + paseo hasta la barandilla) es llana; el MDE de 25 m la deja caer ---
+# Solo se SUBEN nodos (nunca se baja el talud) y solo en el tramo de la tesela 2_-2 (x 2250-2700), para no desajustar las demás teselas.
+if 19786042 in ways:
+    _w, _pts = ways[19786042]; _P = np.array(_pts); _seg = np.hypot(*np.diff(_P, axis=0).T); _cum = np.concatenate([[0], np.cumsum(_seg)])
+    _s = np.linspace(0, _cum[-1], max(2, int(_cum[-1] / 3.0) + 1)); _ax = np.interp(_s, _cum, _P[:, 0]); _az = np.interp(_s, _cum, _P[:, 1])
+    _keep = (_ax > 2250) & (_ax < 2700); _ax, _az = _ax[_keep], _az[_keep]
+    _gi = np.clip(np.round((_ax - X0) / F).astype(int), 0, nx_ - 1); _gj = np.clip(np.round((_az - Z0) / F).astype(int), 0, nz_ - 1)
+    _hax = out[_gj, _gi]                                        # cota de la calzada (ya llana)
+    HWP, BP = 17.0, 10.0
+    for _ox in range(-4, 5):
+        for _oz in range(-4, 5):
+            ii = np.clip(_gi + _ox, 0, nx_ - 1); jj = np.clip(_gj + _oz, 0, nz_ - 1)
+            dd = np.hypot(X0 + ii * F - _ax, Z0 + jj * F - _az)
+            wt = np.clip(1.0 - (dd - HWP) / BP, 0.0, 1.0); wt = wt * wt * (3 - 2 * wt)
+            tgt_ = out[jj, ii] * (1 - wt) + _hax * wt
+            for a_, b_, t_, h_ in zip(jj, ii, tgt_, _hax):
+                if t_ > out[a_, b_] and out[a_, b_] < h_ + 0.01: out[a_, b_] = t_
 print(nplz, "plazas aplanadas", flush=True)
 print("nodos aplanados:", int((Wmax > 0.5).sum()), "de", out.size, "; cambio máx", float(np.abs(out - base).max()), "m", flush=True)
 np.savez_compressed(D + "dem_fine.npz", x0=X0, z0=Z0, step=F, H=out.astype(np.float32))
