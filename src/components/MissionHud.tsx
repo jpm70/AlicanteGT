@@ -9,7 +9,7 @@ export function MissionPanel({ open, money, onPick, onClose }: PanelProps) {
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}>
-      <div role="dialog" aria-label="Misiones" className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0b1220]/95 p-5 text-white shadow-2xl">
+      <div role="dialog" aria-label="Misiones" className="max-h-[88vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/15 bg-[#0b1220]/95 p-5 text-white shadow-2xl">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-xl font-bold">Misiones</h2>
           <div className="flex items-center gap-3">
@@ -37,7 +37,7 @@ interface HudProps { m: Mission; distM: number; relDeg: number; stars: number; o
 export function MissionHud({ m, distM, relDeg, onCancel }: HudProps) {
   const info = MISSION_INFO[m.kind];
   const left = m.limitMs ? Math.max(0, m.limitMs - m.stageMs) : null;
-  const goal = m.kind === 'escape' ? 'Aléjate de los coches patrulla' : m.stage === 'pickup' ? `Recoger en ${m.target?.n}` : m.kind === 'checkpoints' ? `Punto ${m.total - m.queue.length + 1}/${m.total}` : `Entregar en ${m.target?.n}`;
+  const goal = m.kind === 'escape' ? 'Aléjate de los coches patrulla' : m.kind === 'tour' ? `Parada ${m.total - m.queue.length + 1}/${m.total}: ${m.target?.n}` : m.stage === 'pickup' ? (m.kind === 'urgencia' ? `Recoger al herido en ${m.target?.n}` : `Recoger en ${m.target?.n}`) : m.kind === 'checkpoints' ? `Punto ${m.total - m.queue.length + 1}/${m.total}` : m.kind === 'urgencia' ? `Hospital: ${m.target?.n}` : `Entregar en ${m.target?.n}`;
   return (
     <div className="pointer-events-none fixed left-1/2 top-[7rem] z-30 flex -translate-x-1/2 items-stretch gap-2">
       <div className="flex items-center gap-3 rounded-xl border border-amber-400/40 bg-[#0b1220]/85 px-4 py-2 text-white shadow-lg backdrop-blur">
