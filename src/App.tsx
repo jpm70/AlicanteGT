@@ -470,10 +470,12 @@ export default function App() {
     let autoQ = qParam === null;
     const frameMs: number[] = [];
     let lastQChange = performance.now();
+    let lastUp = 0;
+    let upBackoff = 30000;
     qualityRef.current = {
-      cycle: () => { autoQ = false; const nq = ((worldRef.current?.quality ?? 0) + 1) % 5; worldRef.current?.setQuality(nq); perf.setNote(`calidad ${nq} (manual)`); },
+      cycle: () => { autoQ = false; const nq = ((worldRef.current?.quality ?? 0) + 1) % 7; worldRef.current?.setQuality(nq); perf.setNote(`calidad ${nq} (manual)`); },
     };
-    if (qParam !== null) { const q0 = Math.max(0, Math.min(4, Number(qParam) || 0)); world.setQuality(q0); perf.setNote(`calidad ${q0} (fija)`); }
+    if (qParam !== null) { const q0 = Math.max(0, Math.min(6, Number(qParam) || 0)); world.setQuality(q0); perf.setNote(`calidad ${q0} (fija)`); }
     let lastHudUpdate = 0;
     let lastCrash = 0;
 
@@ -523,10 +525,15 @@ export default function App() {
       // calidad adaptativa: si los fotogramas van lentos (media recortada > 32 ms durante unos segundos y sin cargar teselas), baja un nivel
       if (autoQ && ph !== 'menu' && !document.hidden) {
         frameMs.push(rawMs); if (frameMs.length > 90) frameMs.shift();
-        if (frameMs.length >= 60 && !world.isStreaming() && now - lastQChange > 4000 && world.quality < 4) {
+        if (frameMs.length >= 60 && !world.isStreaming() && now - lastQChange > 4000) {
           const sorted = [...frameMs].sort((a, b) => a - b).slice(0, Math.floor(frameMs.length * 0.8));
           const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;
-          if (avg > 32) { world.setQuality(world.quality + 1); perf.setNote(`calidad ${world.quality} (auto: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; frameMs.length = 0; }
+          if (avg > 32 && world.quality < 6) {
+            world.setQuality(world.quality + 1); perf.setNote(`calidad ${world.quality} (auto ↓: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; frameMs.length = 0;
+            if (now - lastUp < 12000) upBackoff = Math.min(240000, upBackoff * 2);          // si al subir volvió a ir lento, espera más antes de intentarlo otra vez
+          } else if (avg < 20 && world.quality > 0 && frameMs.length >= 90 && now - lastQChange > upBackoff) {
+            world.setQuality(world.quality - 1); perf.setNote(`calidad ${world.quality} (auto ↑: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; lastUp = now; frameMs.length = 0;   // si hay margen, recupera calidad
+          }
         }
       }
 

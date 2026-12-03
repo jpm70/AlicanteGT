@@ -1,6 +1,6 @@
 /** Contador de rendimiento en pantalla (tecla P, o ?fps=1): fps, tiempo de fotograma medio y peor, tirones, tareas largas del hilo principal y carga de la escena.
  *  Está pensado para medir en el equipo real del jugador y saber si los tirones vienen de la GPU, de cargar teselas o de otra cosa. */
-export interface PerfExtra { calls: number; tris: number; geos: number; tex: number; tiles: number; loading: number }
+export interface PerfExtra { calls: number; tris: number; geos: number; tex: number; tiles: number; loading: number; gpuMs: number; cpuMs: number }
 
 export class PerfHud {
   private el: HTMLDivElement;
@@ -42,6 +42,7 @@ export class PerfHud {
       `tareas largas 10 s: ${lt}${lt ? ` (máx ${ltMax.toFixed(0)} ms)` : ''}\n` +
       (this.note ? `${this.note}
 ` : '') +
+      (extra ? `GPU ${extra.gpuMs >= 0 ? extra.gpuMs.toFixed(1) + ' ms' : 'n/d'} · CPU (envío) ${extra.cpuMs.toFixed(1)} ms\n` : '') +
       (extra ? `llamadas ${extra.calls} · tris ${(extra.tris / 1000).toFixed(0)} k\ngeom ${extra.geos} · tex ${extra.tex}\nteselas ${extra.tiles}${extra.loading ? ` (cargando ${extra.loading})` : ''}` : '');
   }
   dispose() { this.el.remove(); }

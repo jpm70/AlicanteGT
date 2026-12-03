@@ -181,7 +181,7 @@ export class WorldScene {
     uMid: { value: new THREE.Color(0x86bdea) },
     uHorizon: { value: new THREE.Color(0xd2e8f6) },
     uTime: { value: 0 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(0xfff1d0) }, uCover: { value: 0.5 },
-    uCloudLit: { value: new THREE.Color(1, 1, 1) }, uCloudShade: { value: new THREE.Color(0.62, 0.68, 0.8) },
+    uCloudLit: { value: new THREE.Color(1, 1, 1) }, uCloudShade: { value: new THREE.Color(0.62, 0.68, 0.8) }, uCloudQ: { value: 2 },
   };
   private clouds: { sprite: THREE.Sprite; ox: number; oz: number; alt: number; seed: number }[] = [];
   private sunSprite: THREE.Sprite | null = null;
@@ -1142,11 +1142,11 @@ export class WorldScene {
         uniforms: this.skyU,
         side: THREE.BackSide,
         depthWrite: false,
-        depthTest: false,
+        depthTest: true,                                                                                  // se dibuja al final: solo se calculan los píxeles de cielo que no tapa nada
         fog: false,
         vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: `varying vec3 vDir; uniform vec3 uZenith; uniform vec3 uMid; uniform vec3 uHorizon;
-          uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uCover; uniform vec3 uCloudLit; uniform vec3 uCloudShade;
+          uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uCover; uniform vec3 uCloudLit; uniform vec3 uCloudShade; uniform float uCloudQ;
           float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), f.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -1157,12 +1157,12 @@ export class WorldScene {
             vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.28, h)); c = mix(c, uZenith, smoothstep(0.22, 0.9, h));
             float sd = max(dot(dir, uSunDir), 0.0);
             c += uSunCol * (pow(sd, 6.0) * 0.12 + pow(sd, 48.0) * 0.28);                                           // dispersión alrededor del sol
-            if (dir.y > 0.01) {
+            if (dir.y > 0.01 && uCloudQ > 0.5) {                                                                     // uCloudQ: 0 sin nubes (calidades bajas), 1 una sola capa de ruido, 2 con relieve (dos capas)
               // capa de nubes proyectada sobre un plano alto: se acumulan hacia el horizonte (perspectiva) y se mueven con el viento
               vec2 uv = dir.xz / (dir.y + 0.10) * 0.55 + vec2(uTime * 0.006, uTime * 0.0025);
               float n = fbm(uv * 1.2);
               float cl = smoothstep(1.0 - uCover, 1.0 - uCover + 0.13, n) * smoothstep(0.0, 0.10, dir.y);
-              float nl = fbm(uv * 1.2 + uSunDir.xz * 0.16);                                                           // misma capa desplazada hacia el sol: da relieve (lado iluminado / sombra)
+              float nl = uCloudQ > 1.5 ? fbm(uv * 1.2 + uSunDir.xz * 0.16) : n - 0.06;                                // misma capa desplazada hacia el sol: da relieve (lado iluminado / sombra)
               float lit = clamp((n - nl) * 4.5 + 0.5, 0.0, 1.0);
               vec3 cc = mix(uCloudShade, uCloudLit, lit);
               cc += uSunCol * pow(sd, 10.0) * 0.55 * (1.0 - cl * 0.4);                                              // borde plateado hacia el sol
@@ -1175,7 +1175,7 @@ export class WorldScene {
       })
     );
     dome.frustumCulled = false;
-    dome.renderOrder = -1000;
+    dome.renderOrder = 100000;
     this.scene.add(dome);
     this.sky = dome;
 
@@ -1328,7 +1328,35 @@ export class WorldScene {
   isStreaming(): boolean { return this.loading.size > 0; }
 
   /** Cifras de la escena para el contador de rendimiento. */
-  perfInfo() { const i = this.renderer.info; return { calls: i.render.calls, tris: i.render.triangles, geos: i.memory.geometries, tex: i.memory.textures, tiles: this.tiles.size, loading: this.loading.size }; }
+  perfInfo() { const i = this.renderer.info; return { calls: i.render.calls, tris: i.render.triangles, geos: i.memory.geometries, tex: i.memory.textures, tiles: this.tiles.size, loading: this.loading.size, gpuMs: this.gpuMs, cpuMs: this.cpuDrawMs }; }
+
+  // Medición del tiempo real de GPU con EXT_disjoint_timer_query_webgl2 (si el navegador la ofrece): dice si el cuello de botella es la tarjeta gráfica o la CPU.
+  gpuMs = -1;
+  cpuDrawMs = 0;
+  private gpuExt: { ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }; gl: WebGL2RenderingContext } | null | undefined;
+  private gpuPending: WebGLQuery[] = [];
+  private gpuActive: WebGLQuery | null = null;
+  private gpuBegin() {
+    if (this.gpuExt === undefined) {
+      const gl = this.renderer.getContext() as WebGL2RenderingContext;
+      const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null;
+      this.gpuExt = ext ? { ext, gl } : null;
+    }
+    const g = this.gpuExt;
+    if (!g || this.gpuActive || this.gpuPending.length > 4) return;
+    const q = g.gl.createQuery(); if (!q) return;
+    g.gl.beginQuery(g.ext.TIME_ELAPSED_EXT, q); this.gpuActive = q;
+  }
+  private gpuEnd() {
+    const g = this.gpuExt; if (!g) return;
+    if (this.gpuActive) { g.gl.endQuery(g.ext.TIME_ELAPSED_EXT); this.gpuPending.push(this.gpuActive); this.gpuActive = null; }
+    const q = this.gpuPending[0];
+    if (q && g.gl.getQueryParameter(q, g.gl.QUERY_RESULT_AVAILABLE)) {
+      const disjoint = g.gl.getParameter(g.ext.GPU_DISJOINT_EXT);
+      if (!disjoint) { const ms = (g.gl.getQueryParameter(q, g.gl.QUERY_RESULT) as number) / 1e6; this.gpuMs = this.gpuMs < 0 ? ms : this.gpuMs + (ms - this.gpuMs) * 0.15; }
+      g.gl.deleteQuery(q); this.gpuPending.shift();
+    }
+  }
 
   /** Punto de calzada más cercano a (x, z) a menos de maxD metros (carril derecho) y rumbo en grados a lo largo de la vía (el más próximo a `prefDeg`; en vías de sentido único, el suyo).
    *  Solo conoce las vías de las teselas ya cargadas: devuelve null si no hay ninguna cerca. */
@@ -1401,11 +1429,12 @@ export class WorldScene {
   /** Nivel de calidad (0 = máxima … 4 = mínima). Lo baja solo el juego si los fps son bajos (App.tsx) o el jugador con la tecla Q. */
   quality = 0;
   setQuality(q: number) {
-    q = Math.max(0, Math.min(4, Math.round(q)));
+    q = Math.max(0, Math.min(6, Math.round(q)));
     if (q === this.quality) return;
     this.quality = q;
     const pr0 = Math.min(window.devicePixelRatio || 1, 2);
-    const pr = q >= 4 ? Math.min(0.75, pr0) : q >= 1 ? Math.min(1, pr0) : pr0;
+    const pr = q >= 6 ? 0.5 : q >= 5 ? 0.6 : q >= 4 ? Math.min(0.75, pr0) : q >= 1 ? Math.min(1, pr0) : pr0;
+    this.skyU.uCloudQ.value = q >= 3 ? 0 : q >= 1 ? 1 : 2;                                           // nubes: completas / una capa / sin nubes
     this.renderer.setPixelRatio(pr);
     this.composer?.setPixelRatio(pr);
     this.resize();
@@ -1438,7 +1467,7 @@ export class WorldScene {
       }
       if (lt.detail) lt.detail.visible = this.quality >= 4 ? false : dEdge < (this.quality >= 1 ? 350 : 650);
       if (lt.chunks) {                                                                                // trozos de malla: se descartan los lejanos (la niebla los disimula) y el mobiliario de calle más cerca aún
-        const R = [1800, 1300, 1000, 800, 600][this.quality], RD = this.quality >= 4 ? 0 : this.quality >= 1 ? 350 : 650;
+        const R = [1800, 1300, 1000, 800, 600, 450, 340][this.quality], RD = this.quality >= 4 ? 0 : this.quality >= 1 ? 350 : 650;
         for (const c of lt.chunks) { const d = Math.hypot(c.cx - px, c.cz - pz) - c.r; c.mesh.visible = c.detail ? d < RD : d < R; }
       }
     }
@@ -1567,8 +1596,12 @@ export class WorldScene {
     this.tickSky(p.x, p.z, dt);
     if (this.prof) this.mark('sky', t_sky);
     const t_draw = this.prof ? performance.now() : 0;
+    const tCpu0 = performance.now();
+    this.gpuBegin();
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
+    this.gpuEnd();
+    this.cpuDrawMs += (performance.now() - tCpu0 - this.cpuDrawMs) * 0.1;                           // tiempo de CPU que cuesta enviar el fotograma a la GPU
     if (this.prof) { this.mark('draw', t_draw); this.profFrames++; const i = this.renderer.info.render; this.prof.calls = i.calls; this.prof.tris = i.triangles; }
   }
 
