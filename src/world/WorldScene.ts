@@ -1043,9 +1043,9 @@ export class WorldScene {
       lt.group.add(im);
       return im;
     };
-    // farolas repartidas en una rejilla 3×3 (~333 m) por tesela: cada trozo se descarta por distancia en los niveles de calidad bajos (updateLod)
+    // farolas repartidas en una rejilla 2×2 (calidad 0–2, menos llamadas) o 3×3 (~333 m) por tesela: cada trozo se descarta por distancia en los niveles de calidad bajos (updateLod)
     const [ta, tb] = lt.key.split('_').map(Number);
-    const lx0 = ta * TILE, lz0 = tb * TILE, LNC = 3, LSZ = TILE / LNC;
+    const lx0 = ta * TILE, lz0 = tb * TILE, LNC = this.quality <= 2 ? 2 : 3, LSZ = TILE / LNC;
     const lcl = (v: number) => (v < 0 ? 0 : v >= LNC ? LNC - 1 : v);
     const lampGroups: [number, number][][] = Array.from({ length: LNC * LNC }, () => []);
     for (const [x, z] of poles) lampGroups[lcl(Math.floor((z - lz0) / LSZ)) * LNC + lcl(Math.floor((x - lx0) / LSZ))].push([x, z]);
