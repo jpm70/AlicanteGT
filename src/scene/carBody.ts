@@ -23,18 +23,30 @@ function spline2D(pts: [number, number][], samplesPerSeg: number): [number, numb
   return out;
 }
 
-/** Interpolación lineal por tramos de una tabla [z, valor]. */
+/** Interpolación de una tabla [z, valor] con cúbica de Hermite monótona (Fritsch-Carlson): pasa por los puntos, sin pendiente nula en cada nudo (antes el suavizado por tramo dejaba escalones en el capó) y sin pasarse de los valores vecinos. */
+const tangentCache = new WeakMap<[number, number][], number[]>();
 function lerpTable(tbl: [number, number][], z: number): number {
   if (z <= tbl[0][0]) return tbl[0][1];
-  for (let i = 1; i < tbl.length; i++) {
-    if (z <= tbl[i][0]) {
-      const [z0, v0] = tbl[i - 1], [z1, v1] = tbl[i];
-      const t = (z - z0) / (z1 - z0);
-      const s = t * t * (3 - 2 * t);   // suavizado
-      return v0 + (v1 - v0) * s;
+  const n = tbl.length;
+  if (z >= tbl[n - 1][0]) return tbl[n - 1][1];
+  let m = tangentCache.get(tbl);
+  if (!m) {
+    const d: number[] = [];
+    for (let i = 0; i < n - 1; i++) d.push((tbl[i + 1][1] - tbl[i][1]) / (tbl[i + 1][0] - tbl[i][0]));
+    m = [d[0]];
+    for (let i = 1; i < n - 1; i++) m.push(d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2);
+    m.push(d[n - 2]);
+    for (let i = 0; i < n - 1; i++) {                                                                       // limita las tangentes para que no haya rebasamiento
+      if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+      const a = m[i] / d[i], b = m[i + 1] / d[i], h = Math.hypot(a, b);
+      if (h > 3) { m[i] = (3 * a / h) * d[i]; m[i + 1] = (3 * b / h) * d[i]; }
     }
+    tangentCache.set(tbl, m);
   }
-  return tbl[tbl.length - 1][1];
+  let i = 0;
+  while (z > tbl[i + 1][0]) i++;
+  const [z0, v0] = tbl[i], [z1, v1] = tbl[i + 1], h = z1 - z0, t = (z - z0) / h, t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * v0 + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * v1 + (t3 - t2) * h * m[i + 1];
 }
 
 /** Construye una malla cerrada a partir de anillos (cada anillo = lista de puntos 3D con el mismo nº de puntos). */
