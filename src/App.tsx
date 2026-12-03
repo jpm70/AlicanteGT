@@ -527,11 +527,12 @@ export default function App() {
       // calidad adaptativa: si los fotogramas van lentos (media recortada > 32 ms durante unos segundos y sin cargar teselas), baja un nivel
       if (autoQ && ph !== 'menu' && !document.hidden) {
         frameMs.push(rawMs); if (frameMs.length > 90) frameMs.shift();
-        if (frameMs.length >= 60 && !world.isStreaming() && now - lastQChange > 4000) {
+        const veryBad = frameMs.length >= 30 && frameMs.reduce((a, b) => a + b, 0) / frameMs.length > 55;   // equipo muy justo: no esperes tanto
+        if ((frameMs.length >= 60 || veryBad) && !world.isStreaming() && now - lastQChange > (veryBad ? 2000 : 4000)) {
           const sorted = [...frameMs].sort((a, b) => a - b).slice(0, Math.floor(frameMs.length * 0.8));
           const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;
           if (avg > 38 && world.quality < 6) {
-            world.setQuality(world.quality + 1); perf.setNote(`calidad ${world.quality} (auto ↓: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; frameMs.length = 0;
+            world.setQuality(world.quality + (avg > 55 ? 2 : 1)); perf.setNote(`calidad ${world.quality} (auto ↓: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; frameMs.length = 0;
             if (now - lastUp < 12000) upBackoff = Math.min(240000, upBackoff * 2);          // si al subir volvió a ir lento, espera más antes de intentarlo otra vez
           } else if (avg < 24 && world.quality > 0 && frameMs.length >= 90 && now - lastQChange > upBackoff) {
             world.setQuality(world.quality - 1); perf.setNote(`calidad ${world.quality} (auto ↑: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; lastUp = now; frameMs.length = 0;   // si hay margen, recupera calidad

@@ -1374,7 +1374,7 @@ export class WorldScene {
     const mobile = /android|iphone|ipad|mobile/i.test(navigator.userAgent) || (window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900);
     if (mobile) return 3;
     if (/nvidia|geforce|rtx|gtx|radeon rx|radeon pro|arc a\d/.test(g)) return 0;
-    if (/intel|uhd|iris|radeon\(tm\)|radeon graphics|vega|apple|mali|adreno|powervr|r9 200|610m|660m|680m|740m|760m|780m/.test(g)) return 2;
+    if (/intel|uhd|iris|radeon\(tm\)|radeon graphics|vega|apple|mali|adreno|powervr|r9 200|610m|660m|680m|740m|760m|780m/.test(g)) return 3;
     return 0;
   }
 
