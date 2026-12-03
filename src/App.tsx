@@ -7,6 +7,8 @@ import { PlacesPanel, type Place } from './components/PlacesPanel';
 import { MiniMap } from './components/MiniMap';
 import { StartScreen } from './components/StartScreen';
 import { Countdown, FinishCard, RaceHud } from './components/RaceHud';
+import { MissionHud, MissionPanel } from './components/MissionHud';
+import { createMission, loadMoney, relBearing, saveMoney, stepMission, type Mission, type MissionKind } from './game/missions';
 import { bearingTo, distM, loadBest, loadMenu, routeKey, saveBest, saveMenu, startBearing } from './game/race';
 import {
   ALICANTE_LANDMARKS,
@@ -273,6 +275,7 @@ export default function App() {
     carStateRef.current = createInitialCarState(cfg.start.la, cfg.start.lo, resolveBearing(cfg));
     w.snapCamera();
     w.collision?.reset();
+    missionRef.current = null; setMissionHud(null);
     w.setDestination(cfg.dest ? toLocal(cfg.dest.la, cfg.dest.lo) : null);
     setChrono({ ms: 0, dist: 0, rel: 0 });
     setPhase(quick ? (cfg.dest ? 'racing' : 'free') : 'countdown');
@@ -307,6 +310,31 @@ export default function App() {
   const showToast = useCallback((m: string) => {
     setToast(m); window.clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
+  /** Misiones (J): taxi, reparto, contrarreloj y huida. Solo en conducción libre (sin carrera con meta). */
+  const missionRef = useRef<Mission | null>(null);
+  const missionPoliceRef = useRef<'busted' | 'escaped' | null>(null);
+  const prevSpeedRef = useRef(0);
+  const [missionHud, setMissionHud] = useState<{ m: Mission; dist: number; rel: number } | null>(null);
+  const [missionsOpen, setMissionsOpen] = useState(false);
+  const [money, setMoney] = useState(loadMoney);
+  const moneyRef = useRef(money);
+  const addMoney = useCallback((d: number) => { moneyRef.current = Math.max(0, moneyRef.current + d); saveMoney(moneyRef.current); setMoney(moneyRef.current); }, []);
+  const endMission = useCallback(() => { missionRef.current = null; setMissionHud(null); worldRef.current?.setDestination(null); }, []);
+  const setMissionTarget = useCallback((m: Mission) => { worldRef.current?.setDestination(m.target ? toLocal(m.target.la, m.target.lo) : null); }, []);
+  const startMission = useCallback((k: MissionKind) => {
+    const w = worldRef.current, st = carStateRef.current;
+    setMissionsOpen(false);
+    if (!w) return;
+    if (phaseRef.current !== 'free') { showToast('Las misiones se hacen en conducción libre (sin meta de carrera)'); return; }
+    const m = createMission(k, st, (places ?? []).map((p) => ({ n: p.n, la: p.la, lo: p.lo })));
+    if (!m) { showToast('No hay lugares suficientes cerca para esta misión'); return; }
+    missionRef.current = m; prevSpeedRef.current = st.speedMps; missionPoliceRef.current = null;
+    if (k === 'escape') { w.police.report(3.2); if (w.police.stars === 0) { missionRef.current = null; showToast('La policía te acaba de perder: espera un poco'); return; } }
+    setMissionTarget(m);
+    setMissionHud({ m, dist: 0, rel: 0 });
+    showToast(k === 'escape' ? '🚓 ¡La policía te persigue! Despístala' : `Misión: ${m.title}`);
+  }, [places, setMissionTarget, showToast]);
+
   const handleRepair = useCallback(() => {
     const st = carStateRef.current;
     if (repairRef.current) return;
@@ -441,6 +469,8 @@ export default function App() {
         setDockCollapsed((prev) => !prev);
       } else if (code === 'KeyM' && !e.repeat) {
         setMapOpen((o) => !o);                              // M: mapa grande
+      } else if (code === 'KeyJ' && !e.repeat) {
+        setMissionsOpen((o) => !o);                        // J: misiones
       } else if (code === 'KeyL' && !e.repeat) {
         setPlacesOpen((o) => !o);                          // L: lista de lugares
       } else if (code === 'KeyT' && !e.repeat) {
@@ -500,6 +530,7 @@ export default function App() {
     worldRef.current = world;
     world.onRedLight = () => showToast('🚦 Te has saltado un semáforo en rojo');
     world.onPolice = (e) => {
+      if (e) missionPoliceRef.current = e;
       if (e === 'busted') { showToast('🚓 ¡Te han detenido! Multa y a seguir'); const st = carStateRef.current; st.speedMps = 0; }
       else if (e === 'escaped') showToast('🚓 Has despistado a la policía');
     };
@@ -613,6 +644,20 @@ export default function App() {
         }
         audioRef.current?.scrape(!hard && impact > 0.005 && Math.abs(state.speedMps) > 3 ? Math.min(1, Math.abs(state.speedMps) / 25) : 0);
       }
+      {                                                     // misión activa
+        const mi = missionRef.current;
+        if (mi && ph === 'free') {
+          const acc = dt > 0 ? (state.speedMps - prevSpeedRef.current) / dt : 0; prevSpeedRef.current = state.speedMps;
+          const pev = missionPoliceRef.current; missionPoliceRef.current = null;
+          const prevTarget = mi.target;
+          const ev = stepMission(mi, { lat: state.lat, lng: state.lng, speedKmh: state.speedKmh, damage: state.damage, accel: acc }, dt * 1000, { stars: world.police.stars, ev: pev });
+          if (ev) {
+            if (ev.type === 'done') { addMoney(ev.reward); showToast(`✅ ${ev.msg} · +${ev.reward} €`); endMission(); }
+            else if (ev.type === 'fail') { addMoney(-ev.penalty); showToast(`❌ ${ev.msg}${ev.penalty ? ` · −${ev.penalty} €` : ''}`); endMission(); }
+            else { showToast(ev.msg); if (mi.target !== prevTarget) setMissionTarget(mi); }
+          }
+        }
+      }
       const dest = sessionRef.current?.dest ?? null;
       if (ph === 'racing' && dest && distM(state.lat, state.lng, dest.la, dest.lo) < FINISH_R) {
         const timeMs = now - raceRef.current.tStart;
@@ -654,6 +699,7 @@ export default function App() {
           rel = ((rel + 540) % 360) - 180;
           setChrono({ ms: now - raceRef.current.tStart, dist: distM(state.lat, state.lng, dest.la, dest.lo), rel });
         }
+        { const mi = missionRef.current; if (mi) setMissionHud({ m: { ...mi }, dist: mi.target ? distM(state.lat, state.lng, mi.target.la, mi.target.lo) : 0, rel: mi.target ? relBearing(state, mi.target) : 0 }); }
         setTelemetry({
           speedKmh: state.speedKmh,
           gear: state.gear,
@@ -796,6 +842,16 @@ export default function App() {
       >
         <span aria-hidden="true">📍</span> Lugares
       </button>
+      <button
+        type="button"
+        onClick={() => setMissionsOpen((o) => !o)}
+        className="fixed right-3 top-12 z-30 flex items-center gap-1.5 rounded-lg border border-white/20 bg-[#0b1220]/80 px-2.5 py-1.5 text-xs font-medium text-slate-100 shadow-lg backdrop-blur hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+        title="Misiones: taxi, reparto, contrarreloj y huida (J)"
+      >
+        <span aria-hidden="true">🎯</span> Misiones <span className="font-telemetry text-emerald-300">{money} €</span>
+      </button>
+      {missionHud && phase === 'free' && <MissionHud m={missionHud.m} distM={missionHud.dist} relDeg={missionHud.rel} stars={stars} onCancel={() => { endMission(); showToast('Misión cancelada'); }} />}
+      <MissionPanel open={missionsOpen && phase === 'free'} money={money} onPick={startMission} onClose={() => setMissionsOpen(false)} />
       <MiniMap carStateRef={carStateRef} places={places} expanded={mapOpen} onToggle={() => setMapOpen((o) => !o)} onGo={teleportToPlace} />
       <PlacesPanel open={placesOpen} places={places} from={{ lat: telemetry.lat, lng: telemetry.lng }} onClose={() => setPlacesOpen(false)} onGo={teleportToPlace} />
 
