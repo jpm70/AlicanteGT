@@ -278,9 +278,10 @@ function buildVariant(id: VariantId): VariantGeo {
   const NB = sp.bus ? 16 : 22;                                                                                          // más puntos por anillo: contorno más redondo
   const chrome: THREE.BufferGeometry[] = [];
   const K = sp.bus ? 1 : 2;                                                                                           // subdivisión de las estaciones (la carrocería sale más redondeada)
-  const rings = smoothPath(sp.st, K).map(([z, hw, yb, yt]) => squircle(NB, hw, (yt - yb) / 2, sp.bus || sp.van ? 4.2 : 3.2).map(([x, y]) => [x, (yt + yb) / 2 + y, z]));
+  const rings = smoothPath(sp.st, K).map(([z, hw, yb, yt]) => squircle(NB, hw, (yt - yb) / 2, sp.bus || sp.van ? 4.2 : 2.7).map(([x, y]) => [x, (yt + yb) / 2 + y, z]));
   paint.push(loft(rings, true, true));
-  const cr = smoothPath(sp.cab, K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : sp.van ? 3 : 2.4).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
+  const cabW = sp.bus || sp.van ? 1 : 0.9;                                                                           // el habitáculo de los turismos es más estrecho que la carrocería a la altura de la cintura
+  const cr = smoothPath(sp.cab.map(([y, zr, zf, hw]) => [y, zr, zf, hw * cabW] as [number, number, number, number]), K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : sp.van ? 3 : 2.4).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
   glass.push(loft(cr, false, false));
   const roofR = cr[cr.length - 1];
   paint.push(loft(sp.bus || sp.van ? [roofR, roofR.map(([x, y, z]) => [x * (sp.bus ? 0.98 : 0.96), y + 0.045, z])] : [roofR, roofR.map(([x, y, z]) => [x * 0.94, y + 0.04, z]), roofR.map(([x, y, z]) => [x * 0.72, y + 0.075, z])], false, true));   // techo ligeramente abombado en los turismos
@@ -296,12 +297,21 @@ function buildVariant(id: VariantId): VariantGeo {
     const sg = sx < 0 ? sigL : sigR;                                                                               // intermitentes ámbar en las cuatro esquinas
     sg.push(colorVerts(flatBox(0.16, 0.08, 0.07, sx * sp.hwMid * 0.9, sp.headY - 0.1, sp.front - 0.05), [1, 0.62, 0.08]));
     sg.push(colorVerts(flatBox(0.16, 0.08, 0.07, sx * sp.hwMid * 0.9, sp.tailY + 0.12, sp.rear + 0.05), [1, 0.62, 0.08]));
-    paint.push(flatBox(0.12, 0.09, 0.2, sx * (sp.hwMid + 0.07), sp.mirrorY, sp.mirrorZ));
+    {
+      const mx = sp.bus || sp.van ? sp.hwMid + 0.07 : sp.cab[0][3] * 0.92 + 0.07, my = sp.bus || sp.van ? sp.mirrorY : sp.cab[0][0] + 0.04;
+      paint.push(flatBox(0.1, 0.085, 0.17, sx * mx, my, sp.mirrorZ));
+      if (!sp.bus && !sp.van) trim.push(colorVerts(flatBox(0.06, 0.03, 0.04, sx * (mx - 0.07), my - 0.04, sp.mirrorZ), dark));              // pie del retrovisor
+    }
     for (const sz of sp.wheelZ) {
       trim.push(colorVerts(sp.bus || sp.ladder ? cyl(sp.wheelR, 0.24, sx * sp.track, sp.wheelR, sz, 20) : tire(sp.wheelR, 0.27, sx * sp.track, sp.wheelR, sz, 22), [0.03, 0.03, 0.035]));   // neumático con hombros redondeados
       if (sp.bus) trim.push(colorVerts(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 16), [0.66, 0.68, 0.7]));
       else chrome.push(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 16));                  // llanta de aleación: metal pulido
-      trim.push(colorVerts(cyl(sp.wheelR * 1.28, 0.03, sx * (x0 - 0.012), sp.wheelR * 1.05, sz, 8), [0.015, 0.015, 0.02]));      // paso de rueda
+      {                                                                                                                                          // paso de rueda: hueco oscuro redondo y labio de plástico por arriba (antes un octógono macizo que sobresalía)
+        const wx = sx * (x0 + 0.004), R0 = sp.wheelR;
+        const disc = new THREE.CircleGeometry(R0 * 1.1, 28).rotateY(sx * Math.PI / 2).translate(wx, R0, sz).toNonIndexed(); disc.deleteAttribute('uv');
+        const lip = new THREE.RingGeometry(R0 * 1.1, R0 * 1.22, 28, 1, 0, Math.PI).rotateY(sx * Math.PI / 2).translate(wx + sx * 0.004, R0, sz).toNonIndexed(); lip.deleteAttribute('uv');
+        trim.push(colorVerts(disc, [0.012, 0.012, 0.016]), colorVerts(lip, [0.04, 0.04, 0.045]));
+      }
       if (!sp.bus) {                                                                                                                              // llanta: cinco radios oscuros y tapacubos central
         const xs = sx * (sp.track + 0.135), sl = sp.wheelR * 1.0;
         for (let q = 0; q < 5; q++) {
@@ -312,7 +322,7 @@ function buildVariant(id: VariantId): VariantGeo {
         chrome.push(cyl(sp.wheelR * 0.14, 0.02, xs + sx * 0.002, sp.wheelR, sz, 8));
       }
     }
-    for (const dz of sp.doors) trim.push(colorVerts(flatBox(0.02, sp.bus ? 1.6 : 0.6, 0.025, sx * x0, sp.bus ? 1.3 : 0.64, dz), [0.07, 0.07, 0.08]));   // junta de puerta
+    for (const dz of sp.doors) trim.push(colorVerts(flatBox(0.02, sp.bus ? 1.6 : 0.38, 0.025, sx * x0, sp.bus ? 1.3 : 0.6, dz), [0.07, 0.07, 0.08]));   // junta de puerta
     if (!sp.bus) for (const dz of sp.doors) chrome.push(flatBox(0.035, 0.03, 0.16, sx * (x0 + 0.012), 0.86, dz + 0.3));   // tirador cromado
     if (!sp.bus) trim.push(colorVerts(flatBox(0.03, 0.44, 0.08, sx * (sp.cab[1][3] + 0.01), sp.cab[1][0] + 0.02, (sp.cab[1][1] + sp.cab[1][2]) / 2 - 0.1), dark));       // pilar B
   }
