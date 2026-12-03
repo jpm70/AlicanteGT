@@ -29,12 +29,16 @@ export function createRoadCar(model: RoadModelId, paint: CarPaintPreset, atmosph
   const tireGeo = createTireGeometry(), rimGeo = createRimGeometry();
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x15171c, metalness: 0.04, roughness: 0.86 });
   const rimMat = new THREE.MeshStandardMaterial({ color: 0xcfd6df, metalness: 0.94, roughness: 0.2, envMapIntensity: 1.4 });
+  const rotorGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.035, 22).rotateZ(Math.PI / 2), caliperGeo = new THREE.BoxGeometry(0.07, 0.17, 0.12);
+  const rotorMat = new THREE.MeshStandardMaterial({ color: 0x8b95a5, metalness: 0.85, roughness: 0.32 }), caliperMat = new THREE.MeshStandardMaterial({ color: 0xc8202a, metalness: 0.45, roughness: 0.35 });
   const frontZ = Math.max(...ws.z), steerPivots: THREE.Group[] = [], spinGroups: THREE.Group[] = [], pivots: THREE.Group[] = [];
   for (const mz of ws.z) for (const sx of [-1, 1]) {
     const pv = new THREE.Group(); pv.position.set(sx * ws.track, ws.r, -mz); root.add(pv); pivots.push(pv);
     if (mz === frontZ) steerPivots.push(pv);
     const spin = new THREE.Group(); spin.scale.setScalar(sc); pv.add(spin); spinGroups.push(spin);
     spin.add(new THREE.Mesh(tireGeo, tireMat));
+    const rotor = new THREE.Mesh(rotorGeo, rotorMat); rotor.position.x = sx < 0 ? 0.05 : -0.05; spin.add(rotor);                       // disco de freno tras la llanta
+    const cal = new THREE.Mesh(caliperGeo, caliperMat); cal.position.set(sx < 0 ? 0.03 : -0.03, 0.04, mz === frontZ ? 0.12 : -0.12); pv.add(cal);   // pinza fija (no gira)
     const rim = new THREE.Mesh(rimGeo, rimMat); if (sx < 0) rim.rotation.y = Math.PI; spin.add(rim);
   }
 
@@ -82,6 +86,6 @@ export function createRoadCar(model: RoadModelId, paint: CarPaintPreset, atmosph
     setPaint: (p) => { hex = p.hex; lastKey = ''; },
     setAtmosphere: (mode) => { night = mode === 'night'; lib.setLightLevel(night ? 1 : mode === 'sunset' ? 0.25 : 0); for (const b of beams) b.visible = night; },
     setBodyVisible: (v) => { chassisGroup.visible = v; sh.visible = v; for (const p of pivots) p.visible = v; if (!v) for (const b of beams) b.visible = false; else for (const b of beams) b.visible = night; },
-    dispose: () => { tireGeo.dispose(); rimGeo.dispose(); tireMat.dispose(); rimMat.dispose(); set.dispose(); lib.dispose(); cone.dispose(); coneMat.dispose(); sh.geometry.dispose(); (sh.material as THREE.Material).dispose(); },
+    dispose: () => { tireGeo.dispose(); rimGeo.dispose(); rotorGeo.dispose(); caliperGeo.dispose(); rotorMat.dispose(); caliperMat.dispose(); tireMat.dispose(); rimMat.dispose(); set.dispose(); lib.dispose(); cone.dispose(); coneMat.dispose(); sh.geometry.dispose(); (sh.material as THREE.Material).dispose(); },
   };
 }
