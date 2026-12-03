@@ -197,6 +197,8 @@ export class WorldScene {
   private rain = new Rain();
   police!: Police;
   onPolice: ((e: PoliceEvent) => void) | null = null;
+  onRedLight: (() => void) | null = null;
+  private redCool = 0;
   private raining = false;
   private wetU = { value: 0 };                       // humedad del asfalto: 0 de día, 0,45 al atardecer, 1 de noche (charcos con reflejo del cielo)
   private wetOf(mode: AtmosphereMode) { return this.raining ? 1 : mode === 'night' ? 1 : mode === 'sunset' ? 0.45 : 0; }
@@ -1765,6 +1767,11 @@ export class WorldScene {
     if (this.prof) this.mark('peds', t_peds);
     const t_sky = this.prof ? performance.now() : 0;
     this.rain.update(dt, this.camera.position, Math.sin(hd) * state.speedMps, -Math.cos(hd) * state.speedMps, this.mode === 'night');
+    this.redCool -= dt;
+    if (this.redCool <= 0 && Math.abs(state.speedKmh) > 25) {                      // semáforo en rojo saltado: el que está ≤ 7 m delante y en rojo para tu eje
+      const pr = this.signals.probe(p.x + Math.sin(hd) * 3, p.z - Math.cos(hd) * 3, Math.sin(hd), -Math.cos(hd));
+      if (pr && pr.state === 'r' && pr.d < 7) { this.redCool = 10; this.police.report(0.55); this.onRedLight?.(); }
+    }
     { const ev = this.police.update(dt, state, this.mode === 'night'); if (ev) this.onPolice?.(ev); }
     this.tickSky(p.x, p.z, dt);
     if (this.prof) this.mark('sky', t_sky);

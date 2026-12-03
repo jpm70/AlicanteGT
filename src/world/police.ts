@@ -46,7 +46,7 @@ export class Police {
     const { px, pz, hd } = this.last;
     if (this.cool > 0 && this.stars === 0) return;
     this.heat = Math.min(3.2, this.heat + weight);
-    const want = Math.min(3, Math.max(1, Math.floor(this.heat)));
+    const want = Math.min(3, Math.floor(this.heat + 0.05));
     if (want > this.stars) { this.stars = want; this.ensureCops(px, pz, hd); }
   }
 
@@ -83,9 +83,9 @@ export class Police {
     this.last.px = p.x; this.last.pz = p.z; this.last.hd = hd;
     const kmh = Math.abs(state.speedKmh);
     // infracciones: ir muy rápido unos segundos
-    if (kmh > 135) { this.overspeed += dt; if (this.overspeed > 3.5) { this.report(this.stars ? 0.15 * dt * 4 : 1); if (!this.stars) this.overspeed = 0; } }
+    if (kmh > 135) { this.overspeed += dt; if (this.overspeed > 3.5) { this.report(this.stars ? 0.6 * dt : 1); if (!this.stars) this.overspeed = 0; } }
     else this.overspeed = Math.max(0, this.overspeed - dt);
-    if (!this.stars) { this.nearest = Infinity; for (const l of this.lights) l.intensity = 0; return null; }
+    if (!this.stars) { this.heat = Math.max(0, this.heat - dt * 0.025); this.nearest = Infinity; for (const l of this.lights) l.intensity = 0; return null; }
 
     let ev: PoliceEvent = null;
     let near = Infinity;
