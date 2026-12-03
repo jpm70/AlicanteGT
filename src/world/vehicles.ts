@@ -105,6 +105,15 @@ function cyl(r: number, w: number, x: number, y: number, z: number, seg: number)
   return ng;
 }
 
+/** Neumático con hombros redondeados (perfil de revolución de pocos puntos, para que cientos de coches no cuesten triángulos). */
+function tire(R: number, W: number, x: number, y: number, z: number, seg: number): THREE.BufferGeometry {
+  const h = W / 2, s = 0.045;
+  const prof = [[R * 0.6, -h], [R * 0.9, -h], [R - 0.02, -h + 0.02], [R, -h + s], [R, h - s], [R - 0.02, h - 0.02], [R * 0.9, h], [R * 0.6, h]].map(([r, yy]) => new THREE.Vector2(r, yy));
+  const g = new THREE.LatheGeometry(prof, seg).rotateZ(Math.PI / 2).translate(x, y, z).toNonIndexed();
+  g.deleteAttribute('uv');
+  return g;
+}
+
 interface Spec {
   /** estaciones de la carrocería: [z, semiancho, suelo, línea de cintura / capó] */
   st: [number, number, number, number][];
@@ -289,7 +298,7 @@ function buildVariant(id: VariantId): VariantGeo {
     sg.push(colorVerts(flatBox(0.16, 0.08, 0.07, sx * sp.hwMid * 0.9, sp.tailY + 0.12, sp.rear + 0.05), [1, 0.62, 0.08]));
     paint.push(flatBox(0.12, 0.09, 0.2, sx * (sp.hwMid + 0.07), sp.mirrorY, sp.mirrorZ));
     for (const sz of sp.wheelZ) {
-      trim.push(colorVerts(cyl(sp.wheelR, 0.24, sx * sp.track, sp.wheelR, sz, 20), [0.03, 0.03, 0.035]));
+      trim.push(colorVerts(sp.bus || sp.ladder ? cyl(sp.wheelR, 0.24, sx * sp.track, sp.wheelR, sz, 20) : tire(sp.wheelR, 0.27, sx * sp.track, sp.wheelR, sz, 22), [0.03, 0.03, 0.035]));   // neumático con hombros redondeados
       if (sp.bus) trim.push(colorVerts(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 16), [0.66, 0.68, 0.7]));
       else chrome.push(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 16));                  // llanta de aleación: metal pulido
       trim.push(colorVerts(cyl(sp.wheelR * 1.28, 0.03, sx * (x0 - 0.012), sp.wheelR * 1.05, sz, 8), [0.015, 0.015, 0.02]));      // paso de rueda
@@ -432,7 +441,7 @@ export class VehicleLib {
   readonly mats = {
     paint: new THREE.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.08 }),
     trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x0a1016, roughness: 0.05, metalness: 0.9, envMapIntensity: 1.5 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x1a2733, roughness: 0.06, metalness: 0.78, envMapIntensity: 1.9 }),
     lights: new THREE.MeshBasicMaterial({ vertexColors: true }),
     /** rótulo LED: sin iluminación, con la celda del atlas elegida por instancia (atributo aCell) */
     sign: new THREE.MeshBasicMaterial({ toneMapped: false }),

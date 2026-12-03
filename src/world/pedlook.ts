@@ -106,20 +106,20 @@ export function buildPedGeometry(): THREE.BufferGeometry {
   const P: THREE.BufferGeometry[] = [];
   const HIP = 0.9, KNEE = 0.5, SHOULDER = 1.46, ELBOW = 1.2;
   for (const [x, limb] of [[-0.1, 1], [0.1, -1]] as [number, number][]) {
-    P.push(part(new THREE.CylinderGeometry(0.083, 0.068, 0.42, 14).translate(x, 0.71, 0), 0, { part: 2, kind: 2, limb, pivot: HIP }));                    // muslo
-    P.push(part(new THREE.CylinderGeometry(0.064, 0.05, 0.42, 14).translate(x, 0.29, 0), 0, { part: 3, kind: 3, limb, pivot: HIP }));                    // pantorrilla
+    P.push(part(new THREE.CylinderGeometry(0.095, 0.075, 0.42, 14).translate(x, 0.71, 0), 0, { part: 2, kind: 2, limb, pivot: HIP }));                    // muslo
+    P.push(part(new THREE.CylinderGeometry(0.07, 0.055, 0.42, 14).translate(x, 0.29, 0), 0, { part: 3, kind: 3, limb, pivot: HIP }));                    // pantorrilla
     P.push(part(new THREE.SphereGeometry(0.06, 12, 9).scale(0.95, 0.68, 2.15).translate(x, 0.04, 0.05), 0x1b1b1d, { part: 8, kind: 3, limb, pivot: HIP }));                      // zapato (zapatilla blanca u oscuro según el peatón)
   }
-  P.push(part(new THREE.CylinderGeometry(0.2, 0.17, 0.6, 20, 3).scale(1, 1, 0.62).translate(0, 1.2, 0), 0, { part: 1 }));                                   // torso
+  P.push(part(new THREE.CylinderGeometry(0.215, 0.165, 0.6, 20, 3).scale(1, 1, 0.62).translate(0, 1.2, 0), 0, { part: 1 }));                                   // torso
   P.push(part(new THREE.CylinderGeometry(0.18, 0.19, 0.22, 18).scale(1, 1, 0.64).translate(0, 0.96, 0), 0, { part: 2 }));                                // cadera
   P.push(part(new THREE.CylinderGeometry(0.205, 0.215, 0.24, 18).scale(1, 1, 0.66).translate(0, 1.0, 0), 0x2a2a30, { part: 1, gate: F.JACKET + 1 }));   // bajo de la chaqueta
   for (const [x, limb] of [[-0.265, -1], [0.265, 1]] as [number, number][]) {
-    P.push(part(new THREE.CylinderGeometry(0.052, 0.046, 0.3, 12).translate(x, 1.31, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                 // brazo
-    P.push(part(new THREE.CylinderGeometry(0.046, 0.04, 0.27, 12).translate(x, 1.06, 0), 0, { part: 7, kind: 4, limb, pivot: SHOULDER }));               // antebrazo
-    P.push(part(new THREE.SphereGeometry(0.052, 12, 9).translate(x, 0.9, 0), 0, { part: 5, kind: 4, limb, pivot: SHOULDER }));                           // mano
+    P.push(part(new THREE.CylinderGeometry(0.06, 0.05, 0.3, 12).translate(x, 1.31, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                 // brazo
+    P.push(part(new THREE.CylinderGeometry(0.052, 0.044, 0.27, 12).translate(x, 1.06, 0), 0, { part: 7, kind: 4, limb, pivot: SHOULDER }));               // antebrazo
+    P.push(part(new THREE.SphereGeometry(0.06, 12, 9).scale(1, 1.2, 0.9).translate(x, 0.89, 0), 0, { part: 5, kind: 4, limb, pivot: SHOULDER }));                           // mano
   }
   for (const [x, limb] of [[-0.255, -1], [0.255, 1]] as [number, number][])
-    P.push(part(new THREE.SphereGeometry(0.062, 12, 9).translate(x, 1.45, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                              // hombro: tapa la junta entre torso y brazo
+    P.push(part(new THREE.SphereGeometry(0.068, 12, 9).translate(x, 1.45, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                              // hombro: tapa la junta entre torso y brazo
   P.push(part(new THREE.BoxGeometry(0.06, 0.12, 0.02).translate(0.265, 0.95, 0.07), 0x15171b, { kind: 4, limb: 1, pivot: SHOULDER, gate: F.PHONE + 1 }));  // móvil
   // faldas
   P.push(part(new THREE.CylinderGeometry(0.19, 0.27, 0.36, 12).translate(0, 0.72, 0), 0, { part: 2, gate: F.SKIRT + 1 }));
@@ -220,7 +220,7 @@ export function patchPedMaterial(mat: THREE.MeshStandardMaterial, timeU: { value
         if (seated) { sw = 0.0; bob = 0.0; phone = true; }
         if (aHead > 0.5 && fbit(aFlags, 8.0) > 0.5) transformed = vec3(0.0, 1.55, 0.0) + (transformed - vec3(0.0, 1.55, 0.0)) * 1.28;
         if (aKind > 2.5 && aKind < 3.5) rotX(transformed, 0.5, seated ? 1.45 : max(0.0, -sw) * 1.25);               // rodilla: se dobla al adelantar la pierna
-        if (aKind > 3.5) rotX(transformed, 1.18, phone ? -1.25 : -max(0.0, -sw) * 0.8 - 0.12 * amp);   // codo
+        if (aKind > 3.5) rotX(transformed, 1.18, phone ? -1.25 : -max(0.0, -sw) * 0.8 - 0.12 * amp - 0.2);   // codo
         if (aKind > 0.5 && aKind < 1.5 || aKind > 3.5) rotX(transformed, aPivot, phone ? -0.5 : sw);  // hombro
         else if (aKind > 1.5) rotX(transformed, aPivot, seated ? -1.45 : sw);                            // cadera
         transformed.y += bob - (seated ? 0.46 : 0.0);
