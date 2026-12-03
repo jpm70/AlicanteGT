@@ -135,7 +135,7 @@ const CAM: Record<CameraPreset, { dist: number; height: number; look: number; fo
 interface TileInfo { tx: number; tz: number; ortho: number; land: boolean; signs?: number }
 interface Manifest { tile: number; tx: [number, number]; tz: [number, number]; tiles: TileInfo[] }
 interface DeckSeg { tile: string; ax: number; az: number; ao: number; bx: number; bz: number; bo: number; hw: number }
-interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean }
+interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean; cx: number; cz: number; r: number }
 interface Chunk { mesh: THREE.Mesh; cx: number; cz: number; r: number; detail: boolean }
 interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lod?: LodSet[]; detail?: THREE.Mesh; chunks?: Chunk[] }
 
@@ -1057,7 +1057,17 @@ export class WorldScene {
   private leafCrownGeometryLo(): THREE.BufferGeometry { return (this.leafGeoLo ??= createFoliageGeometry(true)); }
   private leafMaterial(): THREE.MeshStandardMaterial { return (this.leafMat ??= createFoliageMaterial()); }
 
+  /** Reparte los árboles de la tesela en una rejilla 3×3 (~333 m) y crea mallas instanciadas por trozo: así se descartan por cámara y por distancia y cada trozo elige su nivel de detalle. */
   private addTrees(lt: LoadedTile, trees: [number, number, number][]) {
+    const [a, b] = lt.key.split('_').map(Number);
+    const x0 = a * TILE, z0 = b * TILE, NC = 3, SZ = TILE / NC;
+    const groups: [number, number, number][][] = Array.from({ length: NC * NC }, () => []);
+    const cl = (v: number) => (v < 0 ? 0 : v >= NC ? NC - 1 : v);
+    for (const t of trees) groups[cl(Math.floor((t[1] - z0) / SZ)) * NC + cl(Math.floor((t[0] - x0) / SZ))].push(t);
+    groups.forEach((g, k) => { if (g.length) this.addTreesGroup(lt, g, x0 + ((k % NC) + 0.5) * SZ, z0 + (Math.floor(k / NC) + 0.5) * SZ, SZ * 0.72); });
+  }
+
+  private addTreesGroup(lt: LoadedTile, trees: [number, number, number][], cx: number, cz: number, r: number) {
     const palms = trees.filter((t) => t[2] === 1);
     const broad = trees.filter((t) => t[2] === 0);
     const m = new THREE.Matrix4();
@@ -1078,7 +1088,7 @@ export class WorldScene {
     const trunkGeo = new THREE.CylinderGeometry(0.12, 0.2, 2.6, 6), trunkGeoLo = new THREE.CylinderGeometry(0.12, 0.2, 2.6, 4, 1);
     const bt = mk(trunkGeo, trunkMat, broad.length, true);
     const bc = mk(this.leafCrownGeometry(), leafMat, broad.length, true);
-    (lt.lod ??= []).push({ ims: [bt, bc], hi: [trunkGeo, this.leafCrownGeometry()], lo: [trunkGeoLo, this.leafCrownGeometryLo()], near: true });
+    (lt.lod ??= []).push({ ims: [bt, bc], hi: [trunkGeo, this.leafCrownGeometry()], lo: [trunkGeoLo, this.leafCrownGeometryLo()], near: true, cx, cz, r });
     broad.forEach(([x, z], i) => {
       const sc = 0.8 + ((i * 37) % 10) / 25;
       const y = heightAt(x, z);
@@ -1134,12 +1144,12 @@ export class WorldScene {
     };
     {
       const tI = mk(assets.phoenix.trunk, assets.phoenix.trunkMat, phoenix.length, true), cI = mk(assets.phoenix.crown, assets.phoenix.crownMat, phoenix.length), bI = mk(assets.bulbGeo, assets.phoenix.trunkMat, phoenix.length);
-      (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.phoenix.trunk, assets.phoenix.crown, assets.bulbGeo], lo: [assets.phoenix.trunkLo, assets.phoenix.crownLo, assets.bulbLo], near: true });
+      (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.phoenix.trunk, assets.phoenix.crown, assets.bulbGeo], lo: [assets.phoenix.trunkLo, assets.phoenix.crownLo, assets.bulbLo], near: true, cx, cz, r });
       planting(phoenix, tI, cI, bI, null, 6.2, 9.8, 1, 1.0);
     }
     {
       const tI = mk(assets.wash.trunk, assets.wash.trunkMat, wash.length, true), cI = mk(assets.wash.crown, assets.wash.crownMat, wash.length), bI = mk(assets.bulbGeo, assets.wash.trunkMat, wash.length), sI = mk(assets.wash.skirt, assets.wash.skirtMat, wash.length);
-      (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.wash.trunk, assets.wash.crown, assets.bulbGeo], lo: [assets.wash.trunkLo, assets.wash.crownLo, assets.bulbLo], near: true });
+      (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.wash.trunk, assets.wash.crown, assets.bulbGeo], lo: [assets.wash.trunkLo, assets.wash.crownLo, assets.bulbLo], near: true, cx, cz, r });
       planting(wash, tI, cI, bI, sI, 9.0, 14.5, 1, 1.0);
     }
   }
@@ -1295,7 +1305,7 @@ export class WorldScene {
   private applyFogRange() {
     const s = SKY[this.mode];
     this.fog.color.setHex(s.fog);
-    if (this.composer && this.quality < 2) { this.fog.near = 1e7; this.fog.far = 2e7; }
+    if (this.composer && this.quality < 3) { this.fog.near = 1e7; this.fog.far = 2e7; }
     else { this.fog.far = s.fogFar; this.fog.near = s.fogFar * 0.12; }
   }
 
@@ -1449,16 +1459,16 @@ export class WorldScene {
     if (q === this.quality) return;
     this.quality = q;
     const pr0 = Math.min(window.devicePixelRatio || 1, 2);
-    const pr = q >= 6 ? 0.5 : q >= 5 ? 0.6 : q >= 4 ? Math.min(0.75, pr0) : q >= 1 ? Math.min(1, pr0) : pr0;
+    const pr = q >= 6 ? Math.min(0.75, pr0) : q >= 5 ? Math.min(1, pr0) : pr0;                       // la resolución es lo último que se baja
     this.skyU.uCloudQ.value = q >= 3 ? 0 : q >= 1 ? 1 : 2;                                           // nubes: completas / una capa / sin nubes
     this.renderer.setPixelRatio(pr);
     this.composer?.setPixelRatio(pr);
     this.resize();
-    const post = q < 2;                                                                               // 2: sin bruma por profundidad ni bloom
+    const post = q < 3;                                                                               // 3: sin bruma por profundidad ni bloom
     if (this.aero) this.aero.enabled = post;
     if (this.bloom) this.bloom.enabled = post;
     this.applyFogRange();
-    this.shadowsOn = q < 3;                                                                           // 3: sin sombras del sol (se apagan los emisores, sin tocar los programas: no hay recompilación)
+    this.shadowsOn = q < 4;                                                                           // 4: sin sombras del sol (se apagan los emisores, sin tocar los programas: no hay recompilación)
     this.applyShadowFlags(this.scene);
     this.lodTick = 0;                                                                                 // recalcula ya el nivel de detalle por distancia
   }
@@ -1496,14 +1506,18 @@ export class WorldScene {
       const dEdge = Math.hypot(dxc, dzc);                                                           // distancia del coche al borde de la tesela (0 si está dentro)
       const ctx = Math.floor(px / TILE), ctz = Math.floor(pz / TILE);
       lt.group.visible = Math.abs(a - ctx) <= 1 && Math.abs(b - ctz) <= 1;                          // solo se dibuja el bloque de 3×3 teselas alrededor del coche (las demás siguen cargadas, ocultas)
-      const rNear = this.quality >= 4 ? 60 : this.quality >= 1 ? 220 : 420;                          // en calidad 4 la tesela del coche (distancia 0) conserva el detalle
+      const rNear = [420, 300, 220, 160, 110, 60, 60][this.quality];                                  // radio del detalle completo de árboles y palmeras (por trozo de 333 m)
+      const Rv = [1800, 1300, 1000, 850, 700, 550, 420][this.quality];
       if (lt.lod) for (const L of lt.lod) {
-        const near = rNear > 0 && (L.near ? dEdge < rNear : dEdge < rNear * 0.72);                    // histéresis
+        const dL = Math.hypot(L.cx - px, L.cz - pz) - L.r;                                              // distancia del coche a este trozo de árboles
+        const near = L.near ? dL < rNear : dL < rNear * 0.72;                                           // histéresis
         if (near !== L.near || !('init' in L)) { L.near = near; (L as LodSet & { init?: boolean }).init = true; L.ims.forEach((im, i) => { im.geometry = near ? L.hi[i] : L.lo[i]; }); }
+        const vis = dL < Rv; L.ims.forEach((im) => { im.visible = !im.userData.pend && vis; });         // lejos del todo: ni se dibujan
       }
-      if (lt.detail && !lt.detail.userData.pend) lt.detail.visible = this.quality >= 4 ? false : dEdge < (this.quality >= 1 ? 350 : 650);
+      const RDs = [650, 500, 350, 250, 150, 0, 0][this.quality];
+      if (lt.detail && !lt.detail.userData.pend) lt.detail.visible = RDs > 0 && dEdge < RDs;
       if (lt.chunks) {                                                                                // trozos de malla: se descartan los lejanos (la niebla los disimula) y el mobiliario de calle más cerca aún
-        const R = [1800, 1300, 1000, 800, 600, 450, 340][this.quality], RD = this.quality >= 4 ? 0 : this.quality >= 1 ? 350 : 650;
+        const R = [1800, 1300, 1000, 850, 700, 550, 420][this.quality], RD = RDs;
         for (const c of lt.chunks) { const d = Math.hypot(c.cx - px, c.cz - pz) - c.r; c.mesh.visible = !c.mesh.userData.pend && (c.detail ? d < RD : d < R); }
       }
     }

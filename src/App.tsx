@@ -528,10 +528,10 @@ export default function App() {
         if (frameMs.length >= 60 && !world.isStreaming() && now - lastQChange > 4000) {
           const sorted = [...frameMs].sort((a, b) => a - b).slice(0, Math.floor(frameMs.length * 0.8));
           const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;
-          if (avg > 32 && world.quality < 6) {
+          if (avg > 38 && world.quality < 6) {
             world.setQuality(world.quality + 1); perf.setNote(`calidad ${world.quality} (auto ↓: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; frameMs.length = 0;
             if (now - lastUp < 12000) upBackoff = Math.min(240000, upBackoff * 2);          // si al subir volvió a ir lento, espera más antes de intentarlo otra vez
-          } else if (avg < 20 && world.quality > 0 && frameMs.length >= 90 && now - lastQChange > upBackoff) {
+          } else if (avg < 24 && world.quality > 0 && frameMs.length >= 90 && now - lastQChange > upBackoff) {
             world.setQuality(world.quality - 1); perf.setNote(`calidad ${world.quality} (auto ↑: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; lastUp = now; frameMs.length = 0;   // si hay margen, recupera calidad
           }
         }
