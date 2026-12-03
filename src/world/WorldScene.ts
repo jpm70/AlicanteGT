@@ -1056,6 +1056,7 @@ export class WorldScene {
       }
     });
     [sp, sh, lens].forEach((im) => { im.instanceMatrix.needsUpdate = true; });
+    this.cullInstances(lt.group);
     this.signals.register(lt.key, sigs.map(([x, z, , yaw = 0]) => [x, z, yaw] as [number, number, number]));
     this.signals.attachLens(lt.key, lens);
   }
@@ -1077,6 +1078,19 @@ export class WorldScene {
     const cl = (v: number) => (v < 0 ? 0 : v >= NC ? NC - 1 : v);
     for (const t of trees) groups[cl(Math.floor((t[1] - z0) / SZ)) * NC + cl(Math.floor((t[0] - x0) / SZ))].push(t);
     groups.forEach((g, k) => { if (g.length) this.addTreesGroup(lt, g, x0 + ((k % NC) + 0.5) * SZ, z0 + (Math.floor(k / NC) + 0.5) * SZ, SZ * 0.72); });
+    this.cullInstances(lt.group);
+  }
+
+  /** Activa el descarte por cámara en las mallas instanciadas de la tesela: calcula la esfera que envuelve sus instancias (con margen para el viento). Así no se dibuja lo que queda detrás o fuera de pantalla; lo visible no cambia. */
+  private cullInstances(root: THREE.Object3D) {
+    root.traverse((o) => {
+      const im = o as THREE.InstancedMesh;
+      if (!im.isInstancedMesh || im.userData.bs) return;
+      im.userData.bs = true;
+      im.computeBoundingSphere();
+      if (im.boundingSphere) im.boundingSphere.radius += 3;
+      im.frustumCulled = true;
+    });
   }
 
   private addTreesGroup(lt: LoadedTile, trees: [number, number, number][], cx: number, cz: number, r: number) {
