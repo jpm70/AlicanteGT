@@ -305,7 +305,9 @@ export class Traffic {
         if (counts[vi] >= POOL_CAP[POOL_VARIANTS[vi]]) continue;
         const yaw = t.yaw[i];
         this.pose(this.tmpM, t.x[i], t.z[i], Math.sin(yaw), Math.cos(yaw), POOL_VARIANTS[vi] === 'van' ? 2 : 1.8);
-        sets[vi].set(counts[vi]++, this.tmpM, this.tone(PAINT[t.col[i] % PAINT.length], (seed++) + t.col[i] + Math.round(t.x[i])));
+        const ci = counts[vi]++;
+        sets[vi].set(ci, this.tmpM, this.tone(PAINT[t.col[i] % PAINT.length], (seed++) + t.col[i] + Math.round(t.x[i])));
+        sets[vi].setPlate(ci, PLATE0 + Math.abs(Math.round(t.x[i]) * 3 + i * 7) % PLATES);
       }
     }
     for (let k = 0; k < 4; k++) { sets[k].count = counts[k]; sets[k].flush(); }
@@ -578,7 +580,7 @@ export class Traffic {
       this.pose(this.tmpM, a.rx, a.rz, Math.sin(a.ry), Math.cos(a.ry), a.variant === 'bus' ? 6 : 1.8);
       const hex = a.variant === 'taxi' ? TAXI_PAINT : a.variant === 'bus' ? BUS_PAINT : PAINT[a.col];
       const blink = Math.floor(this.clock * 2.6) % 2 === 0 ? 1 : 0;
-      if (a.variant === 'bus') { set.setSign(n, a.route ? this.busCell[a.route.i] ?? CELL_CITY : CELL_CITY); set.setPlate(n, PLATE0 + (a.uid * 7) % PLATES); }
+      if (a.variant === 'bus') { set.setSign(n, a.route ? this.busCell[a.route.i] ?? CELL_CITY : CELL_CITY); set.setPlate(n, PLATE0 + (a.uid * 7) % PLATES); } else set.setPlate(n, PLATE0 + (a.uid * 7) % PLATES);
       set.set(n, this.tmpM, a.variant === 'taxi' || a.variant === 'bus' ? this.tmpC.setHex(hex) : this.tone(hex, a.col + a.way.id), a.braking ? 3 : 1, a.sig < 0 || a.haz ? blink : 0, a.sig > 0 || a.haz ? blink : 0);
       counts.set(a.variant, n + 1);
     }

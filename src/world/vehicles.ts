@@ -189,7 +189,9 @@ interface VariantGeo {
   /** pilotos traseros */ tail: THREE.BufferGeometry;
   /** intermitentes izquierdos / derechos (esquina delantera y trasera) */ sigL: THREE.BufferGeometry; sigR: THREE.BufferGeometry;
   /** faros + pilotos juntos (coches aparcados) */ lightsAll: THREE.BufferGeometry;
-  /** rótulo LED de destino (solo autobús) */ sign: THREE.BufferGeometry | null;
+  /** rótulo LED de destino (autobús) o matrículas con texto (coches: plateOnly) */ sign: THREE.BufferGeometry | null;
+  /** cromados reales (llantas, tapacubos, tiradores, tiras de parachoques y parrilla): material metálico aparte */ chrome: THREE.BufferGeometry | null;
+  plateOnly?: boolean;
 }
 
 /**
@@ -248,8 +250,16 @@ function buildMoto(): VariantGeo {
   return {
     paint: mergeGeometries(paint, false)!, trim: mergeGeometries(trim, false)!, glass: mergeGeometries(glass, false)!,
     lights: mergeGeometries(lights, false)!, tail: mergeGeometries(tail, false)!, sigL: mergeGeometries(sigL, false)!, sigR: mergeGeometries(sigR, false)!,
-    lightsAll: mergeGeometries([...lights, ...tail], false)!, sign: null,
+    lightsAll: mergeGeometries([...lights, ...tail], false)!, sign: null, chrome: null,
   };
+}
+
+/** Matrículas con texto de los coches (delantera y trasera): mismo atlas que el autobús, una celda distinta por vehículo. */
+function buildCarPlates(sp: Spec): THREE.BufferGeometry {
+  const P: THREE.BufferGeometry[] = [];
+  P.push(atlasPlane(0.44, 0.1, 0.25, 0.75, -3, (g) => g.translate(0, 0.46, sp.front + 0.037)));
+  P.push(atlasPlane(0.44, 0.1, 0.25, 0.75, -3, (g) => g.rotateY(Math.PI).translate(0, sp.plateY, sp.rear - 0.022)));
+  return mergeGeometries(P, false)!;
 }
 
 function buildVariant(id: VariantId): VariantGeo {
@@ -257,6 +267,7 @@ function buildVariant(id: VariantId): VariantGeo {
   const sp = SPECS[id];
   const paint: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [], lights: THREE.BufferGeometry[] = [], tail: THREE.BufferGeometry[] = [], sigL: THREE.BufferGeometry[] = [], sigR: THREE.BufferGeometry[] = [];
   const NB = 16;
+  const chrome: THREE.BufferGeometry[] = [];
   const K = sp.bus ? 1 : 2;                                                                                           // subdivisión de las estaciones (la carrocería sale más redondeada)
   const rings = smoothPath(sp.st, K).map(([z, hw, yb, yt]) => squircle(NB, hw, (yt - yb) / 2, sp.bus || sp.van ? 4.2 : 3.2).map(([x, y]) => [x, (yt + yb) / 2 + y, z]));
   paint.push(loft(rings, true, true));
@@ -279,7 +290,8 @@ function buildVariant(id: VariantId): VariantGeo {
     paint.push(flatBox(0.12, 0.09, 0.2, sx * (sp.hwMid + 0.07), sp.mirrorY, sp.mirrorZ));
     for (const sz of sp.wheelZ) {
       trim.push(colorVerts(cyl(sp.wheelR, 0.24, sx * sp.track, sp.wheelR, sz, 20), [0.03, 0.03, 0.035]));
-      trim.push(colorVerts(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 16), [0.66, 0.68, 0.7]));
+      if (sp.bus) trim.push(colorVerts(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 16), [0.66, 0.68, 0.7]));
+      else chrome.push(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 16));                  // llanta de aleación: metal pulido
       trim.push(colorVerts(cyl(sp.wheelR * 1.28, 0.03, sx * (x0 - 0.012), sp.wheelR * 1.05, sz, 8), [0.015, 0.015, 0.02]));      // paso de rueda
       if (!sp.bus) {                                                                                                                              // llanta: cinco radios oscuros y tapacubos central
         const xs = sx * (sp.track + 0.135), sl = sp.wheelR * 1.0;
@@ -288,16 +300,20 @@ function buildVariant(id: VariantId): VariantGeo {
           sp_.deleteAttribute('uv');
           trim.push(colorVerts(sp_, [0.1, 0.1, 0.12]));
         }
-        trim.push(colorVerts(cyl(sp.wheelR * 0.14, 0.02, xs + sx * 0.002, sp.wheelR, sz, 8), [0.5, 0.52, 0.55]));
+        chrome.push(cyl(sp.wheelR * 0.14, 0.02, xs + sx * 0.002, sp.wheelR, sz, 8));
       }
     }
     for (const dz of sp.doors) trim.push(colorVerts(flatBox(0.02, sp.bus ? 1.6 : 0.6, 0.025, sx * x0, sp.bus ? 1.3 : 0.64, dz), [0.07, 0.07, 0.08]));   // junta de puerta
-    if (!sp.bus) for (const dz of sp.doors) trim.push(colorVerts(flatBox(0.035, 0.03, 0.16, sx * (x0 + 0.012), 0.86, dz + 0.3), [0.55, 0.57, 0.6]));   // tirador cromado
+    if (!sp.bus) for (const dz of sp.doors) chrome.push(flatBox(0.035, 0.03, 0.16, sx * (x0 + 0.012), 0.86, dz + 0.3));   // tirador cromado
     if (!sp.bus) trim.push(colorVerts(flatBox(0.03, 0.44, 0.08, sx * (sp.cab[1][3] + 0.01), sp.cab[1][0] + 0.02, (sp.cab[1][1] + sp.cab[1][2]) / 2 - 0.1), dark));       // pilar B
   }
   if (!sp.bus) {
     trim.push(colorVerts(flatBox(0.46, 0.11, 0.03, 0, sp.plateY, sp.rear - 0.005), [0.93, 0.93, 0.9]));         // matrícula trasera
     trim.push(colorVerts(flatBox(0.46, 0.11, 0.03, 0, 0.46, sp.front + 0.02), [0.93, 0.93, 0.9])); // matrícula delantera
+    chrome.push(flatBox(sp.hwMid * 0.9, 0.03, 0.03, 0, sp.headY - 0.14, sp.front + 0.03));                       // barra cromada de la parrilla
+    chrome.push(flatBox(sp.hwMid * 1.3, 0.025, 0.02, 0, 0.5, sp.front + 0.026));                                // tira cromada del parachoques delantero
+    chrome.push(flatBox(sp.hwMid * 1.3, 0.025, 0.02, 0, 0.5, sp.rear - 0.026));                                 // y del trasero
+    chrome.push(flatBox(0.5, 0.025, 0.02, 0, sp.plateY + 0.1, sp.rear - 0.012));                                 // moldura sobre la matrícula trasera
   }
   if (sp.roofSign) trim.push(colorVerts(flatBox(0.55, 0.15, 0.24, 0, roofR[0][1] + 0.14, (sp.cab[3][1] + sp.cab[3][2]) / 2), [0.98, 0.92, 0.55]));
   if (sp.bus) {
@@ -341,7 +357,8 @@ function buildVariant(id: VariantId): VariantGeo {
     paint: mergeGeometries(paint, false)!, trim: mergeGeometries(trim, false)!,
     glass: mergeGeometries(glass, false)!, lights: mergeGeometries(lights, false)!, tail: mergeGeometries(tail, false)!,
     sigL: mergeGeometries(sigL, false)!, sigR: mergeGeometries(sigR, false)!, lightsAll: mergeGeometries([...lights, ...tail], false)!,
-    sign: sp.bus ? buildBusPlanes(sp) : null,
+    sign: sp.bus ? buildBusPlanes(sp) : buildCarPlates(sp), plateOnly: !sp.bus,
+    chrome: chrome.length ? mergeGeometries(chrome, false)! : null,
   };
 }
 
@@ -357,10 +374,11 @@ export class CarSet {
   readonly sigR: THREE.InstancedMesh | null;
   /** rótulo LED de destino del autobús (celda del atlas por instancia) */
   readonly sign: THREE.InstancedMesh | null;
+  readonly chrome: THREE.InstancedMesh | null;
   private signCells: THREE.InstancedBufferAttribute | null = null;
   private plateCells: THREE.InstancedBufferAttribute | null = null;
   private tmpC = new THREE.Color();
-  constructor(g: VariantGeo, mats: { paint: THREE.Material; trim: THREE.Material; glass: THREE.Material; lights: THREE.Material; sign?: THREE.Material }, count: number, moving: boolean, shadow = true) {
+  constructor(g: VariantGeo, mats: { paint: THREE.Material; trim: THREE.Material; glass: THREE.Material; lights: THREE.Material; sign?: THREE.Material; plate?: THREE.Material; chrome?: THREE.Material }, count: number, moving: boolean, shadow = true) {
     this.paint = new THREE.InstancedMesh(g.paint, mats.paint, count);
     this.trim = new THREE.InstancedMesh(g.trim, mats.trim, count);
     this.glass = new THREE.InstancedMesh(g.glass, mats.glass, count);
@@ -368,17 +386,19 @@ export class CarSet {
     this.tail = moving ? new THREE.InstancedMesh(g.tail, mats.lights, count) : null;
     this.sigL = moving ? new THREE.InstancedMesh(g.sigL, mats.lights, count) : null;
     this.sigR = moving ? new THREE.InstancedMesh(g.sigR, mats.lights, count) : null;
-    if (g.sign && mats.sign) {
+    this.chrome = g.chrome && mats.chrome ? new THREE.InstancedMesh(g.chrome, mats.chrome, count) : null;
+    const signMat = g.plateOnly ? mats.plate : mats.sign;
+    if (g.sign && signMat) {
       const geo = g.sign.clone();
       this.signCells = new THREE.InstancedBufferAttribute(new Float32Array(count), 1);
       this.plateCells = new THREE.InstancedBufferAttribute(new Float32Array(count), 1);
       geo.setAttribute('aCell', this.signCells);
       geo.setAttribute('aPlate', this.plateCells);
-      this.sign = new THREE.InstancedMesh(geo, mats.sign, count);
+      this.sign = new THREE.InstancedMesh(geo, signMat, count);
     } else this.sign = null;
-    for (const m of this.all()) { m.frustumCulled = false; m.castShadow = shadow && !(m === this.lights || m === this.tail || m === this.sigL || m === this.sigR || m === this.sign); }
+    for (const m of this.all()) { m.frustumCulled = false; m.castShadow = shadow && !(m === this.lights || m === this.tail || m === this.sigL || m === this.sigR || m === this.sign || m === this.chrome); }
   }
-  private all(): THREE.InstancedMesh[] { return [this.paint, this.trim, this.glass, this.lights, ...(this.tail ? [this.tail, this.sigL!, this.sigR!] : []), ...(this.sign ? [this.sign] : [])]; }
+  private all(): THREE.InstancedMesh[] { return [this.paint, this.trim, this.glass, this.lights, ...(this.tail ? [this.tail, this.sigL!, this.sigR!] : []), ...(this.sign ? [this.sign] : []), ...(this.chrome ? [this.chrome] : [])]; }
   /** Celda del atlas de rótulos que muestra la instancia i (0 = fuera de servicio, 1 = ALICANTE, …). */
   setSign(i: number, cell: number) { if (this.signCells) this.signCells.setX(i, cell); }
   /** Celda del atlas con la matrícula de la instancia i. */
@@ -416,13 +436,15 @@ export class VehicleLib {
     lights: new THREE.MeshBasicMaterial({ vertexColors: true }),
     /** rótulo LED: sin iluminación, con la celda del atlas elegida por instancia (atributo aCell) */
     sign: new THREE.MeshBasicMaterial({ toneMapped: false }),
+    /** matrículas de los coches: mismo atlas, pero con tonemapping y sin el brillo del rótulo LED */
+    plate: new THREE.MeshBasicMaterial(),
+    /** cromados y llantas de aleación */
+    chrome: new THREE.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.2, metalness: 1, envMapIntensity: 1.3 }),
   };
   private signUniforms = { uRows: { value: 1 }, uCols: { value: SIGN_COLS } };
 
   constructor() {
-    const mat = this.mats.sign;
-    mat.customProgramCacheKey = () => 'bus-sign';
-    mat.onBeforeCompile = (sh) => {
+    const hook = (sh: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string }) => {
       sh.uniforms.uRows = this.signUniforms.uRows;
       sh.uniforms.uCols = this.signUniforms.uCols;
       sh.vertexShader = sh.vertexShader
@@ -436,6 +458,7 @@ export class VehicleLib {
           vec2 suv = vec2((sCol + vMapUv.x) / uCols, 1.0 - (sRow + (1.0 - vMapUv.y)) / uRows);
           diffuseColor *= texture2D(map, suv);`);
     };
+    for (const mat of [this.mats.sign, this.mats.plate]) { mat.customProgramCacheKey = () => 'bus-sign'; mat.onBeforeCompile = hook as unknown as THREE.Material['onBeforeCompile']; }
     this.setBusSigns([]);
   }
 
@@ -445,6 +468,8 @@ export class VehicleLib {
     this.mats.sign.map?.dispose();
     this.mats.sign.map = texture;
     this.mats.sign.needsUpdate = true;
+    this.mats.plate.map = texture;
+    this.mats.plate.needsUpdate = true;
     this.signUniforms.uRows.value = rows;
   }
   /** Luces de los coches aparcados (se apagan de noche). */
@@ -464,6 +489,7 @@ export class VehicleLib {
     this.mats.lights.color.setScalar(1 + 1.8 * lv);
     this.mats.sign.color.setScalar(1 + 1.2 * lv);
     this.parkedLights.color.setScalar(1 - 0.85 * lv);
+    this.mats.plate.color.setScalar(1 - 0.55 * lv);                                 // las matrículas de noche se ven más oscuras (sin brillo propio)
   }
 
   dispose() {
