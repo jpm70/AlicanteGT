@@ -296,7 +296,7 @@ export default function App() {
   }, [applyAtmosphereMode, handlePaintChange, handleToggleAudio, setPhase]);
 
   /** Reparar (F): con el coche casi parado, durante 2,5 s las abolladuras se van deshaciendo; si arrancas, se cancela. */
-  const repairRef = useRef<{ t: number; d0: number; z0: number[] } | null>(null);
+  const repairRef = useRef<{ t: number; d0: number; z0: number[]; r0: number } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   const showToast = useCallback((m: string) => {
@@ -306,10 +306,10 @@ export default function App() {
     const st = carStateRef.current;
     if (repairRef.current) return;
     if (phaseRef.current !== 'racing' && phaseRef.current !== 'free') return;
-    if (st.damage < 0.04) { showToast('El coche no tiene daños'); return; }
+    if (st.damage < 0.04 && (st.dirt ?? 0) < 0.08) { showToast('El coche está como nuevo'); return; }
     if (Math.abs(st.speedKmh) > 8) { showToast('Para el coche para repararlo'); return; }
-    repairRef.current = { t: 0, d0: st.damage, z0: [...st.dmgZ] };
-    showToast('Reparando… no te muevas');
+    repairRef.current = { t: 0, d0: st.damage, z0: [...st.dmgZ], r0: st.dirt ?? 0 };
+    showToast('Reparando y lavando… no te muevas');
   }, [showToast]);
 
   const [raining, setRaining] = useState(false);
@@ -528,13 +528,17 @@ export default function App() {
         let n = 0;
         while (acc >= PHYS_STEP && n < 10) { stepCarPhysics(state, input, PHYS_STEP); acc -= PHYS_STEP; n++; }
         if (n >= 10) acc = 0;
+        {                                                   // polvo: ~25 km de conducción lo dejan sucio; la lluvia lo va lavando
+          const sp = Math.abs(state.speedMps), wet = worldRef.current?.isRaining ?? false;
+          state.dirt = Math.max(0, Math.min(1, (state.dirt ?? 0) + sp * dt / 25000 - (wet ? dt * (0.004 + sp * 0.0006) : 0)));
+        }
         const rp = repairRef.current;
         if (rp) {                                           // reparación en curso: baja el daño linealmente; si el coche arranca, se cancela
           if (Math.abs(state.speedKmh) > 10) { repairRef.current = null; showToast('Reparación cancelada'); }
           else {
             rp.t += dt; const k = Math.max(0, 1 - rp.t / 2.5);
-            state.damage = rp.d0 * k; for (let i = 0; i < 4; i++) state.dmgZ[i] = rp.z0[i] * k;
-            if (rp.t >= 2.5) { state.damage = 0; state.dmgZ.fill(0); repairRef.current = null; showToast('Coche reparado ✔'); }
+            state.damage = rp.d0 * k; state.dirt = rp.r0 * k; for (let i = 0; i < 4; i++) state.dmgZ[i] = rp.z0[i] * k;
+            if (rp.t >= 2.5) { state.damage = 0; state.dmgZ.fill(0); state.dirt = 0; repairRef.current = null; showToast('Coche reparado y limpio ✔'); }
           }
         }
         const lat0 = state.lat, lng0 = state.lng;

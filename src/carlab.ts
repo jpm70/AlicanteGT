@@ -35,8 +35,8 @@ ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground)
 if ((variant as string) === 'player') {                                   // ?v=player: el coche del jugador (su morro mira a -z: se gira para que mire a +z como los del tráfico)
   const rig = createSportsCar(CAR_PAINT_PRESETS[0], night ? 'night' : 'day');
   rig.root.rotation.y = Math.PI; scene.add(rig.root);
-  if (q.get('dmg')) {                                                      // &dmg=0.8: coche con ese nivel de daño (0-1)
-    rig.updateFromState({ throttleK: 0, speedKmh: 0, speedMps: 0, steerAngleRad: 0, wheelSpinRad: 0, bodyPitchRad: 0, bodyRollRad: 0, brakeIntensity: 0, driftIntensity: 0, driftSlipRad: 0, damage: Number(q.get('dmg')), dmgZ: (q.get('z') ?? q.get('dmg')! + ',0,0,0').split(',').map(Number) } as never, 0.016);
+  if (q.get('dmg') || q.get('dirt')) {                                                      // &dmg=0.8: coche con ese nivel de daño (0-1)
+    rig.updateFromState({ throttleK: 0, speedKmh: 0, speedMps: 0, steerAngleRad: 0, wheelSpinRad: 0, bodyPitchRad: 0, bodyRollRad: 0, brakeIntensity: 0, driftIntensity: 0, driftSlipRad: 0, damage: Number(q.get('dmg') ?? 0), dirt: Number(q.get('dirt') ?? 0), dmgZ: (q.get('z') ?? (q.get('dmg') ?? '0') + ',0,0,0').split(',').map(Number) } as never, 0.016);
   }
   if (q.get('pop') === '1') {                                              // &pop=1: simula soltar el acelerador a 120 km/h para ver el petardeo
     const st = (thr: number) => ({ throttleK: thr, speedKmh: 120, speedMps: 33, steerAngleRad: 0, wheelSpinRad: 0, bodyPitchRad: 0, bodyRollRad: 0, brakeIntensity: 0, driftIntensity: 0, driftSlipRad: 0, damage: 0 }) as never;

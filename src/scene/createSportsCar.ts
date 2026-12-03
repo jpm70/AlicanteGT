@@ -699,6 +699,7 @@ export function createSportsCar(
   let exhIdx = 0, exhTimer = 0, exhTip = 0;
   let paintHex = initialPaint.hex;
   const dullColor = new THREE.Color();
+  const dustColor = new THREE.Color(0x9b8a70);
 
   let currentAtmosphere: AtmosphereMode = initialAtmosphere;
 
@@ -754,8 +755,11 @@ export function createSportsCar(
     // 4b. Daños: la pintura se apaga y, muy tocado, sale humo del capó
     const dmg = state.damage ?? 0;
     dullColor.setHex(paintHex).lerp(new THREE.Color(0x3a3a3c), Math.min(0.55, dmg * 0.6));
+    const dirt = state.dirt ?? 0;                                                                  // polvo: tira hacia el beige y quita brillo al barniz
+    if (dirt > 0.01) dullColor.lerp(dustColor, Math.min(0.5, dirt * 0.5));
     bodyPaintMat.color.copy(dullColor);
-    bodyPaintMat.roughness = Math.min(0.9, 0.28 + dmg * 0.5);
+    bodyPaintMat.roughness = Math.min(0.9, 0.28 + dmg * 0.5 + dirt * 0.3);
+    bodyPaintMat.clearcoat = 1 - dirt * 0.55;
     const zn = state.dmgZ ?? [dmg, 0, 0, 0];                                                       // [frente, cola, izquierda, derecha]
     applyDents(zn);
     const crack = Math.max(zn[0], 0.6 * Math.max(zn[2], zn[3]), 0.4 * zn[1]);

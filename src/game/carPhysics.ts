@@ -47,6 +47,7 @@ export function createInitialCarState(
     shake: 0,
     damage: 0,
     dmgZ: [0, 0, 0, 0],
+    dirt: 0,
   };
 }
 

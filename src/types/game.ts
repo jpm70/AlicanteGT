@@ -78,6 +78,8 @@ export interface CarState {
   damage: number;
   /** Daño por zona [frente, cola, lado izquierdo, lado derecho], cada una de 0 a 1 (deformación de la carrocería) */
   dmgZ: [number, number, number, number];
+  /** Suciedad y polvo acumulados al conducir [0..1]; la lluvia la lava y reparar también (opcional: el banco de pruebas no la usa) */
+  dirt?: number;
 }
 
 export interface HudTelemetry {
