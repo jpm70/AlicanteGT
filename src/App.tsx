@@ -296,6 +296,7 @@ export default function App() {
   }, [applyAtmosphereMode, handlePaintChange, handleToggleAudio, setPhase]);
 
   /** Reparar (F): con el coche casi parado, durante 2,5 s las abolladuras se van deshaciendo; si arrancas, se cancela. */
+  const starsRef = useRef(0);
   const repairRef = useRef<{ t: number; d0: number; z0: number[]; r0: number } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -313,6 +314,7 @@ export default function App() {
   }, [showToast]);
 
   const [raining, setRaining] = useState(false);
+  const [stars, setStars] = useState(0);
   const handleToggleRain = useCallback(() => {
     const w = worldRef.current; if (!w) return;
     const on = !w.isRaining; w.setRain(on); audioRef.current?.setRain(on); setRaining(on);
@@ -320,6 +322,7 @@ export default function App() {
   }, [showToast]);
 
   const handleReset = useCallback(() => {
+    worldRef.current?.police.clear();
     const cfg = sessionRef.current;
     if (cfg && phaseRef.current !== 'menu' && phaseRef.current !== 'countdown') { void beginSession(cfg, !cfg.dest); return; }
     const landmark =
@@ -460,6 +463,10 @@ export default function App() {
     const isSoftwareGl = detectSoftwareWebGL();
     const world = new WorldScene(container, initialPaint, atmosphereRef.current, isSoftwareGl);
     worldRef.current = world;
+    world.onPolice = (e) => {
+      if (e === 'busted') { showToast('🚓 ¡Te han detenido! Multa y a seguir'); const st = carStateRef.current; st.speedMps = 0; }
+      else if (e === 'escaped') showToast('🚓 Has despistado a la policía');
+    };
     world.setCameraPreset(cameraPresetRef.current);
     (window as unknown as { __world?: WorldScene }).__world = world;
 
@@ -532,6 +539,8 @@ export default function App() {
           const sp = Math.abs(state.speedMps), wet = worldRef.current?.isRaining ?? false;
           state.dirt = Math.max(0, Math.min(1, (state.dirt ?? 0) + sp * dt / 25000 - (wet ? dt * (0.004 + sp * 0.0006) : 0)));
         }
+        if (world.police.stars !== starsRef.current) { starsRef.current = world.police.stars; setStars(starsRef.current); }
+        audioRef.current?.siren(world.police.nearest);
         const rp = repairRef.current;
         if (rp) {                                           // reparación en curso: baja el daño linealmente; si el coche arranca, se cancela
           if (Math.abs(state.speedKmh) > 10) { repairRef.current = null; showToast('Reparación cancelada'); }
@@ -548,7 +557,7 @@ export default function App() {
           const force = impact * Math.min(Math.abs(state.speedMps) / 25, 1);
           state.shake = Math.min(1, Math.max(state.shake, force));
           if (now - lastCrash > 350) {
-            lastCrash = now; state.damage = Math.min(1, state.damage + force * 0.22); audioRef.current?.impact(force);
+            world.police.report(0.7); lastCrash = now; state.damage = Math.min(1, state.damage + force * 0.22); audioRef.current?.impact(force);
             // zona del golpe: el obstáculo empuja al coche hacia fuera, así que el contacto está en el lado contrario al desplazamiento (en ejes del coche)
             const dN = (state.lat - lat0) * 111320, dE = (state.lng - lng0) * 111320 * Math.cos(state.lat * Math.PI / 180);
             const h = state.headingDeg * Math.PI / 180, fx = Math.sin(h), fz = Math.cos(h);          // adelante (este, norte)
@@ -762,6 +771,7 @@ export default function App() {
         onToggleAudio={handleToggleAudio}
         onReset={handleReset}
         onRepair={handleRepair}
+        stars={stars}
         raining={raining}
         onToggleRain={handleToggleRain}
         dockCollapsed={dockCollapsed}
@@ -769,6 +779,11 @@ export default function App() {
         onTouchControl={handleTouchControl}
         onTouchSteer={handleTouchSteer}
       />
+      {stars > 0 && (
+        <div role="status" aria-label={`Nivel de búsqueda ${stars}`} className="pointer-events-none fixed left-1/2 top-3 z-40 -translate-x-1/2 animate-pulse rounded-lg border border-red-400/50 bg-[#0b1220]/80 px-3 py-1 text-lg font-bold tracking-widest text-amber-300 shadow-lg backdrop-blur">
+          {'★'.repeat(stars)}<span className="text-slate-600">{'★'.repeat(3 - stars)}</span> <span className="ml-1 text-xs font-medium tracking-normal text-red-300">POLICÍA</span>
+        </div>
+      )}
       {toast && (
         <div role="status" className="pointer-events-none fixed left-1/2 top-16 z-40 -translate-x-1/2 rounded-lg border border-white/20 bg-[#0b1220]/85 px-4 py-2 text-sm font-medium text-slate-100 shadow-lg backdrop-blur">{toast}</div>
       )}

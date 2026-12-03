@@ -16,6 +16,7 @@ export class EngineAudioSynth {
   private scrapeGain: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private rainGain: GainNode | null = null;
+  private sirenGain: GainNode | null = null;
   private enabled = false;
 
   public setEnabled(next: boolean): void {
@@ -124,6 +125,14 @@ export class EngineAudioSynth {
     const rainGain = ctx.createGain(); rainGain.gain.value = 0;
     rainSrc.connect(rainHp); rainHp.connect(rainLp); rainLp.connect(rainGain); rainGain.connect(masterGain); rainSrc.start();
     this.rainGain = rainGain;
+    // Sirena de policía: onda cuadrada suave cuyo tono sube y baja (modulación lenta con un LFO)
+    const sir = ctx.createOscillator(); sir.type = 'square'; sir.frequency.value = 820;
+    const lfo = ctx.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 0.9;
+    const lfoG = ctx.createGain(); lfoG.gain.value = 260; lfo.connect(lfoG); lfoG.connect(sir.frequency);
+    const sirF = ctx.createBiquadFilter(); sirF.type = 'lowpass'; sirF.frequency.value = 2400;
+    const sirenGain = ctx.createGain(); sirenGain.gain.value = 0;
+    sir.connect(sirF); sirF.connect(sirenGain); sirenGain.connect(masterGain); sir.start(); lfo.start();
+    this.sirenGain = sirenGain;
     this.noise = noiseBuffer;
     this.rollGain = rollGain; this.rollFilter = rollFilter; this.scrapeGain = scrapeGain;
     this.ctx = ctx;
@@ -190,6 +199,13 @@ export class EngineAudioSynth {
   public scrape(level: number): void {
     if (!this.enabled || !this.ctx || !this.scrapeGain) return;
     this.scrapeGain.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.16, this.ctx.currentTime, 0.04);
+  }
+
+  /** Sirena: distancia (m) a la patrulla más cercana; Infinity la apaga. */
+  public siren(dist: number): void {
+    if (!this.enabled || !this.ctx || !this.sirenGain) return;
+    const lv = isFinite(dist) ? Math.max(0, Math.min(1, 1 - dist / 260)) : 0;
+    this.sirenGain.gain.setTargetAtTime(lv * lv * 0.09, this.ctx.currentTime, 0.15);
   }
 
   /** Sonido de lluvia sí/no. */
