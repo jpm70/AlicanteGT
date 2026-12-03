@@ -1431,7 +1431,7 @@ export class WorldScene {
       const dEdge = Math.hypot(dxc, dzc);                                                           // distancia del coche al borde de la tesela (0 si está dentro)
       const ctx = Math.floor(px / TILE), ctz = Math.floor(pz / TILE);
       lt.group.visible = Math.abs(a - ctx) <= 1 && Math.abs(b - ctz) <= 1;                          // solo se dibuja el bloque de 3×3 teselas alrededor del coche (las demás siguen cargadas, ocultas)
-      const rNear = this.quality >= 4 ? 0 : this.quality >= 1 ? 220 : 420;
+      const rNear = this.quality >= 4 ? 60 : this.quality >= 1 ? 220 : 420;                          // en calidad 4 la tesela del coche (distancia 0) conserva el detalle
       if (lt.lod) for (const L of lt.lod) {
         const near = rNear > 0 && (L.near ? dEdge < rNear : dEdge < rNear * 0.72);                    // histéresis
         if (near !== L.near || !('init' in L)) { L.near = near; (L as LodSet & { init?: boolean }).init = true; L.ims.forEach((im, i) => { im.geometry = near ? L.hi[i] : L.lo[i]; }); }
