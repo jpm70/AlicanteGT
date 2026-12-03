@@ -265,11 +265,39 @@ export function createSportsCar(
     }
   }
 
-  // morro: labio delantero, parrilla con lamas y entradas de aire
-  add(new THREE.BoxGeometry(1.72, 0.05, 0.46), carbonMat, 0, 0.17, -2.09);
-  add(new THREE.BoxGeometry(1.04, 0.15, 0.05), darkMat, 0, 0.33, -2.255);
-  for (let i = 0; i < 3; i++) add(new THREE.BoxGeometry(1.0, 0.012, 0.06), carbonMat, 0, 0.285 + i * 0.045, -2.262);
-  for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.3, 0.09, 0.05), darkMat, sx * 0.62, 0.3, -2.17, 0, sx * 0.3, 0);
+  // morro: splitter de carbono con aletas, parrilla de panal con marco cromado y entradas de aire con aletas y antiniebla
+  const meshTex = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, ax = 8) => {
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d')!);
+    const t = track(new THREE.CanvasTexture(cv)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ax; return t;
+  };
+  const honeyTex = meshTex(256, 48, (g) => {
+    g.fillStyle = '#15171b'; g.fillRect(0, 0, 256, 48); g.fillStyle = '#000';
+    for (let y = 0, r = 0; y < 52; y += 6, r++) for (let x = (r % 2) * 4; x < 260; x += 8) { g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); }
+  });
+  const finTex = meshTex(96, 48, (g) => {
+    g.fillStyle = '#040506'; g.fillRect(0, 0, 96, 48); g.fillStyle = '#2b2f36';
+    for (let x = 4; x < 96; x += 8) g.fillRect(x, 0, 2.5, 48);
+    g.fillStyle = '#16181c'; g.fillRect(0, 0, 96, 3); g.fillRect(0, 45, 96, 3);
+  });
+  const grilleMat = track(new THREE.MeshStandardMaterial({ map: honeyTex, roughness: 0.55, metalness: 0.6 }));
+  const finMat = track(new THREE.MeshStandardMaterial({ map: finTex, roughness: 0.6, metalness: 0.5 }));
+  add(new THREE.BoxGeometry(1.72, 0.03, 0.46), carbonMat, 0, 0.165, -2.09);                                                     // splitter más fino
+  for (const sx of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.025, 0.1, 0.4), carbonMat, sx * 0.86, 0.2, -2.1);                                               // placa lateral del splitter
+    add(new THREE.BoxGeometry(0.2, 0.012, 0.12), carbonMat, sx * 0.72, 0.245, -2.28, 0.0, sx * 0.25, sx * 0.28);                 // canard
+  }
+  add(new THREE.BoxGeometry(1.1, 0.17, 0.05), darkMat, 0, 0.335, -2.255);
+  const gp = add(new THREE.PlaneGeometry(1.02, 0.15), grilleMat, 0, 0.335, -2.2825, 0, Math.PI, 0);                                // panal
+  gp.renderOrder = 1;
+  for (const gy of [0.255, 0.415]) add(new THREE.BoxGeometry(1.08, 0.014, 0.03), chromeMat, 0, gy, -2.27);                        // marco cromado superior e inferior
+  for (const gx of [-0.545, 0.545]) add(new THREE.BoxGeometry(0.014, 0.17, 0.03), chromeMat, gx, 0.335, -2.27);
+  add(new THREE.CylinderGeometry(0.035, 0.035, 0.012, 20).rotateX(Math.PI / 2), chromeMat, 0, 0.335, -2.29);                      // escudo central
+  for (const sx of [-1, 1]) {
+    const th = sx * 0.3, d = 0.0255;
+    add(new THREE.BoxGeometry(0.34, 0.1, 0.05), darkMat, sx * 0.62, 0.3, -2.17, 0, th, 0);
+    add(new THREE.PlaneGeometry(0.32, 0.085), finMat, sx * 0.62 - d * Math.sin(th), 0.3, -2.17 - d * Math.cos(th), 0, Math.PI + th, 0);   // entrada de aire con aletas
+    add(new THREE.CircleGeometry(0.032, 18), headlightLensMat, sx * 0.72 - d * Math.sin(th) * 1.0, 0.3, -2.176 - d * Math.cos(th), 0, Math.PI + th, 0).scale.setScalar(0.9);    // faro antiniebla
+  }
 
   // capó: tomas de aire de fibra de carbono
   for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.26, 0.02, 0.5), carbonMat, sx * 0.3, 0.805, -1.05, 0.12, 0, 0);
@@ -345,19 +373,20 @@ export function createSportsCar(
   // --- 5. Sharp LED Headlights + Volumetric Beams + Asphalt Light Pool ---
   const hlHousingGeo = track(new THREE.BoxGeometry(0.4, 0.055, 0.14));
   const hlRingGeo = track(new THREE.BoxGeometry(0.44, 0.085, 0.1));
-  for (const side of [-1, 1]) {
-    const bezel = new THREE.Mesh(hlRingGeo, carbonMat);
-    bezel.position.set(side * 0.57, 0.465, -2.1);
-    bezel.rotation.set(0.1, side * -0.34, side * 0.05);
-    chassisGroup.add(bezel);
-    const hl = new THREE.Mesh(hlHousingGeo, headlightLensMat);
-    hl.position.set(side * 0.57, 0.47, -2.15);
-    hl.rotation.set(0.1, side * -0.34, side * 0.05);
-    chassisGroup.add(hl);
-    const drl = new THREE.Mesh(track(new THREE.BoxGeometry(0.34, 0.012, 0.03)), headlightLensMat);
-    drl.position.set(side * 0.56, 0.43, -2.16);
-    drl.rotation.set(0.1, side * -0.34, 0);
-    chassisGroup.add(drl);
+  const lensCoverMat = track(new THREE.MeshStandardMaterial({ color: 0x1a2028, metalness: 0.85, roughness: 0.06, transparent: true, opacity: 0.38, depthWrite: false }));
+  const ellip = (rx: number, ry: number, rz: number) => track(new THREE.SphereGeometry(1, 22, 12).scale(rx, ry, rz));
+  const projGeo = track(new THREE.CylinderGeometry(0.034, 0.034, 0.02, 18).rotateX(Math.PI / 2));
+  const projRingGeo = track(new THREE.TorusGeometry(0.038, 0.0055, 6, 18));
+  for (const side of [-1, 1]) {                                                                                                         // grupo local: el frente es -z; se inclina como el capó
+    const hg = new THREE.Group();
+    hg.position.set(side * 0.57, 0.462, -2.145);
+    hg.rotation.set(0.1, side * -0.34, side * 0.05);
+    const put = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); hg.add(m); return m; };
+    put(ellip(0.235, 0.046, 0.045), carbonMat, 0, 0, 0.02);                                                                                 // carcasa
+    put(ellip(0.215, 0.04, 0.07), lensCoverMat, 0, 0, -0.012);                                                                          // cristal tintado
+    for (const px of [-0.085, 0.085]) { put(projGeo, headlightLensMat, px, 0.004, -0.048); put(projRingGeo, chromeMat, px, 0.004, -0.059); }   // dos proyectores con aro
+    put(track(new THREE.BoxGeometry(0.3, 0.01, 0.012)), headlightLensMat, 0, -0.03, -0.058);                                           // luz de día en línea
+    chassisGroup.add(hg);
   }
 
   // Volumetric translucent headlight cones extending along -Z
