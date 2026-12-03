@@ -477,6 +477,7 @@ export default function App() {
       cycle: () => { autoQ = false; const nq = ((worldRef.current?.quality ?? 0) + 1) % 7; worldRef.current?.setQuality(nq); perf.setNote(`calidad ${nq} (manual)`); },
     };
     if (qParam !== null) { const q0 = Math.max(0, Math.min(6, Number(qParam) || 0)); world.setQuality(q0); perf.setNote(`calidad ${q0} (fija)`); }
+    else { const qs = world.suggestQuality(); if (qs > 0) { world.setQuality(qs); perf.setNote(`calidad ${qs} (inicial según equipo; sube sola si hay margen)`); } }
     let lastHudUpdate = 0;
     let lastCrash = 0;
 

@@ -832,6 +832,7 @@ export class WorldScene {
       sh.uniforms.uOB = { value: new THREE.Vector4(info.tx * TILE, info.tz * TILE, TILE, TILE) };
       sh.uniforms.uOMix = { value: tex ? mix : 0 };
       sh.uniforms.uWet = this.wetU;
+      sh.uniforms.uLow = this.lowU;
       sh.uniforms.uSkyRefl = { value: this.skyU.uHorizon.value };
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec2 vOXZ;\nvarying vec3 vWP;')
@@ -844,6 +845,7 @@ export class WorldScene {
           uniform vec4 uOB;
           uniform float uOMix;
           uniform float uWet;
+          uniform float uLow;
           uniform vec3 uSkyRefl;
           float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -881,7 +883,7 @@ export class WorldScene {
             vec2 pc = floor(vOXZ / 5.0), pf = fract(vOXZ / 5.0);                               // parches de reparación: rectángulos más oscuros y rugosos
             float inP = step(0.12, pf.x) * step(pf.x, 0.88) * step(0.2, pf.y) * step(pf.y, 0.8) * step(0.93, hs(pc));
             diffuseColor.rgb *= mix(1.0, 0.74 + 0.1 * hs(pc + 3.0), inP);
-            if (nearF > 0.0) {
+            if (nearF > 0.0 && uLow < 0.5) {
               float cr = crackD(vOXZ / 2.2); float cm = step(0.80, hs(floor(vOXZ / 2.2) + 7.0));
               diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.045, cr)) * cm * nearF;   // grietas
               diffuseColor.rgb *= 1.0 + (hs(floor(vOXZ * 38.0)) - 0.5) * 0.24 * nearF;           // grano del árido
@@ -900,7 +902,7 @@ export class WorldScene {
           }` : ''}
           ${name === 'Ground' ? `{ float dd2 = length(vViewPosition); float nf = 1.0 - smoothstep(30.0, 110.0, dd2);
             float gd = (hs(floor(vOXZ * 6.0)) - 0.5) * 0.14 + (vn(vOXZ * 1.9) - 0.5) * 0.16 + (vn(vOXZ / 6.0) - 0.5) * 0.12;
-            diffuseColor.rgb *= 1.0 + gd * nf; }` : ''}
+            diffuseColor.rgb *= 1.0 + gd * mix(nf, 0.0, uLow); }` : ''}
           ${name === 'Park' ? `{ float dd3 = length(vViewPosition); float nf3 = 1.0 - smoothstep(30.0, 120.0, dd3);
             float gv = vn(vOXZ * 0.7) * 0.5 + vn(vOXZ * 2.6) * 0.3 + hs(floor(vOXZ * 14.0)) * 0.2;
             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.78 + 0.5 * gv, 0.84 + 0.36 * gv, 0.72 + 0.4 * gv), nf3); }` : ''}`);
@@ -928,6 +930,7 @@ export class WorldScene {
       sh.uniforms.uMask = u.uMask;
       sh.uniforms.uHeight = u.uHeight;
       sh.uniforms.uRelief = u.uRelief;
+      sh.uniforms.uLow = this.lowU;
       sh.uniforms.uNight = u.uNight;
       sh.uniforms.uTime = u.uTime;
       sh.fragmentShader = sh.fragmentShader
@@ -935,6 +938,7 @@ export class WorldScene {
           uniform sampler2D uMask;
           uniform sampler2D uHeight;
           uniform float uRelief;
+          uniform float uLow;
           uniform float uNight;
           uniform float uTime;
           float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -958,8 +962,8 @@ export class WorldScene {
           float win = textureGrad(uMask, auv, gx, gy).r;
           diffuseColor *= vec4(fac.rgb, 1.0);
           float hC = textureGrad(uHeight, auv, gx, gy).r;
-          float hX = textureGrad(uHeight, auv + gx, gx, gy).r;
-          float hY = textureGrad(uHeight, auv + gy, gx, gy).r;
+          float hX = hC, hY = hC;
+          if (uLow < 0.5) { hX = textureGrad(uHeight, auv + gx, gx, gy).r; hY = textureGrad(uHeight, auv + gy, gx, gy).r; }
           vec2 dRelief = vec2(hX - hC, hY - hC) * uRelief;
           float recess = 1.0 - smoothstep(0.05, 0.35, hC);                              // dentro del hueco de la ventana: más oscuro
           float ledge = smoothstep(0.62, 0.9, hC);                                      // molduras y balcones: algo más claros
@@ -1363,6 +1367,17 @@ export class WorldScene {
     } catch { return 'desconocida'; }
   }
 
+  /** Calidad con la que arrancar según el equipo: 0 en tarjetas dedicadas (como siempre); más baja en móviles, gráficas integradas o emulación por software. La automática sube sola si hay margen. */
+  suggestQuality(): number {
+    const g = this.gpuName().toLowerCase();
+    if (/swiftshader|llvmpipe|software|basic render/.test(g)) return 5;
+    const mobile = /android|iphone|ipad|mobile/i.test(navigator.userAgent) || (window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900);
+    if (mobile) return 3;
+    if (/nvidia|geforce|rtx|gtx|radeon rx|radeon pro|arc a\d/.test(g)) return 0;
+    if (/intel|uhd|iris|radeon\(tm\)|radeon graphics|vega|apple|mali|adreno|powervr|r9 200|610m|660m|680m|740m|760m|780m/.test(g)) return 2;
+    return 0;
+  }
+
   /** Cifras de la escena para el contador de rendimiento. */
   perfInfo() { const i = this.renderer.info; return { calls: i.render.calls, tris: i.render.triangles, geos: i.memory.geometries, tex: i.memory.textures, tiles: this.tiles.size, loading: this.loading.size, gpuMs: this.gpuMs, cpuMs: this.cpuDrawMs }; }
 
@@ -1479,12 +1494,15 @@ export class WorldScene {
     if (this.aero) this.aero.enabled = post;
     if (this.bloom) this.bloom.enabled = post;
     this.applyFogRange();
+    this.lowU.value = q >= 3 ? 1 : 0;
     this.shadowsOn = q < 4;                                                                           // 4: sin sombras del sol (se apagan los emisores, sin tocar los programas: no hay recompilación)
     this.applyShadowFlags(this.scene);
     this.lodTick = 0;                                                                                 // recalcula ya el nivel de detalle por distancia
   }
 
   private shadowsOn = true;
+  /** 1 en los niveles de calidad bajos (≥3): los shaders omiten detalle fino (grietas del asfalto, relieve de fachadas). Es un uniform: no recompila nada. 0 = calidad completa, idéntica a la de siempre. */
+  private lowU = { value: 0 };
   /** Activa o desactiva el MSAA ×4 de los buffers del postproceso (sin tocar ningún shader). */
   private setMsaa(on: boolean) {
     if (!this.composer) return;
