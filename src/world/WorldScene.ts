@@ -136,7 +136,8 @@ interface TileInfo { tx: number; tz: number; ortho: number; land: boolean; signs
 interface Manifest { tile: number; tx: [number, number]; tz: [number, number]; tiles: TileInfo[] }
 interface DeckSeg { tile: string; ax: number; az: number; ao: number; bx: number; bz: number; bo: number; hw: number }
 interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean }
-interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lod?: LodSet[]; detail?: THREE.Mesh }
+interface Chunk { mesh: THREE.Mesh; cx: number; cz: number; r: number; detail: boolean }
+interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lod?: LodSet[]; detail?: THREE.Mesh; chunks?: Chunk[] }
 
 /** Escena Three.js propia: mundo por teselas .glb de Alicante + coche + cámara + colisiones. Sin MapLibre. */
 export class WorldScene {
@@ -432,6 +433,7 @@ export class WorldScene {
     this.traffic.setLand((x, z) => this.collision?.walkable(x, z) ?? true);
     this.collision.setBounds(manifest.tx[0] * TILE, manifest.tz[0] * TILE, (manifest.tx[1] + 1) * TILE, (manifest.tz[1] + 1) * TILE);
     this.traffic.setBounds(manifest.tx[0] * TILE, manifest.tz[0] * TILE, (manifest.tx[1] + 1) * TILE, (manifest.tz[1] + 1) * TILE);
+    this.carX = startX; this.carZ = startZ;
     onProgress?.('Cargando el barrio…');
     await this.ensureTile(Math.floor(startX / TILE), Math.floor(startZ / TILE));
     this.streamTiles(startX, startZ);
@@ -518,6 +520,7 @@ export class WorldScene {
             polygonOffsetUnits: n === 'Marks' ? -4 : 0,
           });
         }
+        await this.chunkMesh(m, lt, info.tx * TILE, info.tz * TILE);
         await this.yieldIfLong();
       }
       lt.group.add(gltf.scene);
@@ -531,6 +534,7 @@ export class WorldScene {
       await nextFrame();
       this.scene.add(lt.group);
       this.tiles.set(key, lt);
+      this.updateLod(this.carX, this.carZ);                       // aplica ya el nivel de detalle a la tesela recién cargada
       this.streets.set(key, (col.streets ?? []) as [string, number[][]][]);
       const hidden = this.traffic.addTile(key, (col.roads ?? []) as RoadRec[], (col.parked ?? []) as ParkedRec[], (col.special ?? []) as SpecialRec[]);
       this.peds.addCrosswalks(key, (col.cross ?? []) as number[][]);
@@ -554,6 +558,47 @@ export class WorldScene {
     } finally {
       this.loading.delete(key);
     }
+  }
+
+  /** Parte una malla grande de la tesela en trozos de ~333 m (rejilla 3×3 por posición de cada triángulo) que comparten los vértices y solo cambian el índice:
+   *  así el navegador puede descartar por cámara y el juego por distancia, y las sombras solo dibujan lo cercano. */
+  private async chunkMesh(m: THREE.Mesh, lt: LoadedTile, x0: number, z0: number): Promise<void> {
+    const g = m.geometry, idx = g.index;
+    if (!idx || idx.count < 36000 || !m.parent) return;
+    const NC = 3, SZ = TILE / NC, pos = g.attributes.position, ia = idx.array as Uint16Array | Uint32Array, nT = idx.count / 3;
+    const cid = new Uint8Array(nT), counts = new Uint32Array(NC * NC);
+    const clampC = (v: number) => (v < 0 ? 0 : v >= NC ? NC - 1 : v);
+    for (let t0 = 0; t0 < nT; t0 += 60000) {
+      const t1 = Math.min(nT, t0 + 60000);
+      for (let t = t0; t < t1; t++) {
+        const a = ia[t * 3], b = ia[t * 3 + 1], c = ia[t * 3 + 2];
+        const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3, cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+        const k = clampC(Math.floor((cz - z0) / SZ)) * NC + clampC(Math.floor((cx - x0) / SZ));
+        cid[t] = k; counts[k]++;
+      }
+      await this.yieldIfLong();
+    }
+    const arrs = Array.from(counts, (n) => new (ia.constructor as typeof Uint32Array)(n * 3)), fill = new Uint32Array(NC * NC);
+    for (let t = 0; t < nT; t++) { const k = cid[t], o = fill[k]; const arr = arrs[k]; arr[o] = ia[t * 3]; arr[o + 1] = ia[t * 3 + 1]; arr[o + 2] = ia[t * 3 + 2]; fill[k] += 3; }
+    const parent = m.parent;
+    for (let k = 0; k < NC * NC; k++) {
+      const arr = arrs[k]; if (!arr.length) continue;
+      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      for (let i = 0; i < arr.length; i++) { const v = arr[i], x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v); if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; if (z < minZ) minZ = z; if (z > maxZ) maxZ = z; }
+      const cg = new THREE.BufferGeometry();
+      for (const name of Object.keys(g.attributes)) cg.setAttribute(name, g.attributes[name]);          // mismos vértices: no se duplican en memoria de GPU
+      cg.setIndex(new THREE.BufferAttribute(arr, 1));
+      const ctr = new THREE.Vector3((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2), rad = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) / 2;
+      cg.boundingSphere = new THREE.Sphere(ctr, rad);
+      cg.boundingBox = new THREE.Box3(new THREE.Vector3(minX, minY, minZ), new THREE.Vector3(maxX, maxY, maxZ));
+      const cm = new THREE.Mesh(cg, m.material);
+      cm.name = m.name; cm.castShadow = m.castShadow; cm.receiveShadow = m.receiveShadow; cm.renderOrder = m.renderOrder;
+      parent.add(cm);
+      (lt.chunks ??= []).push({ mesh: cm, cx: ctr.x, cz: ctr.z, r: rad, detail: m.name === 'Detail' });
+    }
+    parent.remove(m);
+    if (m === lt.detail) lt.detail = undefined;
+    await this.yieldIfLong();
   }
 
   private sliceStart = 0;
@@ -1372,6 +1417,8 @@ export class WorldScene {
   }
 
   private lodTick = 0;
+  private carX = 0;
+  private carZ = 0;
   /** Nivel de detalle por distancia a cada tesela: los árboles y palmeras lejanos usan mallas de pocos triángulos y el mobiliario de calle solo se dibuja cerca. */
   private updateLod(px: number, pz: number) {
     for (const [key, lt] of this.tiles) {
@@ -1387,12 +1434,16 @@ export class WorldScene {
         if (near !== L.near || !('init' in L)) { L.near = near; (L as LodSet & { init?: boolean }).init = true; L.ims.forEach((im, i) => { im.geometry = near ? L.hi[i] : L.lo[i]; }); }
       }
       if (lt.detail) lt.detail.visible = this.quality >= 4 ? false : dEdge < (this.quality >= 1 ? 350 : 650);
+      if (lt.chunks) {                                                                                // trozos de malla: se descartan los lejanos (la niebla los disimula) y el mobiliario de calle más cerca aún
+        const R = [1800, 1300, 1000, 800, 600][this.quality], RD = this.quality >= 4 ? 0 : this.quality >= 1 ? 350 : 650;
+        for (const c of lt.chunks) { const d = Math.hypot(c.cx - px, c.cz - pz) - c.r; c.mesh.visible = c.detail ? d < RD : d < R; }
+      }
     }
   }
 
   render(state: CarState, dt: number) {
     this.renderer.info.reset();
-    if ((this.lodTick++ & 7) === 0) { const pl = toLocal(state.lat, state.lng); this.updateLod(pl.x, pl.z); }
+    { const pl = toLocal(state.lat, state.lng); this.carX = pl.x; this.carZ = pl.z; if ((this.lodTick++ & 7) === 0) this.updateLod(pl.x, pl.z); }
     this.wallUniforms.uTime.value += dt;
     WIND.uTime.value += dt;
     if (this.prof) { const nw = performance.now(); if (this.lastRender) this.prof.maxGap = Math.max(this.prof.maxGap ?? 0, nw - this.lastRender); this.lastRender = nw; }
