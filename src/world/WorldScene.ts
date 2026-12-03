@@ -527,10 +527,6 @@ export class WorldScene {
       await nextFrame();                                // el trabajo de una tesela se reparte en varios fotogramas para no dar tirones
       this.addTrees(lt, (col.trees ?? []) as [number, number, number][]);
       this.addLamps(lt, (col.lamps ?? []) as [number, number, number, number?][]);
-      lt.group.traverse((o) => {                       // árboles, farolas… de la tesela: se descartan si quedan fuera de la cámara
-        const im = o as THREE.InstancedMesh;
-        if (im.isInstancedMesh && im.count > 0) { im.computeBoundingSphere(); im.frustumCulled = true; }
-      });
       await nextFrame();
       const first = this.tiles.size === 0 && this.revealQueue.length === 0;                       // la primera tesela se muestra entera (se ve bajo la pantalla de carga); las demás, escalonadas
       const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' ? 1 : 2);
@@ -1389,12 +1385,16 @@ export class WorldScene {
     } catch { return 'desconocida'; }
   }
 
+  /** Móvil o tableta pequeña (pantalla táctil). */
+  private isMobile(): boolean {
+    return /android|iphone|ipad|mobile/i.test(navigator.userAgent) || (!!window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900);
+  }
+
   /** Calidad con la que arrancar según el equipo: 0 en tarjetas dedicadas (como siempre); más baja en móviles, gráficas integradas o emulación por software. La automática sube sola si hay margen. */
   suggestQuality(): number {
     const g = this.gpuName().toLowerCase();
     if (/swiftshader|llvmpipe|software|basic render/.test(g)) return 5;
-    const mobile = /android|iphone|ipad|mobile/i.test(navigator.userAgent) || (window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900);
-    if (mobile) return 3;
+    if (this.isMobile()) return 3;
     if (/nvidia|geforce|rtx|gtx|radeon rx|radeon pro|arc a\d/.test(g)) return 0;
     if (/intel|uhd|iris|radeon\(tm\)|radeon graphics|vega|apple|mali|adreno|powervr|r9 200|610m|660m|680m|740m|760m|780m/.test(g)) return 3;
     return 0;
@@ -1505,7 +1505,7 @@ export class WorldScene {
     q = Math.max(0, Math.min(6, Math.round(q)));
     if (q === this.quality) return;
     this.quality = q;
-    const pr0 = Math.min(window.devicePixelRatio || 1, 2);
+    const pr0 = Math.min(window.devicePixelRatio || 1, this.isMobile() ? 1.5 : 2);               // en móviles de pantalla muy densa, 1,5 píxeles por píxel CSS basta
     const pr = q >= 6 ? Math.min(0.65, pr0) : q >= 5 ? Math.min(0.8, pr0) : q >= 4 ? Math.min(0.9, pr0) : pr0;   // la resolución se baja al final y en escalones suaves
     this.setMsaa(q < 2);                                                                              // 2: sin suavizado de bordes ×4 (mucho coste de píxeles en tarjetas integradas)
     this.skyU.uCloudQ.value = q >= 3 ? 0 : q >= 1 ? 1 : 2;                                           // nubes: completas / una capa / sin nubes
@@ -1545,7 +1545,7 @@ export class WorldScene {
   // Subida escalonada de las teselas nuevas a la GPU: sus mallas se muestran de pocas en pocas por fotograma (la primera vez que se dibuja cada una, el navegador sube sus vértices y texturas).
   private revealQueue: { o: THREE.Object3D; key: string; tris: number }[] = [];
   private revealStep() {
-    let budget = 180000;
+    let budget = this.quality >= 3 ? 70000 : 180000;                                             // en equipos justos (calidad baja) se sube menos por fotograma: menos picos al cargar teselas
     while (this.revealQueue.length && budget > 0) {
       const it = this.revealQueue.shift()!;
       if (!this.tiles.has(it.key)) continue;
