@@ -295,6 +295,23 @@ export default function App() {
     if (token === raceRef.current.token) setCountdown(null);
   }, [applyAtmosphereMode, handlePaintChange, handleToggleAudio, setPhase]);
 
+  /** Reparar (F): con el coche casi parado, durante 2,5 s las abolladuras se van deshaciendo; si arrancas, se cancela. */
+  const repairRef = useRef<{ t: number; d0: number; z0: number[] } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+  const showToast = useCallback((m: string) => {
+    setToast(m); window.clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+  const handleRepair = useCallback(() => {
+    const st = carStateRef.current;
+    if (repairRef.current) return;
+    if (phaseRef.current !== 'racing' && phaseRef.current !== 'free') return;
+    if (st.damage < 0.04) { showToast('El coche no tiene daños'); return; }
+    if (Math.abs(st.speedKmh) > 8) { showToast('Para el coche para repararlo'); return; }
+    repairRef.current = { t: 0, d0: st.damage, z0: [...st.dmgZ] };
+    showToast('Reparando… no te muevas');
+  }, [showToast]);
+
   const handleReset = useCallback(() => {
     const cfg = sessionRef.current;
     if (cfg && phaseRef.current !== 'menu' && phaseRef.current !== 'countdown') { void beginSession(cfg, !cfg.dest); return; }
@@ -365,6 +382,8 @@ export default function App() {
         toggleMenu();
       } else if (code === 'KeyR' && !e.repeat) {
         handleReset();
+      } else if (code === 'KeyF' && !e.repeat) {
+        handleRepair();                                  // F: repara el coche (parado)
       } else if (code === 'KeyC' && !e.repeat) {
         handleCycleCamera();
       } else if (code === 'KeyQ' && !e.repeat) {
@@ -500,6 +519,15 @@ export default function App() {
         let n = 0;
         while (acc >= PHYS_STEP && n < 10) { stepCarPhysics(state, input, PHYS_STEP); acc -= PHYS_STEP; n++; }
         if (n >= 10) acc = 0;
+        const rp = repairRef.current;
+        if (rp) {                                           // reparación en curso: baja el daño linealmente; si el coche arranca, se cancela
+          if (Math.abs(state.speedKmh) > 10) { repairRef.current = null; showToast('Reparación cancelada'); }
+          else {
+            rp.t += dt; const k = Math.max(0, 1 - rp.t / 2.5);
+            state.damage = rp.d0 * k; for (let i = 0; i < 4; i++) state.dmgZ[i] = rp.z0[i] * k;
+            if (rp.t >= 2.5) { state.damage = 0; state.dmgZ.fill(0); repairRef.current = null; showToast('Coche reparado ✔'); }
+          }
+        }
         const lat0 = state.lat, lng0 = state.lng;
         const impact = Math.max(world.collision?.resolve(state) ?? 0, world.traffic.collide(state), world.trams.collide(state));
         const hard = impact > 0.25 && Math.abs(state.speedMps) > 4;
@@ -720,11 +748,15 @@ export default function App() {
         audioEnabled={audioEnabled}
         onToggleAudio={handleToggleAudio}
         onReset={handleReset}
+        onRepair={handleRepair}
         dockCollapsed={dockCollapsed}
         onToggleDock={() => setDockCollapsed((prev) => !prev)}
         onTouchControl={handleTouchControl}
         onTouchSteer={handleTouchSteer}
       />
+      {toast && (
+        <div role="status" className="pointer-events-none fixed left-1/2 top-16 z-40 -translate-x-1/2 rounded-lg border border-white/20 bg-[#0b1220]/85 px-4 py-2 text-sm font-medium text-slate-100 shadow-lg backdrop-blur">{toast}</div>
+      )}
       </>)}
     </main>
   );
