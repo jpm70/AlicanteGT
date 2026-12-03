@@ -466,6 +466,7 @@ export default function App() {
     let acc = 0;                                                   // tiempo pendiente de simular (física a paso fijo)
     const perf = new PerfHud(new URLSearchParams(window.location.search).get('fps') === '1');
     perfRef.current = perf;
+    perf.setGpu(world.gpuName());
     const qParam = new URLSearchParams(window.location.search).get('q');                 // ?q=0..4 fija la calidad y desactiva la automática
     let autoQ = qParam === null;
     const frameMs: number[] = [];

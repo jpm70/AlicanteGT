@@ -1353,6 +1353,16 @@ export class WorldScene {
   /** True mientras se cargan teselas (la salida espera a que el mundo esté dibujado). */
   isStreaming(): boolean { return this.loading.size > 0; }
 
+  /** Nombre de la tarjeta gráfica que usa el navegador (WEBGL_debug_renderer_info) y versión de WebGL, para saber si es la integrada, la dedicada o por software. */
+  gpuName(): string {
+    try {
+      const gl = this.renderer.getContext();
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const r = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
+      return `${r} · ${(gl as WebGL2RenderingContext).getParameter(gl.VERSION)}`;
+    } catch { return 'desconocida'; }
+  }
+
   /** Cifras de la escena para el contador de rendimiento. */
   perfInfo() { const i = this.renderer.info; return { calls: i.render.calls, tris: i.render.triangles, geos: i.memory.geometries, tex: i.memory.textures, tiles: this.tiles.size, loading: this.loading.size, gpuMs: this.gpuMs, cpuMs: this.cpuDrawMs }; }
 
