@@ -275,7 +275,7 @@ export default function App() {
     carStateRef.current = createInitialCarState(cfg.start.la, cfg.start.lo, resolveBearing(cfg));
     w.snapCamera();
     w.collision?.reset();
-    missionRef.current = null; missionTargetRef.current = null; setMissionHud(null);
+    missionRef.current = null; missionTargetRef.current = null; setMissionHud(null); w.setMissionProp(null); w.police.spawnMin = 110; w.police.speedK = 1.12; w.police.speedBias = 3;
     w.setDestination(cfg.dest ? toLocal(cfg.dest.la, cfg.dest.lo) : null);
     setChrono({ ms: 0, dist: 0, rel: 0 });
     setPhase(quick ? (cfg.dest ? 'racing' : 'free') : 'countdown');
@@ -320,8 +320,19 @@ export default function App() {
   const [money, setMoney] = useState(loadMoney);
   const moneyRef = useRef(money);
   const addMoney = useCallback((d: number) => { moneyRef.current = Math.max(0, moneyRef.current + d); saveMoney(moneyRef.current); setMoney(moneyRef.current); }, []);
-  const endMission = useCallback(() => { missionRef.current = null; missionTargetRef.current = null; setMissionHud(null); worldRef.current?.setDestination(null); }, []);
-  const setMissionTarget = useCallback((m: Mission) => { missionTargetRef.current = m.target ? { la: m.target.la, lo: m.target.lo } : null; worldRef.current?.setDestination(m.target ? toLocal(m.target.la, m.target.lo) : null); }, []);
+  const endMission = useCallback(() => {
+    missionRef.current = null; missionTargetRef.current = null; setMissionHud(null);
+    const w = worldRef.current; if (w) { w.setDestination(null); w.setMissionProp(null); w.police.spawnMin = 110; w.police.speedK = 1.12; w.police.speedBias = 3; }
+  }, []);
+  const setMissionTarget = useCallback((m: Mission) => { missionTargetRef.current = m.target ? { la: m.target.la, lo: m.target.lo } : null;
+    const w = worldRef.current; if (!w) return;
+    w.setDestination(m.target ? toLocal(m.target.la, m.target.lo) : null);
+    if (m.target && m.stage === 'pickup' && (m.kind === 'taxi' || m.kind === 'delivery')) {         // el pasajero (o el paquete) espera en la acera, a la derecha de la calzada
+      const l = toLocal(m.target.la, m.target.lo), hit = w.nearestRoad(l.x, l.z, 40, 0);
+      const h = ((hit?.headingDeg ?? 0) * Math.PI) / 180, bx = hit?.x ?? l.x, bz = hit?.z ?? l.z;
+      w.setMissionProp({ x: bx + Math.cos(h) * 3.6, z: bz + Math.sin(h) * 3.6, yaw: -h - Math.PI / 2 }, m.kind === 'taxi' ? 'person' : 'box');
+    } else w.setMissionProp(null);
+  }, []);
   const startMission = useCallback((k: MissionKind) => {
     const w = worldRef.current, st = carStateRef.current;
     setMissionsOpen(false);
@@ -334,7 +345,7 @@ export default function App() {
       if (hit) { const ll = toLatLng(hit.x, hit.z); q.la = ll.lat; q.lo = ll.lng; }
     }
     missionRef.current = m; prevSpeedRef.current = st.speedMps; missionPoliceRef.current = null;
-    if (k === 'escape') { w.police.report(3.2); if (w.police.stars === 0) { missionRef.current = null; showToast('La policía te acaba de perder: espera un poco'); return; } }
+    if (k === 'escape') { w.police.spawnMin = 180; w.police.speedK = 0.98; w.police.speedBias = 0; w.police.report(3.2); if (w.police.stars === 0) { missionRef.current = null; w.police.spawnMin = 110; w.police.speedK = 1.12; w.police.speedBias = 3; showToast('La policía te acaba de perder: espera un poco'); return; } }
     setMissionTarget(m);
     setMissionHud({ m, dist: 0, rel: 0 });
     showToast(k === 'escape' ? '🚓 ¡La policía te persigue! Despístala' : `Misión: ${m.title}`);

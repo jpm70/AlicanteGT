@@ -27,6 +27,8 @@ export class Police {
   private t = 0; private overspeed = 0; private lostFor = 0; private nearStill = 0; private cool = 0;
   /** Distancia al coche patrulla más cercano (m), para el sonido de la sirena. */
   nearest = Infinity;
+  /** distancia mínima de aparición de las patrullas (m) y su velocidad respecto a la tuya: la misión «Huida» las separa y las iguala para que se pueda escapar */
+  spawnMin = 110; speedK = 1.12; speedBias = 3;
   private last = { px: 0, pz: 0, hd: 0 };
 
   constructor(private scene: THREE.Scene, private coll: () => CollisionWorld | null) {
@@ -53,7 +55,7 @@ export class Police {
   private spawn(c: Cop, px: number, pz: number, hd: number) {
     const coll = this.coll();
     for (let k = 0; k < 14; k++) {                                       // busca un punto de calzada a 110-170 m, preferiblemente detrás del jugador
-      const a = hd + Math.PI + (Math.random() - 0.5) * (k < 7 ? 1.6 : 6.28), r = 110 + Math.random() * 60;
+      const a = hd + Math.PI + (Math.random() - 0.5) * (k < 7 ? 1.6 : 6.28), r = this.spawnMin + Math.random() * 60;
       const x = px + Math.sin(a) * r, z = pz - Math.cos(a) * r;
       const ll = toLatLng(x, z);
       c.s.lat = ll.lat; c.s.lng = ll.lng; c.s.speedMps = 0;
@@ -98,7 +100,7 @@ export class Police {
       let da = want - c.ry; da = Math.atan2(Math.sin(da), Math.cos(da));
       const maxTurn = (1.9 - Math.min(c.v, 40) * 0.025) * dt;
       c.ry += Math.max(-maxTurn, Math.min(maxTurn, da));
-      const top = Math.min(45, Math.max(16, Math.abs(state.speedMps) * 1.12 + 3)) * (this.stars >= 3 ? 1.08 : 1);
+      const top = Math.min(45, Math.max(16, Math.abs(state.speedMps) * this.speedK + this.speedBias)) * (this.stars >= 3 ? 1.08 : 1);
       const tgt = d < 9 && Math.abs(da) < 0.6 ? Math.max(Math.abs(state.speedMps), 6) : Math.abs(da) > 1.0 ? 8 : top;
       c.v += Math.max(-26 * dt, Math.min(14 * dt, tgt - c.v));
       c.lx += Math.sin(c.ry) * c.v * dt; c.lz += Math.cos(c.ry) * c.v * dt;
@@ -118,7 +120,7 @@ export class Police {
     // te paras con la policía encima → detenido
     if (kmh < 8 && near < 16) { this.nearStill += dt; if (this.nearStill > 3) { ev = 'busted'; } } else this.nearStill = Math.max(0, this.nearStill - dt * 2);
     // despistados: lejos mucho rato
-    if (near > 230) { this.lostFor += dt; this.heat = Math.max(0, this.heat - dt * 0.12); if (this.lostFor > 9) ev = 'escaped'; } else this.lostFor = 0;
+    if (near > 200) { this.lostFor += dt; this.heat = Math.max(0, this.heat - dt * 0.12); if (this.lostFor > 9) ev = 'escaped'; } else this.lostFor = Math.max(0, this.lostFor - dt * 1.5);   // si te alcanzan un momento, pierdes parte del progreso pero no todo
     if (near < 230) this.heat = Math.min(3.2, this.heat + dt * 0.003 * (kmh > 60 ? 1 : 0));
     if (this.heat < 0.9) this.heat = 0.9;
     if (ev) { this.stars = 0; this.heat = 0; this.cops.length = 0; this.hide(); this.cool = 25; this.nearStill = 0; this.lostFor = 0; for (const l of this.lights) l.intensity = 0; this.nearest = Infinity; return ev; }

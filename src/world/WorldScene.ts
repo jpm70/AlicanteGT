@@ -1550,7 +1550,43 @@ export class WorldScene {
     this.beacon = g;
   }
 
+  private prop: THREE.Group | null = null;
+  /** Pasajero que saluda con el brazo o paquete que espera en la acera (null = quitarlo). */
+  setMissionProp(pt: { x: number; z: number; yaw?: number } | null, kind: 'person' | 'box' = 'person') {
+    if (this.prop) {
+      this.scene.remove(this.prop);
+      this.prop.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+      this.prop = null;
+    }
+    if (!pt) return;
+    const g = new THREE.Group();
+    const mat = (c: number) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 });
+    if (kind === 'box') {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.55, 0.6), mat(0xb98a55)); b.position.y = 0.3; g.add(b);
+      const t = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.04, 0.12), mat(0xf2d27a)); t.position.y = 0.58; g.add(t);
+      const t2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.63), mat(0xf2d27a)); t2.position.y = 0.58; g.add(t2);
+      g.name = 'box';
+    } else {
+      for (const sx of [-1, 1]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.85, 8), mat(0x2b3550)); l.position.set(sx * 0.11, 0.43, 0); g.add(l); }
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.62, 10), mat(0xe8742c)); body.position.y = 1.15; g.add(body);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), mat(0xd9a77c)); head.position.y = 1.62; g.add(head);
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.155, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(0x2a1d14)); hair.position.y = 1.64; g.add(hair);
+      const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 8), mat(0xe8742c)); lArm.position.set(-0.3, 1.1, 0); lArm.rotation.z = 0.15; g.add(lArm);
+      const pivot = new THREE.Group(); pivot.position.set(0.28, 1.4, 0); pivot.name = 'arm';                        // brazo que saluda
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 8), mat(0xe8742c)); arm.position.y = 0.3; pivot.add(arm);
+      g.add(pivot);
+    }
+    g.rotation.y = pt.yaw ?? 0;
+    g.position.set(pt.x, heightAt(pt.x, pt.z), pt.z);
+    this.scene.add(g);
+    this.prop = g;
+  }
+
   private tickBeacon(dt: number) {
+    if (this.prop) {
+      const arm = this.prop.getObjectByName('arm');
+      if (arm) arm.rotation.z = -2.5 + Math.sin(this.beaconClock * 6) * 0.35;
+    }
     if (!this.beacon) return;
     this.beaconClock += dt;
     const ring = this.beacon.getObjectByName('ring');
