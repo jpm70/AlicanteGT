@@ -20,6 +20,13 @@ export class EngineAudioSynth {
   private scrapeGain: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private rainGain: GainNode | null = null;
+  /** Armónicos extra del motor (órdenes del régimen de encendido) y sus ganancias. */
+  private bank: { osc: OscillatorNode; gain: GainNode; order: number; w: number }[] = [];
+  private intakeGain: GainNode | null = null;
+  private intakeFilter: BiquadFilterNode | null = null;
+  private wetGain: GainNode | null = null;
+  private tunnelLp: BiquadFilterNode | null = null;
+  private load = 0.15; private prevThr = false; private gearNum = 0; private shiftT = 0; private shiftUp = true; private popT = 0; private tunnel = 0;
   private sirenGain: GainNode | null = null;
   private enabled = false;
 
@@ -80,6 +87,14 @@ export class EngineAudioSynth {
 
     oscPrimary.start();
     oscHarmonic.start();
+    // Banco de armónicos del régimen de encendido de un V8 (4 explosiones por vuelta): medios órdenes dan el «gorgoteo» del cruce de cigüeñal
+    const ORDERS: [number, OscillatorType, number][] = [[0.5, 'sine', 0.5], [1.5, 'triangle', 0.3], [3, 'sawtooth', 0.22], [4, 'triangle', 0.2], [6, 'sawtooth', 0.12], [8, 'sine', 0.08]];
+    for (const [order, type, w] of ORDERS) {
+      const o = ctx.createOscillator(); o.type = type; o.frequency.value = 62 * order;
+      const g = ctx.createGain(); g.gain.value = 0;
+      o.connect(g); g.connect(engineFilter); o.start();
+      this.bank.push({ osc: o, gain: g, order, w });
+    }
 
     // Procedural noise buffer for tire drift screech
     const bufferSize = ctx.sampleRate * 2;
@@ -88,6 +103,20 @@ export class EngineAudioSynth {
     for (let i = 0; i < bufferSize; i++) {
       data[i] = Math.random() * 2 - 1;
     }
+    // Admisión: soplido de banda media que crece con la carga y las revoluciones
+    const inSrc = ctx.createBufferSource(); inSrc.buffer = noiseBuffer; inSrc.loop = true;
+    const inF = ctx.createBiquadFilter(); inF.type = 'bandpass'; inF.frequency.value = 700; inF.Q.value = 0.9;
+    const inG = ctx.createGain(); inG.gain.value = 0;
+    inSrc.connect(inF); inF.connect(inG); inG.connect(masterGain); inSrc.start();
+    this.intakeGain = inG; this.intakeFilter = inF;
+    // Túnel: reverberación con respuesta al impulso sintética (ruido con caída exponencial, ~2,2 s)
+    const irLen = Math.floor(ctx.sampleRate * 2.2), ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < irLen; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.6); }
+    const conv = ctx.createConvolver(); conv.buffer = ir;
+    const wet = ctx.createGain(); wet.gain.value = 0;
+    const tlp = ctx.createBiquadFilter(); tlp.type = 'lowpass'; tlp.frequency.value = 3200;
+    masterGain.connect(conv); conv.connect(wet); wet.connect(tlp); tlp.connect(ctx.destination);
+    this.wetGain = wet; this.tunnelLp = tlp;
     const noiseSource = ctx.createBufferSource();
     noiseSource.buffer = noiseBuffer;
     noiseSource.loop = true;
@@ -152,20 +181,67 @@ export class EngineAudioSynth {
     this.screechGain = screechGain;
   }
 
-  public update(rpm: number, speedKmh: number, driftIntensity: number, throttle: boolean, extra?: { latAccel: number; braking: number; damage: number }): void {
+  private lastUpd = 0;
+
+  /** 0 = calle abierta, 1 = dentro de un túnel (reverberación). */
+  public setTunnel(k: number): void { this.tunnel = Math.max(0, Math.min(1, k)); }
+
+  private crackle(rpmN: number): void {
+    if (!this.ctx || !this.noise || !this.masterGain) return;
+    const ctx = this.ctx, n = 2 + Math.floor(Math.random() * 3 * rpmN);
+    for (let i = 0; i < n; i++) {
+      const t = ctx.currentTime + i * (0.05 + Math.random() * 0.07);
+      const src = ctx.createBufferSource(); src.buffer = this.noise;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700 + Math.random() * 900; f.Q.value = 1.1;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.18 * rpmN, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      src.connect(f); f.connect(g); g.connect(this.masterGain); src.start(t, Math.random()); src.stop(t + 0.1);
+    }
+  }
+
+  public update(rpm: number, speedKmh: number, driftIntensity: number, throttle: boolean, extra?: { latAccel: number; braking: number; damage: number; gear?: string }): void {
     if (!this.enabled || !this.ctx || !this.oscPrimary || !this.oscHarmonic || !this.engineFilter || !this.engineGain || !this.screechGain || !this.screechFilter) {
       return;
     }
     const now = this.ctx.currentTime;
     const clampedRpm = Math.max(0.12, Math.min(1.0, rpm));
-    const baseFreq = 52 + clampedRpm * 165 + Math.min(speedKmh, 200) * 0.18;
-
-    this.oscPrimary.frequency.setTargetAtTime(baseFreq, now, 0.045);
-    this.oscHarmonic.frequency.setTargetAtTime(baseFreq * 1.98, now, 0.045);
-
-    const cutoff = 260 + clampedRpm * 1450 + (throttle ? 340 : 0);
-    this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.06);
-    this.engineGain.gain.setTargetAtTime(0.18 + clampedRpm * 0.22 + (throttle ? 0.08 : 0), now, 0.06);
+    const dt = Math.max(0.001, Math.min(0.1, now - this.lastUpd)); this.lastUpd = now;
+    // régimen real: 850 rpm al ralentí … 7.400 rpm; frecuencia de encendido de un V8 = rpm/60 × 4
+    const rpmN = Math.max(0, Math.min(1, (clampedRpm - 0.15) / 0.83));
+    const realRpm = 850 + rpmN * 6550;
+    const f = (realRpm / 60) * 4;
+    // cambio de marcha: corte de par ~0,16 s (en subida el régimen cae; en reducción hay un golpe de gas)
+    const gearNum = extra?.gear ? parseInt(extra.gear, 10) || 0 : 0;
+    if (gearNum && this.gearNum && gearNum !== this.gearNum && speedKmh > 8) { this.shiftT = 0.16; this.shiftUp = gearNum > this.gearNum; }
+    if (gearNum) this.gearNum = gearNum;
+    if (this.shiftT > 0) this.shiftT -= dt;
+    const shifting = this.shiftT > 0;
+    // carga: acelerador pisado = 1; suelto = freno motor. Sube rápido, baja más lento
+    const loadTarget = throttle && !shifting ? 1 : shifting ? 0.05 : 0.12;
+    this.load += (loadTarget - this.load) * (1 - Math.exp(-(loadTarget > this.load ? 9 : 5) * dt));
+    const jitter = rpmN < 0.12 ? (Math.random() - 0.5) * 60 : (Math.random() - 0.5) * 14;               // ralentí irregular
+    this.oscPrimary.frequency.setTargetAtTime(f * (shifting && this.shiftUp ? 0.97 : 1), now, 0.03);
+    this.oscPrimary.detune.setTargetAtTime(jitter, now, 0.05);
+    this.oscHarmonic.frequency.setTargetAtTime(f * 2, now, 0.03);
+    for (const h of this.bank) {
+      h.osc.frequency.setTargetAtTime(f * h.order, now, 0.03);
+      const hi = Math.min(1, h.order / 8);                                                          // los órdenes altos solo suenan con carga y vueltas
+      h.gain.gain.setTargetAtTime(h.w * (0.35 + 0.65 * this.load) * (h.order < 1 ? (1 - rpmN * 0.6) : (0.4 + 0.6 * rpmN) * (1 - hi * 0.3 * (1 - this.load))), now, 0.05);
+    }
+    const cutoff = 380 + rpmN * 2100 + this.load * 1700;
+    this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.05);
+    let eg = 0.11 + this.load * 0.15 + rpmN * 0.1;
+    if (rpmN > 0.97 && throttle) eg *= Math.sin(now * 120) > 0 ? 1 : 0.35;                          // limitador de régimen
+    if (shifting) eg *= 0.45;
+    this.engineGain.gain.setTargetAtTime(eg, now, 0.025);
+    if (this.intakeGain && this.intakeFilter) {
+      this.intakeGain.gain.setTargetAtTime(this.load * (0.02 + rpmN * 0.07), now, 0.06);
+      this.intakeFilter.frequency.setTargetAtTime(500 + rpmN * 2400, now, 0.08);
+    }
+    // petardeo al levantar el pie a muchas vueltas
+    if (this.prevThr && !throttle && rpmN > 0.5 && this.popT <= 0) { this.popT = 0.5; this.crackle(rpmN); }
+    this.popT -= dt; this.prevThr = throttle;
+    // túnel: reverberación y más presencia de los bajos
+    if (this.wetGain && this.tunnelLp) this.wetGain.gain.setTargetAtTime(this.tunnel * 0.55, now, 0.25);
 
     // chirrido: derrape, curva al límite del agarre y frenada a fondo a velocidad
     const lat = extra ? Math.abs(extra.latAccel) : 0;

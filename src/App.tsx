@@ -581,6 +581,7 @@ export default function App() {
         }
         if (world.police.stars !== starsRef.current) { starsRef.current = world.police.stars; setStars(starsRef.current); }
         audioRef.current?.siren(world.police.nearest);
+        audioRef.current?.setTunnel(world.tunnelK);
         { const l = toLocal(state.lat, state.lng); audioRef.current?.ambience(dt, l.x, l.z, world.isRaining); }
         const rp = repairRef.current;
         if (rp) {                                           // reparación en curso: baja el daño linealmente; si el coche arranca, se cancela
@@ -624,7 +625,7 @@ export default function App() {
       }
 
       if (audioRef.current) {
-        audioRef.current.update(state.rpm, state.speedKmh, state.driftIntensity, input.throttle, { latAccel: state.latAccel, braking: state.brakeIntensity, damage: state.damage });
+        audioRef.current.update(state.rpm, state.speedKmh, state.driftIntensity, input.throttle, { latAccel: state.latAccel, braking: state.brakeIntensity, damage: state.damage, gear: state.gear });
       }
 
       world.render(state, dt);
