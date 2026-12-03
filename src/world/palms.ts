@@ -3,7 +3,7 @@ import { applyFoliageWind } from './wind';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Hoja de palmera pinnada: raquis arqueado con foliolos en V que cuelgan hacia fuera. Eje +Z hacia delante, +Y arriba. */
-function makeFrond(len: number, pairs: number, leafLen: number, droop: number, rise: number, base: THREE.Color, tip: THREE.Color, old = 0): THREE.BufferGeometry {
+function makeFrond(len: number, pairs: number, leafLen: number, droop: number, rise: number, base: THREE.Color, tip: THREE.Color, old = 0, seg = 3): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
   const c = new THREE.Color();
@@ -15,7 +15,6 @@ function makeFrond(len: number, pairs: number, leafLen: number, droop: number, r
   const tangent = (t: number) => at(Math.min(t + 0.01, 1)).sub(at(Math.max(t - 0.01, 0))).normalize();
   const dark = base.clone().multiplyScalar(0.8);
   // raquis
-  const seg = 5;
   for (let i = 0; i < seg; i++) {
     const t0 = i / seg, t1 = (i + 1) / seg;
     const w0 = 0.05 * (1 - t0 * 0.8), w1 = 0.05 * (1 - t1 * 0.8);
@@ -53,13 +52,13 @@ function makeFrond(len: number, pairs: number, leafLen: number, droop: number, r
 }
 
 /** Corona: varias hojas repartidas en espiral; las bajas cuelgan y las altas se yerguen. */
-function makeCrown(n: number, len: number, pairs: number, leafLen: number, riseBase: number, droopBase: number, dead = 0, fruit = false): THREE.BufferGeometry {
+function makeCrown(n: number, len: number, pairs: number, leafLen: number, riseBase: number, droopBase: number, dead = 0, fruit = false, seg = 3): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const base = new THREE.Color(0x2f6a2c);
   const tip = new THREE.Color(0x78b04e);
   for (let k = 0; k < n; k++) {
     const u = k / n;
-    const f = makeFrond(len * (0.85 + ((k * 37) % 10) / 40), pairs, leafLen, droopBase + (1 - u) * 0.35, riseBase + u * 1.6, base, tip, Math.max(0, 0.5 - u) * 0.9);
+    const f = makeFrond(len * (0.85 + ((k * 37) % 10) / 40), pairs, leafLen, droopBase + (1 - u) * 0.35, riseBase + u * 1.6, base, tip, Math.max(0, 0.5 - u) * 0.9, seg);
     f.rotateX(-(0.3 + (1 - u) * 0.55) + u * 0.5);            // inclinación: las primeras cuelgan, las últimas suben
     f.rotateY(k * 2.399963);                                 // ángulo áureo
     f.translate(0, 0.05 * u, 0);
@@ -67,7 +66,7 @@ function makeCrown(n: number, len: number, pairs: number, leafLen: number, riseB
   }
   const brown = new THREE.Color(0x6a5530), brownTip = new THREE.Color(0x8a7242);
   for (let k = 0; k < dead; k++) {                                                      // hojas secas que cuelgan bajo la copa
-    const f = makeFrond(len * 0.8, Math.max(5, pairs - 2), leafLen * 0.85, 0.5, 0.3, brown, brownTip, 1);
+    const f = makeFrond(len * 0.8, Math.max(4, pairs - 2), leafLen * 0.85, 0.5, 0.3, brown, brownTip, 1, 2);
     f.rotateX(-1.25 - 0.15 * (k % 3));
     f.rotateY(k * 2.399963 + 0.7);
     f.translate(0, -0.05, 0);
@@ -75,9 +74,9 @@ function makeCrown(n: number, len: number, pairs: number, leafLen: number, riseB
   }
   if (fruit) {                                                                          // racimos de dátiles naranjas bajo la corona (Phoenix)
     const orange = new THREE.Color(0xd9822b), orangeD = new THREE.Color(0xb55f1c);
-    for (let k = 0; k < 4; k++) {
-      const ang = k * 1.7 + 0.4;
-      for (let j = 0; j < 5; j++) {
+    for (let k = 0; k < 3; k++) {
+      const ang = k * 2.1 + 0.4;
+      for (let j = 0; j < 3; j++) {
         const ico = new THREE.OctahedronGeometry(0.085, 0).toNonIndexed();
         const n2 = ico.attributes.position.count, cols: number[] = [];
         for (let q = 0; q < n2; q++) { const cc = (j % 2 ? orange : orangeD); cols.push(cc.r, cc.g, cc.b); }
@@ -155,15 +154,16 @@ function trunkTexture(kind: 'phoenix' | 'wash'): THREE.CanvasTexture {
 }
 
 export interface PalmAssets {
-  phoenix: { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; trunkMat: THREE.Material; crownMat: THREE.Material };
-  wash: { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; skirt: THREE.BufferGeometry; trunkMat: THREE.Material; crownMat: THREE.Material; skirtMat: THREE.Material };
+  phoenix: { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; trunkMat: THREE.Material; crownMat: THREE.Material; trunkLo: THREE.BufferGeometry; crownLo: THREE.BufferGeometry };
+  wash: { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; skirt: THREE.BufferGeometry; trunkMat: THREE.Material; crownMat: THREE.Material; skirtMat: THREE.Material; trunkLo: THREE.BufferGeometry; crownLo: THREE.BufferGeometry };
   bulbGeo: THREE.BufferGeometry;
+  bulbLo: THREE.BufferGeometry;
 }
 
 /** Geometrías y materiales de las dos palmeras típicas de Alicante: Phoenix canariensis (gruesa, copa densa) y Washingtonia (esbelta, con falda). */
 export function createPalmAssets(): PalmAssets {
-  const trunkP = new THREE.CylinderGeometry(0.3, 0.4, 1, 10, 4);
-  const trunkW = new THREE.CylinderGeometry(0.14, 0.21, 1, 8, 4);
+  const trunkP = new THREE.CylinderGeometry(0.3, 0.4, 1, 8, 2);
+  const trunkW = new THREE.CylinderGeometry(0.14, 0.21, 1, 7, 2);
   const mapP = trunkTexture('phoenix'); mapP.repeat.set(2, 5);
   const mapW = trunkTexture('wash'); mapW.repeat.set(2, 9);
   const leafMat = () => {
@@ -174,14 +174,15 @@ export function createPalmAssets(): PalmAssets {
   const skirt = makeSkirt();
   return {
     phoenix: {
-      trunk: trunkP, crown: makeCrown(19, 3.9, 10, 1.4, 1.1, 0.07, 4, true),
+      trunk: trunkP, crown: makeCrown(13, 3.9, 5, 1.6, 1.1, 0.07, 2, true), trunkLo: new THREE.CylinderGeometry(0.3, 0.4, 1, 5, 1), crownLo: makeCrown(9, 3.9, 4, 1.9, 1.1, 0.07, 0, false, 2),
       trunkMat: new THREE.MeshStandardMaterial({ map: mapP, roughness: 0.95 }), crownMat: leafMat(),
     },
     wash: {
-      trunk: trunkW, crown: makeCrown(14, 2.6, 8, 1.1, 0.9, 0.09, 3), skirt,
+      trunk: trunkW, crown: makeCrown(10, 2.6, 5, 1.3, 0.9, 0.09, 1), skirt, trunkLo: new THREE.CylinderGeometry(0.14, 0.21, 1, 4, 1), crownLo: makeCrown(8, 2.6, 4, 1.5, 0.9, 0.09, 0, false, 2),
       trunkMat: new THREE.MeshStandardMaterial({ map: mapW, roughness: 0.95 }), crownMat: leafMat(),
       skirtMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
     },
-    bulbGeo: new THREE.SphereGeometry(0.5, 10, 8),
+    bulbGeo: new THREE.SphereGeometry(0.5, 8, 5),
+    bulbLo: new THREE.SphereGeometry(0.5, 5, 3),
   };
 }

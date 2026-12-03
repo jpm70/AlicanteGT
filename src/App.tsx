@@ -133,6 +133,7 @@ export default function App() {
       : createInitialCarState(config.start.la, config.start.lo, resolveBearing(config))
   );
   const perfRef = useRef<PerfHud | null>(null);
+  const qualityRef = useRef<{ cycle: () => void } | null>(null);
   const controlsRef = useRef<ControlInput>({
     throttle: false,
     brake: false,
@@ -366,6 +367,8 @@ export default function App() {
         handleReset();
       } else if (code === 'KeyC' && !e.repeat) {
         handleCycleCamera();
+      } else if (code === 'KeyQ' && !e.repeat) {
+        qualityRef.current?.cycle();                   // Q: cambia la calidad gráfica (0 máx … 4 mín) y desactiva la automática
       } else if (code === 'KeyP' && !e.repeat) {
         perfRef.current?.toggle();                     // contador de rendimiento
       } else if (code === 'KeyH' && !e.repeat) {
@@ -463,6 +466,14 @@ export default function App() {
     let acc = 0;                                                   // tiempo pendiente de simular (física a paso fijo)
     const perf = new PerfHud(new URLSearchParams(window.location.search).get('fps') === '1');
     perfRef.current = perf;
+    const qParam = new URLSearchParams(window.location.search).get('q');                 // ?q=0..4 fija la calidad y desactiva la automática
+    let autoQ = qParam === null;
+    const frameMs: number[] = [];
+    let lastQChange = performance.now();
+    qualityRef.current = {
+      cycle: () => { autoQ = false; const nq = ((worldRef.current?.quality ?? 0) + 1) % 5; worldRef.current?.setQuality(nq); perf.setNote(`calidad ${nq} (manual)`); },
+    };
+    if (qParam !== null) { const q0 = Math.max(0, Math.min(4, Number(qParam) || 0)); world.setQuality(q0); perf.setNote(`calidad ${q0} (fija)`); }
     let lastHudUpdate = 0;
     let lastCrash = 0;
 
@@ -509,6 +520,15 @@ export default function App() {
 
       world.render(state, dt);
       perf.frame(now, rawMs, world.perfInfo());
+      // calidad adaptativa: si los fotogramas van lentos (media recortada > 32 ms durante unos segundos y sin cargar teselas), baja un nivel
+      if (autoQ && ph !== 'menu' && !document.hidden) {
+        frameMs.push(rawMs); if (frameMs.length > 90) frameMs.shift();
+        if (frameMs.length >= 60 && !world.isStreaming() && now - lastQChange > 4000 && world.quality < 4) {
+          const sorted = [...frameMs].sort((a, b) => a - b).slice(0, Math.floor(frameMs.length * 0.8));
+          const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;
+          if (avg > 32) { world.setQuality(world.quality + 1); perf.setNote(`calidad ${world.quality} (auto: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; frameMs.length = 0; }
+        }
+      }
 
       // HUD de React a ~20 Hz
       if (now - lastHudUpdate > 100) {

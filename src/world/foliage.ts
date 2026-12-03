@@ -74,7 +74,7 @@ export function createFoliageTexture(): THREE.CanvasTexture {
  * (más densas y oscuras hacia dentro), un núcleo verde oscuro para que no se vea a través, y varias ramas desde el tronco.
  * Las normales se suavizan hacia fuera de la esfera: la copa se ilumina como una masa de hojas y no como láminas planas.
  */
-export function createFoliageGeometry(): THREE.BufferGeometry {
+export function createFoliageGeometry(low = false): THREE.BufferGeometry {
   const r = mulberry(1234);
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
   const R = 1.9;
@@ -86,14 +86,14 @@ export function createFoliageGeometry(): THREE.BufferGeometry {
   const v3 = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), nn = new THREE.Vector3(), out = new THREE.Vector3();
 
   // núcleo oscuro
-  const core = new THREE.IcosahedronGeometry(R * 0.66, 1);
+  const core = new THREE.IcosahedronGeometry(R * 0.66, low ? 0 : 1);
   const cp = core.attributes.position, cn = core.attributes.normal;
   const base0 = pos.length / 3;
   for (let i = 0; i < cp.count; i++) push([cp.getX(i), cp.getY(i) * 0.9, cp.getZ(i)], [cn.getX(i), cn.getY(i), cn.getZ(i)], DARK_UV[0], DARK_UV[1], [0.55, 0.6, 0.5]);
   for (let i = 0; i < cp.count; i += 3) idx.push(base0 + i, base0 + i + 1, base0 + i + 2);
 
   // tarjetas de hojas
-  const N = 72;
+  const N = low ? 18 : 72;
   for (let i = 0; i < N; i++) {
     const z = r() * 2 - 1, a = r() * Math.PI * 2, s = Math.sqrt(1 - z * z);
     out.set(s * Math.cos(a), z * 0.88, s * Math.sin(a)).normalize();
@@ -102,7 +102,7 @@ export function createFoliageGeometry(): THREE.BufferGeometry {
     nn.copy(out).multiplyScalar(0.75).add(t1.set(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(0.7)).normalize();
     t1.set(r() - 0.5, r() - 0.5, r() - 0.5).cross(nn).normalize();
     t2.copy(nn).cross(t1).normalize();
-    const size = (1.05 + r() * 0.7) * (0.8 + 0.4 * (rad / R));
+    const size = (1.05 + r() * 0.7) * (0.8 + 0.4 * (rad / R)) * (low ? 1.9 : 1);
     const variant = Math.floor(r() * 4), u0 = (variant % 2) * 0.5, vv0 = Math.floor(variant / 2) * 0.5;
     const depth = rad / R;
     const shade = 0.62 + 0.5 * depth * (0.85 + r() * 0.3);
@@ -116,7 +116,7 @@ export function createFoliageGeometry(): THREE.BufferGeometry {
   }
 
   // ramas desde la parte baja del centro hacia fuera
-  for (let b = 0; b < 5; b++) {
+  for (let b = 0; b < (low ? 0 : 5); b++) {
     const ang = (b / 5) * Math.PI * 2 + 0.4, len = 1.5 + r() * 0.5;
     const top = new THREE.Vector3(Math.cos(ang) * len * 0.75, -0.2 + r() * 0.8, Math.sin(ang) * len * 0.75);
     const bot = new THREE.Vector3(0, -1.5, 0);
