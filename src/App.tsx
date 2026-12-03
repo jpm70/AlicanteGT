@@ -372,6 +372,29 @@ export default function App() {
     []
   );
 
+  // Mando (Gamepad API): stick izq. = dirección analógica; RT/LT = acelerar/frenar; B = freno de mano; X = reparar; Y = cámara; LB = lluvia; RB = radio; Start = menú; Back = reiniciar
+  const padRef = useRef<ControlInput>({ throttle: false, brake: false, left: false, right: false, handbrake: false, steer: 0 });
+  const padPrev = useRef<boolean[]>([]);
+  const actionsRef = useRef<Record<number, () => void>>({});
+  actionsRef.current = { 3: handleCycleCamera, 2: handleRepair, 4: handleToggleRain, 5: handleRadio, 9: toggleMenu, 8: handleReset };
+  const pollPad = useCallback(() => {
+    const pad = Array.from(navigator.getGamepads?.() ?? []).find((g) => g && g.connected);
+    const p = padRef.current;
+    if (!pad) { p.throttle = p.brake = p.handbrake = false; p.steer = 0; return false; }
+    const dz = (v: number) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88);
+    p.steer = Math.max(-1, Math.min(1, dz(pad.axes[0] ?? 0) + ((pad.buttons[15]?.pressed ? 1 : 0) - (pad.buttons[14]?.pressed ? 1 : 0))));
+    p.throttle = (pad.buttons[7]?.value ?? 0) > 0.1 || !!pad.buttons[0]?.pressed;
+    p.brake = (pad.buttons[6]?.value ?? 0) > 0.1;
+    p.handbrake = !!pad.buttons[1]?.pressed;
+    const prev = padPrev.current;
+    for (const k of Object.keys(actionsRef.current)) {
+      const i = Number(k), down = !!pad.buttons[i]?.pressed;
+      if (down && !prev[i]) actionsRef.current[i]();
+      prev[i] = down;
+    }
+    return true;
+  }, []);
+
   // Keyboard controls (WASD / Arrow keys + Space + shortcuts)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -537,7 +560,11 @@ export default function App() {
       const ph = phaseRef.current;
       if (debugCar) (window as unknown as { __car: unknown }).__car = state;                       // solo ?debug=1: estado del coche para pruebas
       const live = ph === 'racing' || ph === 'free';
-      const input = live ? controlsRef.current : NO_INPUT;
+      let input = live ? controlsRef.current : NO_INPUT;
+      if (pollPad() && live) {                                        // mando: se suma al teclado y al táctil
+        const c = controlsRef.current, pd = padRef.current;
+        input = { throttle: c.throttle || pd.throttle, brake: c.brake || pd.brake, left: c.left, right: c.right, handbrake: c.handbrake || pd.handbrake, steer: Math.abs(pd.steer ?? 0) > 0.02 ? pd.steer : c.steer };
+      }
 
       if (ph !== 'menu') {                                  // en el menú el coche queda congelado
         acc += dt;                                                  // física a paso fijo (1/120 s): mismo comportamiento con 30, 60 o 144 fps y sin dar saltos cuando un fotograma se alarga
