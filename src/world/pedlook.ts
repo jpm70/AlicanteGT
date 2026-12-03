@@ -116,7 +116,11 @@ export function buildPedGeometry(): THREE.BufferGeometry {
   for (const [x, limb] of [[-0.265, -1], [0.265, 1]] as [number, number][]) {
     P.push(part(new THREE.CylinderGeometry(0.06, 0.05, 0.3, 12).translate(x, 1.31, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                 // brazo
     P.push(part(new THREE.CylinderGeometry(0.052, 0.044, 0.27, 12).translate(x, 1.06, 0), 0, { part: 7, kind: 4, limb, pivot: SHOULDER }));               // antebrazo
-    P.push(part(new THREE.SphereGeometry(0.06, 12, 9).scale(1, 1.2, 0.9).translate(x, 0.89, 0), 0, { part: 5, kind: 4, limb, pivot: SHOULDER }));                           // mano
+    const H = { part: 5, kind: 4, limb, pivot: SHOULDER };
+    P.push(part(new THREE.CylinderGeometry(0.04, 0.036, 0.05, 10).translate(x, 0.93, 0), 0, H));                                                                              // muñeca
+    P.push(part(new THREE.SphereGeometry(0.05, 12, 9).scale(0.5, 1.0, 0.95).translate(x, 0.885, 0), 0, H));                                                                   // palma (plana, con la cara hacia el muslo)
+    for (let f = 0; f < 4; f++) P.push(part(new THREE.CapsuleGeometry(0.0125, 0.045 - (f === 3 ? 0.01 : 0) + (f === 1 || f === 2 ? 0.006 : 0), 3, 6).rotateX(-0.12).translate(x, 0.825, -0.033 + f * 0.022), 0, H));   // cuatro dedos ligeramente curvados
+    P.push(part(new THREE.CapsuleGeometry(0.0135, 0.035, 3, 6).rotateX(0.7).translate(x - limb * 0.018, 0.865, 0.05), 0, H));                                                 // pulgar
   }
   for (const [x, limb] of [[-0.255, -1], [0.255, 1]] as [number, number][])
     P.push(part(new THREE.SphereGeometry(0.068, 12, 9).translate(x, 1.45, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                              // hombro: tapa la junta entre torso y brazo
@@ -124,7 +128,9 @@ export function buildPedGeometry(): THREE.BufferGeometry {
   // faldas
   P.push(part(new THREE.CylinderGeometry(0.19, 0.27, 0.36, 12).translate(0, 0.72, 0), 0, { part: 2, gate: F.SKIRT + 1 }));
   // cabeza y cuello
-  P.push(part(new THREE.CylinderGeometry(0.045, 0.05, 0.1, 12).translate(0, 1.56, 0), 0, { part: 5, head: 1 }));
+  P.push(part(new THREE.CylinderGeometry(0.052, 0.062, 0.14, 14).scale(1, 1, 0.95).translate(0, 1.555, 0), 0, { part: 5, head: 1 }));                    // cuello más ancho y largo
+  P.push(part(new THREE.CylinderGeometry(0.075, 0.2, 0.08, 16).scale(1, 1, 0.6).translate(0, 1.5, 0), 0, { part: 1 }));                                       // trapecios: la línea del cuello baja hacia los hombros
+  P.push(part(new THREE.SphereGeometry(0.014, 8, 6).translate(0, 1.55, 0.05), 0, { part: 5, head: 1 }));                                                    // nuez / bulto del cuello
   P.push(part(new THREE.SphereGeometry(0.112, 24, 16).scale(0.95, 1.18, 1.05).translate(0, 1.67, 0), 0, { part: 5, head: 1 }));
   P.push(part(new THREE.SphereGeometry(0.02, 8, 6).translate(0, 1.66, 0.12), 0, { part: 5, head: 1 }));                                                   // nariz
   for (const sx of [-1, 1]) {

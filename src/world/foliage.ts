@@ -145,3 +145,19 @@ export function createFoliageMaterial(): THREE.MeshStandardMaterial {
   applyFoliageWind(m, { ref: 1.9, amp: 0.10, flutter: 0.03, back: 0.5, outerOnly: true }, 'foliage');   // balanceo con viento y luz que atraviesa las hojas
   return m;
 }
+
+/**
+ * Da forma orgánica a un tronco cilíndrico (altura `h`, centrado en el origen): ensanche en la base, anillos de cicatrices suaves y rugosidad irregular por ángulo y altura.
+ * Solo mueve vértices en radial (las normales radiales originales siguen valiendo y la costura de la textura no se rompe).
+ */
+export function organicTrunk(g: THREE.BufferGeometry, h: number, flare: number, rings: number, rough: number): THREE.BufferGeometry {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const t = y / h + 0.5, a = Math.atan2(z, x);
+    const k = 1 + flare * Math.exp(-t * 9) + 0.045 * Math.sin(t * rings * Math.PI * 2) + rough * (Math.sin(a * 3 + t * 7) * 0.6 + Math.sin(a * 5 - t * 13) * 0.4);
+    p.setXYZ(i, x * k, y, z * k);
+  }
+  p.needsUpdate = true;
+  return g;
+}

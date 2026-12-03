@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { applyFoliageWind } from './wind';
+import { organicTrunk } from './foliage';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Hoja de palmera pinnada: raquis arqueado con foliolos en V que cuelgan hacia fuera. Eje +Z hacia delante, +Y arriba. */
@@ -199,8 +200,8 @@ export interface PalmAssets {
 
 /** Geometrías y materiales de las dos palmeras típicas de Alicante: Phoenix canariensis (gruesa, copa densa) y Washingtonia (esbelta, con falda). */
 export function createPalmAssets(): PalmAssets {
-  const trunkP = new THREE.CylinderGeometry(0.3, 0.4, 1, 8, 2);
-  const trunkW = new THREE.CylinderGeometry(0.14, 0.21, 1, 7, 2);
+  const trunkP = organicTrunk(new THREE.CylinderGeometry(0.3, 0.4, 1, 12, 8), 1, 0.45, 9, 0.025);
+  const trunkW = organicTrunk(new THREE.CylinderGeometry(0.14, 0.21, 1, 10, 8), 1, 0.35, 14, 0.02);
   const mapP = trunkTexture('phoenix'); mapP.repeat.set(2, 5);
   const mapW = trunkTexture('wash'); mapW.repeat.set(2, 9);
   const leafMat = () => {
