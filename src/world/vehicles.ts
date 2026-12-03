@@ -91,6 +91,13 @@ function flatBox(w: number, h: number, d: number, x: number, y: number, z: numbe
   return ng;
 }
 
+/** Elipsoide (faros y pilotos con forma de gota): radios rx, ry, rz, girado ry alrededor de Y. */
+function ellipsoid(rx: number, ry: number, rz: number, x: number, y: number, z: number, rotY = 0): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1, 14, 8).scale(rx, ry, rz).rotateY(rotY).translate(x, y, z).toNonIndexed();
+  g.deleteAttribute('uv');
+  return g;
+}
+
 function colorVerts(g: THREE.BufferGeometry, c: number[]): THREE.BufferGeometry {
   const col = new Float32Array(g.attributes.position.count * 3);
   for (let i = 0; i < col.length; i += 3) { col[i] = c[0]; col[i + 1] = c[1]; col[i + 2] = c[2]; }
@@ -152,12 +159,12 @@ const SPECS: Record<VariantId, Spec> = {
   },
   sedan: {
     st: [[-2.15, 0.62, 0.42, 0.8], [-2.05, 0.78, 0.34, 0.93], [-1.75, 0.87, 0.3, 0.99], [-1.0, 0.9, 0.27, 0.99], [0.0, 0.91, 0.27, 0.96], [0.9, 0.9, 0.27, 0.94], [1.5, 0.87, 0.28, 0.88], [1.95, 0.8, 0.32, 0.77], [2.15, 0.66, 0.4, 0.64]],
-    cab: [[0.94, -1.78, 0.98, 0.79], [1.1, -1.62, 0.66, 0.75], [1.28, -1.3, 0.28, 0.68], [1.42, -0.98, -0.02, 0.6]],
+    cab: [[0.94, -1.78, 0.98, 0.79], [1.1, -1.66, 0.72, 0.75], [1.28, -1.5, 0.42, 0.7], [1.42, -1.32, 0.18, 0.63], [1.45, -1.28, 0.12, 0.6]],
     wheelZ: [-1.38, 1.36], wheelR: 0.33, track: 0.84, hwMid: 0.91, doors: [0.35, -0.55], front: 2.15, rear: -2.15, headY: 0.72, tailY: 0.84, plateY: 0.62, mirrorZ: 0.82, mirrorY: 1.0,
   },
   hatch: {
     st: [[-1.95, 0.6, 0.42, 0.82], [-1.88, 0.76, 0.34, 0.95], [-1.6, 0.86, 0.3, 1.0], [-0.8, 0.9, 0.27, 0.99], [0.1, 0.91, 0.27, 0.96], [0.9, 0.9, 0.27, 0.93], [1.45, 0.87, 0.28, 0.86], [1.85, 0.8, 0.32, 0.76], [2.05, 0.66, 0.4, 0.64]],
-    cab: [[0.94, -1.78, 0.92, 0.79], [1.1, -1.72, 0.62, 0.76], [1.3, -1.55, 0.25, 0.69], [1.44, -1.25, -0.05, 0.6]],
+    cab: [[0.94, -1.78, 0.92, 0.79], [1.1, -1.74, 0.66, 0.76], [1.28, -1.68, 0.4, 0.71], [1.42, -1.52, 0.1, 0.64], [1.45, -1.45, 0.03, 0.6]],
     wheelZ: [-1.25, 1.28], wheelR: 0.31, track: 0.84, hwMid: 0.91, doors: [0.3, -0.6], front: 2.05, rear: -1.95, headY: 0.7, tailY: 0.86, plateY: 0.6, mirrorZ: 0.78, mirrorY: 1.0,
   },
   suv: {
@@ -172,7 +179,7 @@ const SPECS: Record<VariantId, Spec> = {
   },
   taxi: {
     st: [[-2.15, 0.62, 0.42, 0.8], [-2.05, 0.78, 0.34, 0.93], [-1.75, 0.87, 0.3, 0.99], [-1.0, 0.9, 0.27, 0.99], [0.0, 0.91, 0.27, 0.96], [0.9, 0.9, 0.27, 0.94], [1.5, 0.87, 0.28, 0.88], [1.95, 0.8, 0.32, 0.77], [2.15, 0.66, 0.4, 0.64]],
-    cab: [[0.94, -1.78, 0.98, 0.79], [1.1, -1.62, 0.66, 0.75], [1.28, -1.3, 0.28, 0.68], [1.42, -0.98, -0.02, 0.6]],
+    cab: [[0.94, -1.78, 0.98, 0.79], [1.1, -1.66, 0.72, 0.75], [1.28, -1.5, 0.42, 0.7], [1.42, -1.32, 0.18, 0.63], [1.45, -1.28, 0.12, 0.6]],
     wheelZ: [-1.38, 1.36], wheelR: 0.33, track: 0.84, hwMid: 0.91, doors: [0.35, -0.55], front: 2.15, rear: -2.15, headY: 0.72, tailY: 0.84, plateY: 0.62, mirrorZ: 0.82, mirrorY: 1.0, roofSign: true,
   },
   // autobús urbano articulado (Mercedes Citaro G de Masatusa/SubÚs): 17,8 m, tres ejes, fuelle entre los dos cuerpos
@@ -290,6 +297,7 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
   const cr = smoothPath(sp.cab.map(([y, zr, zf, hw]) => [y, zr, zf, hw * cabW] as [number, number, number, number]), K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : sp.van ? 3 : 2.4).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
   glass.push(loft(cr, false, false));
   const roofR = cr[cr.length - 1];
+  const cabL = sp.cab[sp.cab.length - 1];
   if (!sp.bus && !sp.van && !sp.ladder) {                                                              // montantes A, B y C: tubos del color de la carrocería que parten el cristal en parabrisas, ventanillas y luneta
     const T = 0.055, up = new THREE.Vector3(0, 0, 1), q = new THREE.Quaternion();
     const pillar = (k: number, th: number) => {
@@ -311,7 +319,7 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     for (const k of [cK, NB - cK]) pillar(k, T * 1.25);             // C: tras la ventanilla trasera
     for (const k of [bK, NB - bK]) pillar(k, T * 0.9);              // B: entre puertas
   }
-  paint.push(loft(sp.bus || sp.van ? [roofR, roofR.map(([x, y, z]) => [x * (sp.bus ? 0.98 : 0.96), y + 0.045, z])] : [roofR, roofR.map(([x, y, z]) => [x * 0.94, y + 0.04, z]), roofR.map(([x, y, z]) => [x * 0.72, y + 0.075, z])], false, true));   // techo ligeramente abombado en los turismos
+  paint.push(loft(sp.bus || sp.van ? [roofR, roofR.map(([x, y, z]) => [x * (sp.bus ? 0.98 : 0.96), y + 0.045, z])] : [roofR, roofR.map(([x, y, z]) => [x * 0.97, y + 0.018, z]), roofR.map(([x, y, z]) => [x * 0.88, y + 0.034, z]), roofR.map(([x, y, z]) => [x * 0.66, y + 0.044, z]), roofR.map(([x, y, z]) => [x * 0.3, y + 0.048, z])], false, true));   // techo ligeramente abombado en los turismos
   const dark = [0.045, 0.045, 0.05];
   const x0 = sp.hwMid + 0.004;
   const bodyTop = (z: number) => { let ring = rings[0], bd = Infinity; for (const rg of rings) { const d = Math.abs(rg[0][2] - z); if (d < bd) { bd = d; ring = rg; } } return Math.max(...ring.map((q) => q[1])); };
@@ -356,8 +364,15 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     const hX = sp.bus ? sp.hwMid * 0.68 : bodyX(sp.front - 0.12, hY) * 0.62, tX = sp.bus ? sp.hwMid * 0.7 : bodyX(sp.rear + 0.12, tY) * 0.66;
     const iX = sp.bus ? sp.hwMid * 0.9 : bodyX(sp.front - 0.12, hY - 0.08) * 0.88, jX = sp.bus ? sp.hwMid * 0.9 : bodyX(sp.rear + 0.12, tY) * 0.88;
     const lw = sp.bus ? 0.5 : Math.min(0.38, hX * 0.9), tw = sp.bus ? 0.4 : Math.min(0.38, tX * 0.9);
-    lights.push(colorVerts(flatBox(lw, 0.13, 0.09, sx * hX, hY, sp.front - 0.08), [0.95, 0.95, 0.85]));
-    tail.push(colorVerts(flatBox(tw, 0.12, 0.09, sx * tX, tY, sp.rear + 0.08), [0.85, 0.06, 0.06]));
+    if (sp.bus || sp.van) {
+      lights.push(colorVerts(flatBox(lw, 0.13, 0.09, sx * hX, hY, sp.front - 0.08), [0.95, 0.95, 0.85]));
+      tail.push(colorVerts(flatBox(tw, 0.12, 0.09, sx * tX, tY, sp.rear + 0.08), [0.85, 0.06, 0.06]));
+    } else {                                                                                                 // faros y pilotos en forma de gota, barridos hacia atrás siguiendo la curva del morro y la zaga
+      trim.push(colorVerts(ellipsoid(lw * 0.58, 0.085, 0.06, sx * hX, hY, sp.front - 0.1, sx * 0.5), [0.02, 0.02, 0.025]));          // marco oscuro
+      lights.push(colorVerts(ellipsoid(lw * 0.5, 0.058, 0.07, sx * hX, hY + 0.004, sp.front - 0.085, sx * 0.5), [0.95, 0.95, 0.85]));
+      tail.push(colorVerts(ellipsoid(tw * 0.52, 0.05, 0.065, sx * tX, tY, sp.rear + 0.085, -sx * 0.45), [0.85, 0.06, 0.06]));
+      trim.push(colorVerts(ellipsoid(tw * 0.6, 0.07, 0.05, sx * tX, tY, sp.rear + 0.1, -sx * 0.45), [0.02, 0.02, 0.025]));
+    }
     const sg = sx < 0 ? sigL : sigR;                                                                               // intermitentes ámbar en las cuatro esquinas
     sg.push(colorVerts(flatBox(0.14, 0.07, 0.07, sx * iX, hY - 0.09, sp.front - 0.05), [1, 0.62, 0.08]));
     sg.push(colorVerts(flatBox(0.14, 0.07, 0.07, sx * jX, tY + 0.0, sp.rear + 0.05), [1, 0.62, 0.08]));
@@ -416,7 +431,34 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     trim.push(colorVerts(flatBox(hwB * 2 - 0.2, 0.03, zB - zA - 0.1, 0, top + 0.02, zc), [0.03, 0.03, 0.035]));
     trim.push(colorVerts(flatBox(0.9, 0.05, 0.03, 0, top + 0.18, zA - 0.045), [0.03, 0.03, 0.035]));         // manilla del portón
   }
-  if (sp.roofSign) trim.push(colorVerts(flatBox(0.55, 0.15, 0.24, 0, roofR[0][1] + 0.14, (sp.cab[3][1] + sp.cab[3][2]) / 2), [0.98, 0.92, 0.55]));
+  if (sp.roofSign) {                                                                                   // luz de techo del taxi: caja luminosa con «TAXI» y el número de tarifa (letras de trazos en las caras delantera y trasera)
+    const sz = (cabL[1] + cabL[2]) / 2, sy = roofR[0][1] + 0.12, W = 0.72, H = 0.15, D = 0.24;
+    for (const sx of [-1, 1]) trim.push(colorVerts(flatBox(0.04, 0.05, 0.12, sx * 0.24, roofR[0][1] + 0.035, sz), [0.05, 0.05, 0.06]));   // patas
+    lights.push(colorVerts(flatBox(W, H, D, 0, sy, sz), [0.98, 0.93, 0.6]));
+    trim.push(colorVerts(flatBox(W + 0.02, 0.018, D + 0.02, 0, sy + H / 2, sz), [0.08, 0.08, 0.09]));   // tapa
+    trim.push(colorVerts(flatBox(W + 0.02, 0.018, D + 0.02, 0, sy - H / 2, sz), [0.08, 0.08, 0.09]));   // base
+    const st = 0.017, ch = 0.08, cw = 0.075, ink = [0.04, 0.04, 0.05];
+    const bar = (cx: number, cy: number, w: number, h: number, rot: number, zf: number, m: number, col: number[]) => {
+      const g = new THREE.BoxGeometry(w, h, 0.008).rotateZ(rot * m).translate(m * cx, cy, 0).translate(0, 0, zf).toNonIndexed(); g.deleteAttribute('uv');
+      (col === ink ? trim : lights).push(colorVerts(g, col));
+    };
+    const glyph = (c: string, ox: number, zf: number, m: number, col: number[]) => {                    // ox: centro del carácter (x del lado de lectura)
+      const y0 = sy, hh = ch / 2, ww = cw / 2 - st / 2;
+      const V = (x: number, y: number, h: number) => bar(ox + x, y0 + y, st, h, 0, zf, m, col);
+      const Hh = (y: number, w = cw) => bar(ox, y0 + y, w, st, 0, zf, m, col);
+      if (c === 'T') { Hh(hh - st / 2); V(0, 0, ch); }
+      else if (c === 'A') { V(-ww, 0, ch); V(ww, 0, ch); Hh(hh - st / 2); Hh(0); }
+      else if (c === 'I') V(0, 0, ch);
+      else if (c === 'X') { const a = Math.atan2(cw, ch); bar(ox, y0, st, Math.hypot(cw, ch), a, zf, m, col); bar(ox, y0, st, Math.hypot(cw, ch), -a, zf, m, col); }
+      else if (c === '1') { V(ww, 0, ch); bar(ox - ww * 0.4, y0 + hh * 0.7, cw * 0.55, st, 0.6, zf, m, col); }
+    };
+    for (const m of [1, -1]) {                                                                          // m = 1 cara delantera (+z), −1 trasera
+      const zf = sz + m * (D / 2 + 0.005);
+      'TAXI'.split('').forEach((c, i) => glyph(c, (-0.255 + i * 0.1) * 1, zf, m, ink));                  // texto negro sobre fondo luminoso
+      lights.push(colorVerts((() => { const g = new THREE.BoxGeometry(0.085, 0.1, 0.008).translate(m * 0.29, sy, zf).toNonIndexed(); g.deleteAttribute('uv'); return g; })(), [0.1, 0.9, 0.2]));   // casilla verde de tarifa
+      glyph('1', 0.29, zf + m * 0.006, m, ink);                                                           // tarifa 1
+    }
+  }
   if (sp.bus) {
     // librea de Alicante (rojo intenso: los colores de vértice son lineales, por eso el valor es tan bajo): cuerpo blanco (la «pintura» se tiñe de blanco) con frontal, zaga, zócalo y bandas de puertas en rojo
     const RED = [0.72, 0.005, 0.012], GREYB = [0.18, 0.19, 0.21];
@@ -438,14 +480,14 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     trim.push(colorVerts(flatBox(0.9, 0.12, 0.7, 0, roofR[0][1] + 0.18, -3.0), [0.7, 0.7, 0.72]));                                                // aire acondicionado en el techo
     trim.push(colorVerts(flatBox(0.9, 0.12, 0.7, 0, roofR[0][1] + 0.18, 3.5), [0.7, 0.7, 0.72]));
   } else if (!sp.van) {
-    trim.push(colorVerts(flatBox(0.05, 0.05, 0.2, 0, roofR[0][1] + 0.02, sp.cab[3][1] + 0.35), dark));   // antena aleta de tiburón
+    trim.push(colorVerts(flatBox(0.05, 0.05, 0.2, 0, roofR[0][1] + 0.02, cabL[1] + 0.35), dark));   // antena aleta de tiburón
   }
   if (sp.stripe) {                                                                                      // franja lateral
     const zc = sp.van ? 0.4 : -0.1, ln = id === 'fire' ? 6.4 : sp.van ? 3.8 : 2.4;
     for (const sx of [-1, 1]) trim.push(colorVerts(flatBox(0.02, 0.2, ln, sx * (sp.hwMid + 0.01), id === 'fire' ? 1.3 : 0.7, id === 'fire' ? 0 : zc), sp.stripe));
   }
   if (sp.lightBar) {                                                                                     // barra de luces: azul y rojo
-    const ry = roofR[0][1] + 0.12, rz = id === 'fire' ? 3.5 : sp.van ? 1.5 : (sp.cab[3][1] + sp.cab[3][2]) / 2;
+    const ry = roofR[0][1] + 0.12, rz = id === 'fire' ? 3.5 : sp.van ? 1.5 : (cabL[1] + cabL[2]) / 2;
     trim.push(colorVerts(flatBox(0.9, 0.07, 0.3, 0, ry, rz), [0.12, 0.12, 0.14]));
     lights.push(colorVerts(flatBox(0.42, 0.11, 0.26, -0.22, ry + 0.08, rz), [0.1, 0.25, 1.0]));
     lights.push(colorVerts(flatBox(0.42, 0.11, 0.26, 0.22, ry + 0.08, rz), [1.0, 0.1, 0.1]));
