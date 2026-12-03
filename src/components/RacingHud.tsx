@@ -35,6 +35,8 @@ interface RacingHudProps {
   onToggleAudio: () => void;
   onReset: () => void;
   onRepair: () => void;
+  raining: boolean;
+  onToggleRain: () => void;
   dockCollapsed: boolean;
   onToggleDock: () => void;
   onTouchControl: (key: 'throttle' | 'brake' | 'left' | 'right' | 'handbrake', active: boolean) => void;
@@ -72,6 +74,8 @@ export const RacingHud: React.FC<RacingHudProps> = ({
   onToggleAudio,
   onReset,
   onRepair,
+  raining,
+  onToggleRain,
   dockCollapsed,
   onToggleDock,
   onTouchControl,
@@ -333,6 +337,18 @@ export const RacingHud: React.FC<RacingHudProps> = ({
                 }`}
               >
                 {audioEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleRain}
+                aria-pressed={raining}
+                title={raining ? 'Quitar la lluvia (V)' : 'Poner lluvia (V)'}
+                className={`flex items-center justify-center rounded-lg border p-1.5 text-sm leading-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                  raining ? 'border-sky-400/50 bg-sky-500/25' : 'border-white/12 bg-white/6 hover:bg-white/12'
+                }`}
+              >
+                <span aria-hidden="true" className="h-4 w-4 text-[13px]">🌧</span>
               </button>
 
               <button
