@@ -31,15 +31,15 @@ function makeFrond(len: number, pairs: number, leafLen: number, droop: number, r
     const p = at(t);
     const tan = tangent(t);
     const L = leafLen * Math.pow(Math.sin(Math.PI * Math.min(t * 0.92 + 0.04, 1)), 0.55);
-    const w = 0.24;
-    c.copy(base).lerp(tip, t);
+    const w = 0.17;
+    c.copy(base).lerp(tip, t); c.multiplyScalar(0.88 + 0.24 * ((k * 53) % 7) / 6);
     if (old > 0) c.lerp(new THREE.Color(0x8a7a3c), old * (0.55 + 0.4 * t));                               // hojas viejas: amarillo pajizo
     for (const side of [-1, 1]) {
       const v = 0.55 - 0.25 * t - 0.2 * old;                // apertura en V (más cerrada hacia la punta; las hojas viejas cuelgan casi rectas)
       const out = new THREE.Vector3(side * Math.cos(v) * L, Math.sin(v) * L * 0.55 - L * (0.5 + 0.35 * old), 0.35 * L);
       const tipP = p.clone().add(out);
       const a = p.clone().addScaledVector(tan, -w), b = p.clone().addScaledVector(tan, w);
-      const mid = p.clone().addScaledVector(out, 0.5); mid.y += 0.07 * L;                                   // pliegue central del foliolo: da volumen y brillo
+      const mid = p.clone().addScaledVector(out, 0.5); mid.y += 0.07 * L - 0.05 * L * (k % 2);                                   // pliegue central del foliolo: da volumen y brillo
       const cm = c.clone().lerp(tip, 0.25), ct = c.clone().lerp(tip, 0.55);
       tri(a, mid, tipP, c, cm, ct);                                                                          // dos triángulos con pliegue central (volumen sin pasar de ~850 triángulos por copa)
       tri(mid, b, tipP, cm, c, ct);
@@ -212,11 +212,11 @@ export function createPalmAssets(): PalmAssets {
   const skirt = makeSkirt();
   return {
     phoenix: {
-      trunk: trunkP, crown: makeCrown(16, 3.9, 6, 1.7, 1.1, 0.07, 2, true), trunkLo: new THREE.CylinderGeometry(0.3, 0.4, 1, 5, 1), crownLo: makeBladeCrown(13, 3.9, 1.15, 1.1, 0.07),
+      trunk: trunkP, crown: makeCrown(16, 3.9, 9, 1.7, 1.1, 0.07, 2, true), trunkLo: new THREE.CylinderGeometry(0.3, 0.4, 1, 5, 1), crownLo: makeBladeCrown(13, 3.9, 1.15, 1.1, 0.07),
       trunkMat: new THREE.MeshStandardMaterial({ map: mapP, roughness: 0.95 }), crownMat: leafMat(),
     },
     wash: {
-      trunk: trunkW, crown: makeCrown(13, 2.6, 6, 1.4, 0.9, 0.09, 1), skirt, trunkLo: new THREE.CylinderGeometry(0.14, 0.21, 1, 4, 1), crownLo: makeBladeCrown(11, 2.6, 0.8, 0.9, 0.09),
+      trunk: trunkW, crown: makeCrown(13, 2.6, 8, 1.4, 0.9, 0.09, 1), skirt, trunkLo: new THREE.CylinderGeometry(0.14, 0.21, 1, 4, 1), crownLo: makeBladeCrown(11, 2.6, 0.8, 0.9, 0.09),
       trunkMat: new THREE.MeshStandardMaterial({ map: mapW, roughness: 0.95 }), crownMat: leafMat(),
       skirtMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
     },

@@ -45,14 +45,14 @@ export function createFoliageTexture(): THREE.CanvasTexture {
     c.beginPath(); c.rect(ox, oy, CELL, CELL); c.clip();
     c.translate(ox, oy);
     // tres ramitas que salen del centro, con 6-8 hojas cada una
-    for (let t = 0; t < 3; t++) {
-      const base = (t / 3) * Math.PI * 2 + r() * 0.8;
+    for (let t = 0; t < 4; t++) {
+      const base = (t / 4) * Math.PI * 2 + r() * 0.8;
       c.strokeStyle = 'rgba(92,70,44,0.9)'; c.lineWidth = 2;
       c.beginPath(); c.moveTo(CELL / 2, CELL / 2); c.lineTo(CELL / 2 + Math.cos(base) * 46, CELL / 2 + Math.sin(base) * 46); c.stroke();
-      for (let i = 0; i < 7; i++) {
-        const s = 0.18 + i * 0.12;
+      for (let i = 0; i < 9; i++) {
+        const s = 0.14 + i * 0.1;
         const px = CELL / 2 + Math.cos(base) * 46 * s, py = CELL / 2 + Math.sin(base) * 46 * s;
-        for (const side of [-1, 1]) leaf(px, py, base + side * (0.7 + r() * 0.5), 26 + r() * 14, 7 + r() * 3.5, r());
+        for (const side of [-1, 1]) leaf(px, py, base + side * (0.6 + r() * 0.6), 20 + r() * 13, 6 + r() * 3, r() * r());
       }
       leaf(CELL / 2 + Math.cos(base) * 46, CELL / 2 + Math.sin(base) * 46, base, 28, 8, r());
     }
@@ -93,7 +93,7 @@ export function createFoliageGeometry(low = false): THREE.BufferGeometry {
   for (let i = 0; i < cp.count; i += 3) idx.push(base0 + i, base0 + i + 1, base0 + i + 2);
 
   // tarjetas de hojas
-  const N = low ? 18 : 72;
+  const N = low ? 18 : 90;
   for (let i = 0; i < N; i++) {
     const z = r() * 2 - 1, a = r() * Math.PI * 2, s = Math.sqrt(1 - z * z);
     out.set(s * Math.cos(a), z * 0.88, s * Math.sin(a)).normalize();
