@@ -463,6 +463,7 @@ export default function App() {
     const isSoftwareGl = detectSoftwareWebGL();
     const world = new WorldScene(container, initialPaint, atmosphereRef.current, isSoftwareGl);
     worldRef.current = world;
+    world.onRedLight = () => showToast('🚦 Te has saltado un semáforo en rojo');
     world.onPolice = (e) => {
       if (e === 'busted') { showToast('🚓 ¡Te han detenido! Multa y a seguir'); const st = carStateRef.current; st.speedMps = 0; }
       else if (e === 'escaped') showToast('🚓 Has despistado a la policía');
@@ -557,7 +558,7 @@ export default function App() {
           const force = impact * Math.min(Math.abs(state.speedMps) / 25, 1);
           state.shake = Math.min(1, Math.max(state.shake, force));
           if (now - lastCrash > 350) {
-            world.police.report(0.7); lastCrash = now; state.damage = Math.min(1, state.damage + force * 0.22); audioRef.current?.impact(force);
+            world.police.report(1); lastCrash = now; state.damage = Math.min(1, state.damage + force * 0.22); audioRef.current?.impact(force);
             // zona del golpe: el obstáculo empuja al coche hacia fuera, así que el contacto está en el lado contrario al desplazamiento (en ejes del coche)
             const dN = (state.lat - lat0) * 111320, dE = (state.lng - lng0) * 111320 * Math.cos(state.lat * Math.PI / 180);
             const h = state.headingDeg * Math.PI / 180, fx = Math.sin(h), fz = Math.cos(h);          // adelante (este, norte)

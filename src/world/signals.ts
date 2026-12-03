@@ -89,6 +89,22 @@ export class Signals {
     return this.groupState(best.cl, grp);
   }
 
+  /** Semáforo más cercano a (x, z) y su color para quien circula en (fx, fz); sirve para detectar que el jugador se salta uno en rojo. */
+  probe(x: number, z: number, fx: number, fz: number): { state: SigState; d: number } | null {
+    if (this.dirty) this.rebuild();
+    const C = 30;
+    let best: Sig | null = null, bd = 9;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      for (const s of this.grid.get(`${Math.floor(x / C) + i},${Math.floor(z / C) + j}`) ?? []) {
+        const d = Math.hypot(s.x - x, s.z - z);
+        if (d < bd) { bd = d; best = s; }
+      }
+    }
+    if (!best) return null;
+    const cl = this.clusters[best.cl];
+    return { state: this.groupState(best.cl, Math.abs(fx * cl.ax + fz * cl.az) > 0.7 ? 0 : 1).state, d: bd };
+  }
+
   /** Avanza el reloj y repinta las lentes de los semáforos (cuatro veces por segundo). */
   update(dt: number) {
     this.t += dt;
