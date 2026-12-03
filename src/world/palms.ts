@@ -30,7 +30,7 @@ function makeFrond(len: number, pairs: number, leafLen: number, droop: number, r
     const p = at(t);
     const tan = tangent(t);
     const L = leafLen * Math.pow(Math.sin(Math.PI * Math.min(t * 0.92 + 0.04, 1)), 0.55);
-    const w = 0.15;
+    const w = 0.24;
     c.copy(base).lerp(tip, t);
     if (old > 0) c.lerp(new THREE.Color(0x8a7a3c), old * (0.55 + 0.4 * t));                               // hojas viejas: amarillo pajizo
     for (const side of [-1, 1]) {
@@ -48,6 +48,43 @@ function makeFrond(len: number, pairs: number, leafLen: number, droop: number, r
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.computeVertexNormals();
+  return g;
+}
+
+/** Hoja barata para palmeras lejanas: raquis curvo con dos bandas anchas (una a cada lado), 12 triángulos; da una copa llena sin los foliolos sueltos. */
+function makeBladeFrond(len: number, droop: number, rise: number, base: THREE.Color, tip: THREE.Color, width: number): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [], seg = 3;
+  const at = (t: number) => new THREE.Vector3(0, rise * t - droop * t * t * len, len * t);
+  const c = new THREE.Color();
+  const push = (v: THREE.Vector3, k: number) => { pos.push(v.x, v.y, v.z); c.copy(base).lerp(tip, k); col.push(c.r, c.g, c.b); };
+  for (let i = 0; i < seg; i++) {
+    const t0 = 0.08 + (i / seg) * 0.9, t1 = 0.08 + ((i + 1) / seg) * 0.9;
+    const w0 = width * Math.pow(Math.sin(Math.PI * Math.min(t0 * 0.95 + 0.03, 1)), 0.6), w1 = width * Math.pow(Math.sin(Math.PI * Math.min(t1 * 0.95 + 0.03, 1)), 0.6);
+    const p0 = at(t0), p1 = at(t1);
+    for (const side of [-1, 1]) {
+      const a = p0.clone(), b = p1.clone(), a2 = p0.clone().add(new THREE.Vector3(side * w0, -w0 * 0.55, w0 * 0.2)), b2 = p1.clone().add(new THREE.Vector3(side * w1, -w1 * 0.55, w1 * 0.2));
+      push(a, t0); push(b, t1); push(a2, t0 + 0.1); push(b, t1); push(b2, t1 + 0.1); push(a2, t0 + 0.1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function makeBladeCrown(n: number, len: number, width: number, riseBase: number, droopBase: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const base = new THREE.Color(0x2f6a2c), tip = new THREE.Color(0x78b04e);
+  for (let k = 0; k < n; k++) {
+    const u = k / n;
+    const f = makeBladeFrond(len * (0.85 + ((k * 37) % 10) / 40), droopBase + (1 - u) * 0.35, riseBase + u * 1.6, base, tip, width);
+    f.rotateX(-(0.3 + (1 - u) * 0.55) + u * 0.5);
+    f.rotateY(k * 2.399963);
+    parts.push(f);
+  }
+  const g = mergeGeometries(parts)!;
+  parts.forEach((p) => p.dispose());
   return g;
 }
 
@@ -174,11 +211,11 @@ export function createPalmAssets(): PalmAssets {
   const skirt = makeSkirt();
   return {
     phoenix: {
-      trunk: trunkP, crown: makeCrown(13, 3.9, 5, 1.6, 1.1, 0.07, 2, true), trunkLo: new THREE.CylinderGeometry(0.3, 0.4, 1, 5, 1), crownLo: makeCrown(9, 3.9, 4, 1.9, 1.1, 0.07, 0, false, 2),
+      trunk: trunkP, crown: makeCrown(16, 3.9, 6, 1.7, 1.1, 0.07, 2, true), trunkLo: new THREE.CylinderGeometry(0.3, 0.4, 1, 5, 1), crownLo: makeBladeCrown(13, 3.9, 1.15, 1.1, 0.07),
       trunkMat: new THREE.MeshStandardMaterial({ map: mapP, roughness: 0.95 }), crownMat: leafMat(),
     },
     wash: {
-      trunk: trunkW, crown: makeCrown(10, 2.6, 5, 1.3, 0.9, 0.09, 1), skirt, trunkLo: new THREE.CylinderGeometry(0.14, 0.21, 1, 4, 1), crownLo: makeCrown(8, 2.6, 4, 1.5, 0.9, 0.09, 0, false, 2),
+      trunk: trunkW, crown: makeCrown(13, 2.6, 6, 1.4, 0.9, 0.09, 1), skirt, trunkLo: new THREE.CylinderGeometry(0.14, 0.21, 1, 4, 1), crownLo: makeBladeCrown(11, 2.6, 0.8, 0.9, 0.09),
       trunkMat: new THREE.MeshStandardMaterial({ map: mapW, roughness: 0.95 }), crownMat: leafMat(),
       skirtMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
     },
