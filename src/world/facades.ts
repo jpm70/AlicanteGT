@@ -38,6 +38,51 @@ function glass(c: Ctx, m: Ctx, x: number, y: number, w: number, h: number) {
   m.fillRect(x, y, w, h);
 }
 
+/** Mercancía dentro de un escaparate (se dibuja tras el cristal y se recorta a su rectángulo): 'ropa' con maniquíes, 'tech' con pantallas y móviles, 'super' con estanterías y cajas de fruta. */
+function goods(c: Ctx, x: number, y: number, w: number, h: number, kind: 'ropa' | 'tech' | 'super', r: () => number) {
+  c.save();
+  c.beginPath(); c.rect(x, y, w, h); c.clip();
+  const pal = ['#b84a3a', '#2d4f8c', '#e4c04a', '#3a7d5a', '#d9d4c8', '#8a3a6a', '#e08a2b', '#2b2b30'];
+  const pick = () => pal[Math.floor(r() * pal.length)];
+  if (kind === 'ropa') {
+    const bg = c.createLinearGradient(x, y, x, y + h); bg.addColorStop(0, '#e6d8bd'); bg.addColorStop(1, '#a58f6e');
+    c.fillStyle = bg; c.fillRect(x, y, w, h);
+    c.fillStyle = '#7a6448'; c.fillRect(x, y + h * 0.86, w, h * 0.14);                         // suelo
+    c.fillStyle = '#6b5a44'; c.fillRect(x, y + h * 0.2, w, 3);                                 // barra de perchas
+    for (let i = 0; i < Math.floor(w / 9); i++) { c.fillStyle = pick(); c.fillRect(x + 4 + i * 9, y + h * 0.2 + 3, 6, h * 0.16); }      // prendas colgadas
+    for (let i = 0; i < 3; i++) {                                                              // maniquíes
+      const cx = x + w * (0.2 + 0.3 * i), top = y + h * 0.42;
+      c.fillStyle = '#ece3d2'; c.beginPath(); c.arc(cx, top, 7, 0, Math.PI * 2); c.fill();
+      c.fillStyle = pick(); c.beginPath(); c.moveTo(cx - 14, top + 10); c.lineTo(cx + 14, top + 10); c.lineTo(cx + 10, top + 44); c.lineTo(cx - 10, top + 44); c.closePath(); c.fill();
+      c.fillStyle = pick(); c.fillRect(cx - 11, top + 44, 22, h * 0.86 - top - 60);
+      c.fillStyle = '#4a4a4f'; c.fillRect(cx - 1.5, y + h * 0.86 - 16, 3, 16);
+    }
+    for (let i = 0; i < 4; i++) { c.fillStyle = pick(); c.fillRect(x + 6 + i * 11, y + h * 0.78, 9, 8); }  // montones de ropa doblada
+  } else if (kind === 'tech') {
+    c.fillStyle = '#12161d'; c.fillRect(x, y, w, h);
+    c.fillStyle = '#2a2f3a'; c.fillRect(x, y + h * 0.82, w, h * 0.18);                         // mostrador
+    for (let i = 0; i < 3; i++) {                                                              // pantallas
+      const sx = x + 10 + i * (w / 3.1), sw = w / 3.1 - 16, sy = y + 16, sh = h * 0.42;
+      const g = c.createLinearGradient(sx, sy, sx + sw, sy + sh); g.addColorStop(0, '#3fa7ff'); g.addColorStop(1, '#a14dff');
+      c.fillStyle = '#05070a'; c.fillRect(sx - 3, sy - 3, sw + 6, sh + 6); c.fillStyle = g; c.fillRect(sx, sy, sw, sh);
+      c.fillStyle = '#9aa0ab'; c.fillRect(sx + sw / 2 - 2, sy + sh + 3, 4, 8); c.fillRect(sx + sw / 2 - 10, sy + sh + 11, 20, 3);
+    }
+    for (let i = 0; i < 9; i++) { c.fillStyle = i % 3 ? '#cfd3da' : '#222730'; c.fillRect(x + 8 + i * ((w - 16) / 9), y + h * 0.66, (w - 16) / 9 - 4, h * 0.14); }   // móviles y cajas
+    c.fillStyle = '#ffd34d'; c.fillRect(x + 6, y + 4, w - 12, 3);                              // tira de luz
+  } else {
+    c.fillStyle = '#efe9d8'; c.fillRect(x, y, w, h);
+    for (let row = 0; row < 3; row++) {                                                        // estanterías de productos
+      const sy = y + 10 + row * (h * 0.27);
+      c.fillStyle = '#9a8f78'; c.fillRect(x, sy + h * 0.2, w, 3);
+      for (let i = 0; i < Math.floor(w / 11); i++) { c.fillStyle = pick(); c.fillRect(x + 3 + i * 11, sy + h * 0.2 - 12 - r() * 6, 8, 12 + r() * 6); }
+    }
+    c.fillStyle = '#7a5a36'; c.fillRect(x, y + h * 0.82, w, h * 0.18);                         // cajas de fruta
+    for (let i = 0; i < Math.floor(w / 18); i++) { c.fillStyle = i % 2 ? '#e8892b' : '#6aa84f'; c.beginPath(); c.arc(x + 9 + i * 18, y + h * 0.86, 6, 0, Math.PI * 2); c.fill(); }
+    c.fillStyle = '#fff'; for (let i = 0; i < 5; i++) c.fillRect(x + 8 + i * (w / 5.3), y + h * 0.74, 12, 5);      // carteles de precio
+  }
+  c.restore();
+}
+
 function frame(c: Ctx, x: number, y: number, w: number, h: number, t: number, col: string) {
   c.strokeStyle = col;
   c.lineWidth = t;
@@ -80,6 +125,7 @@ function drawCell(style: number, ground: boolean, c: Ctx, m: Ctx, ox: number, oy
       c.fillStyle = '#cfc8b8';
       c.fillRect(0, 226, CELL, 30); // zócalo
       glass(c, m, 40, 60, 176, 160);
+      goods(c, 40, 60, 176, 160, 'ropa', r);
       frame(c, 40, 60, 176, 160, 7, '#3a3a40');
       c.fillStyle = '#b84a3a';
       c.fillRect(24, 28, 208, 30); // toldo
@@ -105,6 +151,7 @@ function drawCell(style: number, ground: boolean, c: Ctx, m: Ctx, ox: number, oy
       c.fillRect(8, 186, 240, 34);
     } else {
       glass(c, m, 10, 40, 236, 176);
+      goods(c, 10, 40, 236, 176, 'tech', r);
       for (let i = 0; i < 4; i++) {
         c.fillStyle = '#1f2125';
         c.fillRect(10 + i * 59, 40, 5, 176);
@@ -166,6 +213,7 @@ function drawCell(style: number, ground: boolean, c: Ctx, m: Ctx, ox: number, oy
       c.fillRect(126, 40, 4, 114);
     } else {
       glass(c, m, 30, 70, 196, 150);
+      goods(c, 30, 70, 196, 150, 'super', r);
       frame(c, 30, 70, 196, 150, 6, '#55585e');
       c.fillStyle = '#d6d3cb';
       c.fillRect(0, 232, CELL, 24);
