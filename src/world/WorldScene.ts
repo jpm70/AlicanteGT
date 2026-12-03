@@ -135,7 +135,8 @@ const CAM: Record<CameraPreset, { dist: number; height: number; look: number; fo
 interface TileInfo { tx: number; tz: number; ortho: number; land: boolean; signs?: number }
 interface Manifest { tile: number; tx: [number, number]; tz: [number, number]; tiles: TileInfo[] }
 interface DeckSeg { tile: string; ax: number; az: number; ao: number; bx: number; bz: number; bo: number; hw: number }
-interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array }
+interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean }
+interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lod?: LodSet[]; detail?: THREE.Mesh }
 
 /** Escena Three.js propia: mundo por teselas .glb de Alicante + coche + cámara + colisiones. Sin MapLibre. */
 export class WorldScene {
@@ -487,6 +488,7 @@ export class WorldScene {
       this.sliceStart = performance.now();
       for (const m of meshes) {                        // la tesela se procesa por mallas y troceada en el tiempo: ningún tramo bloquea el hilo más de unos milisegundos
         const n = m.name;
+        if (n === 'Detail') lt.detail = m;
         await this.srgbToLinearColors(m.geometry.getAttribute('color') as THREE.BufferAttribute | undefined);   // los colores del GLB están en sRGB; Three espera lineal en COLOR_0
         m.receiveShadow = n !== 'Water';
         m.castShadow = n === 'Walls' || n === 'Roofs' || n === 'Castle' || n === 'Landmark' || n === 'Struct';
@@ -992,7 +994,9 @@ export class WorldScene {
   private leafMat: THREE.MeshStandardMaterial | null = null;
   private leafGeo: THREE.BufferGeometry | null = null;
 
+  private leafGeoLo: THREE.BufferGeometry | null = null;
   private leafCrownGeometry(): THREE.BufferGeometry { return (this.leafGeo ??= createFoliageGeometry()); }
+  private leafCrownGeometryLo(): THREE.BufferGeometry { return (this.leafGeoLo ??= createFoliageGeometry(true)); }
   private leafMaterial(): THREE.MeshStandardMaterial { return (this.leafMat ??= createFoliageMaterial()); }
 
   private addTrees(lt: LoadedTile, trees: [number, number, number][]) {
@@ -1013,8 +1017,10 @@ export class WorldScene {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.95 });
     const leafMat = this.leafMaterial();
     lt.materials.push(trunkMat);
-    const bt = mk(new THREE.CylinderGeometry(0.12, 0.2, 2.6, 6), trunkMat, broad.length, true);
+    const trunkGeo = new THREE.CylinderGeometry(0.12, 0.2, 2.6, 6), trunkGeoLo = new THREE.CylinderGeometry(0.12, 0.2, 2.6, 4, 1);
+    const bt = mk(trunkGeo, trunkMat, broad.length, true);
     const bc = mk(this.leafCrownGeometry(), leafMat, broad.length, true);
+    (lt.lod ??= []).push({ ims: [bt, bc], hi: [trunkGeo, this.leafCrownGeometry()], lo: [trunkGeoLo, this.leafCrownGeometryLo()], near: true });
     broad.forEach(([x, z], i) => {
       const sc = 0.8 + ((i * 37) % 10) / 25;
       const y = heightAt(x, z);
@@ -1068,21 +1074,16 @@ export class WorldScene {
       [trunkIM, crownIM, bulbIM, skirtIM].forEach((im) => { if (im) im.instanceMatrix.needsUpdate = true; });
       if (crownIM.instanceColor) crownIM.instanceColor.needsUpdate = true;
     };
-    planting(
-      phoenix,
-      mk(assets.phoenix.trunk, assets.phoenix.trunkMat, phoenix.length, true),
-      mk(assets.phoenix.crown, assets.phoenix.crownMat, phoenix.length),
-      mk(assets.bulbGeo, assets.phoenix.trunkMat, phoenix.length),
-      null, 6.2, 9.8, 1, 1.0
-    );
-    planting(
-      wash,
-      mk(assets.wash.trunk, assets.wash.trunkMat, wash.length, true),
-      mk(assets.wash.crown, assets.wash.crownMat, wash.length),
-      mk(assets.bulbGeo, assets.wash.trunkMat, wash.length),
-      mk(assets.wash.skirt, assets.wash.skirtMat, wash.length),
-      9.0, 14.5, 1, 1.0
-    );
+    {
+      const tI = mk(assets.phoenix.trunk, assets.phoenix.trunkMat, phoenix.length, true), cI = mk(assets.phoenix.crown, assets.phoenix.crownMat, phoenix.length), bI = mk(assets.bulbGeo, assets.phoenix.trunkMat, phoenix.length);
+      (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.phoenix.trunk, assets.phoenix.crown, assets.bulbGeo], lo: [assets.phoenix.trunkLo, assets.phoenix.crownLo, assets.bulbLo], near: true });
+      planting(phoenix, tI, cI, bI, null, 6.2, 9.8, 1, 1.0);
+    }
+    {
+      const tI = mk(assets.wash.trunk, assets.wash.trunkMat, wash.length, true), cI = mk(assets.wash.crown, assets.wash.crownMat, wash.length), bI = mk(assets.bulbGeo, assets.wash.trunkMat, wash.length), sI = mk(assets.wash.skirt, assets.wash.skirtMat, wash.length);
+      (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.wash.trunk, assets.wash.crown, assets.bulbGeo], lo: [assets.wash.trunkLo, assets.wash.crownLo, assets.bulbLo], near: true });
+      planting(wash, tI, cI, bI, sI, 9.0, 14.5, 1, 1.0);
+    }
   }
 
   /** Cúpula de cielo con degradado, nubes en billboard y resplandor del sol. */
@@ -1349,8 +1350,49 @@ export class WorldScene {
   }
 
   /** Dibuja un frame: coloca el coche y la cámara según el estado. */
+  /** Nivel de calidad (0 = máxima … 4 = mínima). Lo baja solo el juego si los fps son bajos (App.tsx) o el jugador con la tecla Q. */
+  quality = 0;
+  setQuality(q: number) {
+    q = Math.max(0, Math.min(4, Math.round(q)));
+    if (q === this.quality) return;
+    this.quality = q;
+    const pr0 = Math.min(window.devicePixelRatio || 1, 2);
+    const pr = q >= 4 ? Math.min(0.75, pr0) : q >= 1 ? Math.min(1, pr0) : pr0;
+    this.renderer.setPixelRatio(pr);
+    this.composer?.setPixelRatio(pr);
+    this.resize();
+    const post = q < 2;                                                                               // 2: sin bruma por profundidad ni bloom
+    if (this.aero) this.aero.enabled = post;
+    if (this.bloom) this.bloom.enabled = post;
+    if (this.composer) this.scene.fog = post ? null : this.fog;
+    const sh = q < 3;                                                                                 // 3: sin sombras del sol
+    this.renderer.shadowMap.enabled = sh; this.key.castShadow = sh;
+    this.scene.traverse((o) => { const mm = (o as THREE.Mesh).material; if (mm) for (const x of Array.isArray(mm) ? mm : [mm]) x.needsUpdate = true; });
+    this.lodTick = 0;                                                                                 // recalcula ya el nivel de detalle por distancia
+  }
+
+  private lodTick = 0;
+  /** Nivel de detalle por distancia a cada tesela: los árboles y palmeras lejanos usan mallas de pocos triángulos y el mobiliario de calle solo se dibuja cerca. */
+  private updateLod(px: number, pz: number) {
+    for (const [key, lt] of this.tiles) {
+      const [a, b] = key.split('_').map(Number);
+      const x0 = a * TILE, z0 = b * TILE;
+      const dxc = Math.max(x0 - px, 0, px - (x0 + TILE)), dzc = Math.max(z0 - pz, 0, pz - (z0 + TILE));
+      const dEdge = Math.hypot(dxc, dzc);                                                           // distancia del coche al borde de la tesela (0 si está dentro)
+      const ctx = Math.floor(px / TILE), ctz = Math.floor(pz / TILE);
+      lt.group.visible = Math.abs(a - ctx) <= 1 && Math.abs(b - ctz) <= 1;                          // solo se dibuja el bloque de 3×3 teselas alrededor del coche (las demás siguen cargadas, ocultas)
+      const rNear = this.quality >= 4 ? 0 : this.quality >= 1 ? 220 : 420;
+      if (lt.lod) for (const L of lt.lod) {
+        const near = rNear > 0 && (L.near ? dEdge < rNear : dEdge < rNear * 0.72);                    // histéresis
+        if (near !== L.near || !('init' in L)) { L.near = near; (L as LodSet & { init?: boolean }).init = true; L.ims.forEach((im, i) => { im.geometry = near ? L.hi[i] : L.lo[i]; }); }
+      }
+      if (lt.detail) lt.detail.visible = this.quality >= 4 ? false : dEdge < (this.quality >= 1 ? 350 : 650);
+    }
+  }
+
   render(state: CarState, dt: number) {
     this.renderer.info.reset();
+    if ((this.lodTick++ & 7) === 0) { const pl = toLocal(state.lat, state.lng); this.updateLod(pl.x, pl.z); }
     this.wallUniforms.uTime.value += dt;
     WIND.uTime.value += dt;
     if (this.prof) { const nw = performance.now(); if (this.lastRender) this.prof.maxGap = Math.max(this.prof.maxGap ?? 0, nw - this.lastRender); this.lastRender = nw; }

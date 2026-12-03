@@ -8,6 +8,9 @@ export class PerfHud {
   private frames: { t: number; dt: number }[] = [];
   private longTasks: { t: number; d: number }[] = [];
   private lastText = 0;
+  private note = '';
+  /** Línea de aviso (p. ej. «calidad 2 (auto)»). */
+  setNote(t: string) { this.note = t; }
   constructor(initiallyVisible: boolean) {
     this.visible = initiallyVisible;
     this.el = document.createElement('div');
@@ -37,6 +40,8 @@ export class PerfHud {
       `${fps} fps · medio ${avg.toFixed(1)} ms\n` +
       `peor 3 s: ${worst.toFixed(0)} ms · >40 ms: ${slow}\n` +
       `tareas largas 10 s: ${lt}${lt ? ` (máx ${ltMax.toFixed(0)} ms)` : ''}\n` +
+      (this.note ? `${this.note}
+` : '') +
       (extra ? `llamadas ${extra.calls} · tris ${(extra.tris / 1000).toFixed(0)} k\ngeom ${extra.geos} · tex ${extra.tex}\nteselas ${extra.tiles}${extra.loading ? ` (cargando ${extra.loading})` : ''}` : '');
   }
   dispose() { this.el.remove(); }
