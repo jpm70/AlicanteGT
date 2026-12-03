@@ -48,6 +48,7 @@ export function MissionHud({ m, distM, relDeg, onCancel }: HudProps) {
             {m.target && <span>{formatDist(distM)}</span>}
             {left !== null && <span className={`${m.target ? 'ml-2 ' : ''}${left < 15000 ? 'text-red-400' : ''}`}>⏳ {formatTime(left).slice(0, 5)}</span>}
           </div>
+          {m.target && m.kind !== 'checkpoints' && distM < 160 && <div className="text-[10px] font-medium text-emerald-300">{distM < 28 ? 'Frena: ya casi estás' : 'Para junto a la baliza amarilla (menos de 20 km/h)'}</div>}
         </div>
       </div>
       <button type="button" onClick={onCancel} className="pointer-events-auto rounded-xl border border-white/20 bg-[#0b1220]/85 px-3 text-[11px] font-medium text-slate-100 shadow-lg backdrop-blur hover:bg-white/15" title="Cancelar la misión (J para ver la lista)">Cancelar</button>

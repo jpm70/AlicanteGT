@@ -275,7 +275,7 @@ export default function App() {
     carStateRef.current = createInitialCarState(cfg.start.la, cfg.start.lo, resolveBearing(cfg));
     w.snapCamera();
     w.collision?.reset();
-    missionRef.current = null; setMissionHud(null);
+    missionRef.current = null; missionTargetRef.current = null; setMissionHud(null);
     w.setDestination(cfg.dest ? toLocal(cfg.dest.la, cfg.dest.lo) : null);
     setChrono({ ms: 0, dist: 0, rel: 0 });
     setPhase(quick ? (cfg.dest ? 'racing' : 'free') : 'countdown');
@@ -312,6 +312,7 @@ export default function App() {
   }, []);
   /** Misiones (J): taxi, reparto, contrarreloj y huida. Solo en conducción libre (sin carrera con meta). */
   const missionRef = useRef<Mission | null>(null);
+  const missionTargetRef = useRef<{ la: number; lo: number } | null>(null);
   const missionPoliceRef = useRef<'busted' | 'escaped' | null>(null);
   const prevSpeedRef = useRef(0);
   const [missionHud, setMissionHud] = useState<{ m: Mission; dist: number; rel: number } | null>(null);
@@ -319,8 +320,8 @@ export default function App() {
   const [money, setMoney] = useState(loadMoney);
   const moneyRef = useRef(money);
   const addMoney = useCallback((d: number) => { moneyRef.current = Math.max(0, moneyRef.current + d); saveMoney(moneyRef.current); setMoney(moneyRef.current); }, []);
-  const endMission = useCallback(() => { missionRef.current = null; setMissionHud(null); worldRef.current?.setDestination(null); }, []);
-  const setMissionTarget = useCallback((m: Mission) => { worldRef.current?.setDestination(m.target ? toLocal(m.target.la, m.target.lo) : null); }, []);
+  const endMission = useCallback(() => { missionRef.current = null; missionTargetRef.current = null; setMissionHud(null); worldRef.current?.setDestination(null); }, []);
+  const setMissionTarget = useCallback((m: Mission) => { missionTargetRef.current = m.target ? { la: m.target.la, lo: m.target.lo } : null; worldRef.current?.setDestination(m.target ? toLocal(m.target.la, m.target.lo) : null); }, []);
   const startMission = useCallback((k: MissionKind) => {
     const w = worldRef.current, st = carStateRef.current;
     setMissionsOpen(false);
@@ -597,7 +598,8 @@ export default function App() {
 
       const state = carStateRef.current;
       const ph = phaseRef.current;
-      if (debugCar) (window as unknown as { __car: unknown }).__car = state;                       // solo ?debug=1: estado del coche para pruebas
+      if (debugCar) (window as unknown as { __car: unknown }).__car = state;
+      if (debugCar) (window as unknown as { __mission: unknown }).__mission = missionRef.current;                       // solo ?debug=1: estado del coche para pruebas
       const live = ph === 'racing' || ph === 'free';
       let input = live ? controlsRef.current : NO_INPUT;
       if (pollPad() && live) {                                        // mando: se suma al teclado y al táctil
@@ -856,7 +858,7 @@ export default function App() {
       </button>
       {missionHud && phase === 'free' && <MissionHud m={missionHud.m} distM={missionHud.dist} relDeg={missionHud.rel} stars={stars} onCancel={() => { endMission(); showToast('Misión cancelada'); }} />}
       <MissionPanel open={missionsOpen && phase === 'free'} money={money} onPick={startMission} onClose={() => setMissionsOpen(false)} />
-      <MiniMap carStateRef={carStateRef} places={places} expanded={mapOpen} onToggle={() => setMapOpen((o) => !o)} onGo={teleportToPlace} />
+      <MiniMap carStateRef={carStateRef} places={places} expanded={mapOpen} onToggle={() => setMapOpen((o) => !o)} onGo={teleportToPlace} targetRef={missionTargetRef} />
       <PlacesPanel open={placesOpen} places={places} from={{ lat: telemetry.lat, lng: telemetry.lng }} onClose={() => setPlacesOpen(false)} onGo={teleportToPlace} />
 
       <RacingHud
