@@ -12,6 +12,7 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { ATMOSPHERE_SPECS } from '../game/constants';
 import type { AtmosphereMode, CameraPreset, CarPaintPreset, CarState } from '../types/game';
 import { createSportsCar, type SportsCarRig } from '../scene/createSportsCar';
+import { createRoadCar, type RoadModelId } from '../scene/createRoadCar';
 import { CollisionWorld, type BuildingCollider, type DriveMask } from './collision';
 import { heightAt, setDem, TILE, toLocal, type DemData } from './geo';
 import { createPalmAssets, type PalmAssets } from './palms';
@@ -172,7 +173,9 @@ export class WorldScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(62, 1, 0.3, 4000);
-  readonly rig: SportsCarRig;
+  rig: SportsCarRig;
+  private modelId = 'gt';
+  private curPaint!: CarPaintPreset;
   collision: CollisionWorld | null = null;
   readonly traffic: Traffic;
   readonly peds: Pedestrians;
@@ -300,11 +303,9 @@ export class WorldScene {
     const fxq = new URLSearchParams(window.location.search).get('fx');
     if (fxq === '1' || (fxq !== '0' && !lowPower)) this.initComposer();
 
+    this.curPaint = paint;
     this.rig = createSportsCar(paint, mode);
-    this.rig.root.traverse((o) => {
-      o.frustumCulled = false;
-      if ((o as THREE.Mesh).isMesh) o.castShadow = true;
-    });
+    this.prepRig();
     this.scene.add(this.rig.root);
     this.scene.add(this.rain.mesh);
     this.traffic = new Traffic(this.scene);
@@ -1400,6 +1401,24 @@ export class WorldScene {
     this.applyLamps();
   }
 
+  private prepRig() {
+    this.rig.root.traverse((o) => {
+      o.frustumCulled = false;
+      if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+    });
+  }
+
+  /** Cambia el modelo del coche del jugador: 'gt' (deportivo) o un turismo/SUV/pickup de calle. */
+  setModel(id: string) {
+    if (id === this.modelId) return;
+    this.modelId = id;
+    this.scene.remove(this.rig.root); this.rig.dispose();
+    this.rig = id === 'gt' ? createSportsCar(this.curPaint, this.mode) : createRoadCar(id as RoadModelId, this.curPaint, this.mode);
+    this.prepRig();
+    this.rig.setBodyVisible(this.preset !== 'driver');
+    this.scene.add(this.rig.root);
+  }
+
   /** Lluvia sí/no: rayas alrededor de la cámara, asfalto mojado con reflejos y luz más apagada. */
   setRain(on: boolean) {
     this.raining = on; this.rain.visible = on;
@@ -1408,6 +1427,7 @@ export class WorldScene {
   get isRaining() { return this.raining; }
 
   setPaint(p: CarPaintPreset) {
+    this.curPaint = p;
     this.rig.setPaint(p);
   }
 
