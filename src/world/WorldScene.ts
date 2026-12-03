@@ -19,7 +19,7 @@ import { Traffic, type BusRoute, type ParkedRec, type RoadRec, type SpecialRec }
 import { Pedestrians } from './pedestrians';
 import { Cyclists } from './cyclists';
 import { Trams, type TramData } from './trams';
-import { createFoliageGeometry, createFoliageMaterial } from './foliage';
+import { createFoliageGeometry, createFoliageMaterial, organicTrunk } from './foliage';
 import { WIND } from './wind';
 import { Signals } from './signals';
 import { createFacadeAtlas, createMosaicTexture, FACADE_STYLES } from './facades';
@@ -1138,7 +1138,7 @@ export class WorldScene {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.95 });
     const leafMat = this.leafMaterial();
     lt.materials.push(trunkMat);
-    const trunkGeo = new THREE.CylinderGeometry(0.12, 0.2, 2.6, 6), trunkGeoLo = new THREE.CylinderGeometry(0.12, 0.2, 2.6, 4, 1);
+    const trunkGeo = organicTrunk(new THREE.CylinderGeometry(0.12, 0.2, 2.6, 10, 5), 2.6, 0.5, 2, 0.06), trunkGeoLo = new THREE.CylinderGeometry(0.12, 0.2, 2.6, 4, 1);
     const bt = mk(trunkGeo, trunkMat, broad.length, true);
     const bc = mk(this.leafCrownGeometry(), leafMat, broad.length, true);
     (lt.lod ??= []).push({ ims: [bt, bc], hi: [trunkGeo, this.leafCrownGeometry()], lo: [trunkGeoLo, this.leafCrownGeometryLo()], near: true, cx, cz, r });

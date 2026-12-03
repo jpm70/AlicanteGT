@@ -288,8 +288,31 @@ function buildVariant(id: VariantId): VariantGeo {
   const dark = [0.045, 0.045, 0.05];
   const x0 = sp.hwMid + 0.004;
   // parachoques y parrilla
-  trim.push(colorVerts(flatBox(sp.hwMid * 1.5, 0.16, 0.12, 0, 0.42, sp.front - 0.04), dark));
-  trim.push(colorVerts(flatBox(sp.hwMid * 1.5, 0.14, 0.12, 0, 0.42, sp.rear + 0.04), dark));
+  if (sp.bus) {
+    trim.push(colorVerts(flatBox(sp.hwMid * 1.5, 0.16, 0.12, 0, 0.42, sp.front - 0.04), dark));
+    trim.push(colorVerts(flatBox(sp.hwMid * 1.5, 0.14, 0.12, 0, 0.42, sp.rear + 0.04), dark));
+  } else {
+    // parachoques que siguen el contorno real de la carrocería (antes una losa recta que sobresalía de las esquinas): tramos cortos rotados
+    const BY = 0.4, mid = (id: number) => { const rg = rings[id]; let b = rg[0]; for (const q of rg) if (q[0] > 0 && Math.abs(q[1] - BY) < Math.abs(b[1] - BY)) b = q; return [Math.abs(b[0]), b[2]]; };
+    for (const end of [1, -1]) {
+      const zE = end > 0 ? sp.front : sp.rear, pts: number[][] = [];
+      const ids = rings.map((_, i) => i).filter((i) => end * (rings[i][0][2] - zE) > -1.0 && end * (rings[i][0][2] - zE) <= 0.001);
+      ids.sort((a, b) => end * (rings[a][0][2] - rings[b][0][2]));
+      for (const i of ids) pts.push(mid(i));
+      const half = [...pts];
+      const path = [...half.slice().reverse().map(([x, z]) => [-x, z]), ...half.map(([x, z]) => [x, z])];                                   // de izquierda a derecha por el frente
+      for (let k = 0; k < path.length - 1; k++) {
+        const [ax, az] = path[k], [bx, bz] = path[k + 1], L = Math.hypot(bx - ax, bz - az);
+        if (L < 0.01) continue;
+        const nx = end * (bz - az) / L, nz = -end * (bx - ax) / L;                                                                          // normal hacia fuera
+        const g = new THREE.BoxGeometry(0.07, 0.17, L + 0.03).rotateY(Math.atan2(bx - ax, bz - az)).translate((ax + bx) / 2 + nx * 0.025, BY, (az + bz) / 2 + nz * 0.025).toNonIndexed();
+        g.deleteAttribute('uv'); trim.push(colorVerts(g, dark));
+      }
+      // faldón inferior / difusor y toma de aire central
+      trim.push(colorVerts(flatBox(sp.hwMid * 1.0, 0.05, 0.1, 0, 0.3, zE - end * 0.02), [0.02, 0.02, 0.025]));
+      if (end > 0) trim.push(colorVerts(flatBox(sp.hwMid * 0.9, 0.08, 0.04, 0, 0.4, zE + 0.045), [0.01, 0.01, 0.012]));
+    }
+  }
   trim.push(colorVerts(flatBox(sp.hwMid * 1.0, sp.bus ? 0.3 : 0.1, 0.05, 0, sp.bus ? 1.0 : sp.headY - 0.2, sp.front + 0.015), [0.03, 0.03, 0.03]));
   for (const sx of [-1, 1]) {
     lights.push(colorVerts(flatBox(sp.bus ? 0.5 : 0.38, 0.14, 0.09, sx * sp.hwMid * 0.68, sp.headY, sp.front - 0.08), [0.95, 0.95, 0.85]));
@@ -329,7 +352,8 @@ function buildVariant(id: VariantId): VariantGeo {
   if (!sp.bus) {
     trim.push(colorVerts(flatBox(0.46, 0.11, 0.03, 0, sp.plateY, sp.rear - 0.005), [0.93, 0.93, 0.9]));         // matrícula trasera
     trim.push(colorVerts(flatBox(0.46, 0.11, 0.03, 0, 0.46, sp.front + 0.02), [0.93, 0.93, 0.9])); // matrícula delantera
-    chrome.push(flatBox(sp.hwMid * 0.9, 0.03, 0.03, 0, sp.headY - 0.14, sp.front + 0.03));                       // barra cromada de la parrilla
+    chrome.push(flatBox(sp.hwMid * 0.9, 0.03, 0.03, 0, sp.headY - 0.14, sp.front + 0.03));
+    for (const dy of [-0.07, -0.21]) chrome.push(flatBox(sp.hwMid * 0.8, 0.014, 0.02, 0, sp.headY + dy, sp.front + 0.045));          // lamas de la parrilla                       // barra cromada de la parrilla
     chrome.push(flatBox(sp.hwMid * 1.3, 0.025, 0.02, 0, 0.5, sp.front + 0.026));                                // tira cromada del parachoques delantero
     chrome.push(flatBox(sp.hwMid * 1.3, 0.025, 0.02, 0, 0.5, sp.rear - 0.026));                                 // y del trasero
     chrome.push(flatBox(0.5, 0.025, 0.02, 0, sp.plateY + 0.1, sp.rear - 0.012));                                 // moldura sobre la matrícula trasera
