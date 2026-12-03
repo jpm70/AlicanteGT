@@ -328,6 +328,10 @@ export default function App() {
     if (phaseRef.current !== 'free') { showToast('Las misiones se hacen en conducción libre (sin meta de carrera)'); return; }
     const m = createMission(k, st, (places ?? []).map((p) => ({ n: p.n, la: p.la, lo: p.lo })));
     if (!m) { showToast('No hay lugares suficientes cerca para esta misión'); return; }
+    for (const q of m.queue) {                         // los puntos van a pie de calzada: el lugar puede estar dentro de un edificio o en una plaza peatonal
+      const l = toLocal(q.la, q.lo), hit = w.nearestRoad(l.x, l.z, 140, 0);
+      if (hit) { const ll = toLatLng(hit.x, hit.z); q.la = ll.lat; q.lo = ll.lng; }
+    }
     missionRef.current = m; prevSpeedRef.current = st.speedMps; missionPoliceRef.current = null;
     if (k === 'escape') { w.police.report(3.2); if (w.police.stars === 0) { missionRef.current = null; showToast('La policía te acaba de perder: espera un poco'); return; } }
     setMissionTarget(m);
