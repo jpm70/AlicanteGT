@@ -256,8 +256,8 @@ function buildVariant(id: VariantId): VariantGeo {
   if (id === 'moto') return buildMoto();
   const sp = SPECS[id];
   const paint: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [], lights: THREE.BufferGeometry[] = [], tail: THREE.BufferGeometry[] = [], sigL: THREE.BufferGeometry[] = [], sigR: THREE.BufferGeometry[] = [];
-  const NB = 20;
-  const K = sp.bus ? 1 : 3;                                                                                           // subdivisión de las estaciones (la carrocería sale más redondeada)
+  const NB = 16;
+  const K = sp.bus ? 1 : 2;                                                                                           // subdivisión de las estaciones (la carrocería sale más redondeada)
   const rings = smoothPath(sp.st, K).map(([z, hw, yb, yt]) => squircle(NB, hw, (yt - yb) / 2, sp.bus || sp.van ? 4.2 : 3.2).map(([x, y]) => [x, (yt + yb) / 2 + y, z]));
   paint.push(loft(rings, true, true));
   const cr = smoothPath(sp.cab, K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : 3).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));

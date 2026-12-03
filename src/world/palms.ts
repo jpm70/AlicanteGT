@@ -41,8 +41,7 @@ function makeFrond(len: number, pairs: number, leafLen: number, droop: number, r
       const a = p.clone().addScaledVector(tan, -w), b = p.clone().addScaledVector(tan, w);
       const mid = p.clone().addScaledVector(out, 0.5); mid.y += 0.07 * L;                                   // pliegue central del foliolo: da volumen y brillo
       const cm = c.clone().lerp(tip, 0.25), ct = c.clone().lerp(tip, 0.55);
-      tri(a, b, mid, c, c, cm);
-      tri(a, mid, tipP, c, cm, ct);
+      tri(a, mid, tipP, c, cm, ct);                                                                          // dos triángulos con pliegue central (volumen sin pasar de ~850 triángulos por copa)
       tri(mid, b, tipP, cm, c, ct);
     }
   }
@@ -78,13 +77,13 @@ function makeCrown(n: number, len: number, pairs: number, leafLen: number, riseB
     const orange = new THREE.Color(0xd9822b), orangeD = new THREE.Color(0xb55f1c);
     for (let k = 0; k < 4; k++) {
       const ang = k * 1.7 + 0.4;
-      for (let j = 0; j < 9; j++) {
-        const ico = new THREE.IcosahedronGeometry(0.075, 0).toNonIndexed();
+      for (let j = 0; j < 5; j++) {
+        const ico = new THREE.OctahedronGeometry(0.085, 0).toNonIndexed();
         const n2 = ico.attributes.position.count, cols: number[] = [];
         for (let q = 0; q < n2; q++) { const cc = (j % 2 ? orange : orangeD); cols.push(cc.r, cc.g, cc.b); }
         ico.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
         ico.deleteAttribute('uv');
-        ico.translate(Math.cos(ang) * (0.42 + (j % 3) * 0.06), -0.12 - j * 0.07, Math.sin(ang) * (0.42 + (j % 3) * 0.06));
+        ico.translate(Math.cos(ang) * (0.42 + (j % 3) * 0.06), -0.12 - j * 0.12, Math.sin(ang) * (0.42 + (j % 3) * 0.06));
         parts.push(ico);
       }
     }
@@ -175,11 +174,11 @@ export function createPalmAssets(): PalmAssets {
   const skirt = makeSkirt();
   return {
     phoenix: {
-      trunk: trunkP, crown: makeCrown(21, 3.9, 12, 1.4, 1.1, 0.07, 5, true),
+      trunk: trunkP, crown: makeCrown(19, 3.9, 10, 1.4, 1.1, 0.07, 4, true),
       trunkMat: new THREE.MeshStandardMaterial({ map: mapP, roughness: 0.95 }), crownMat: leafMat(),
     },
     wash: {
-      trunk: trunkW, crown: makeCrown(15, 2.6, 9, 1.1, 0.9, 0.09, 4), skirt,
+      trunk: trunkW, crown: makeCrown(14, 2.6, 8, 1.1, 0.9, 0.09, 3), skirt,
       trunkMat: new THREE.MeshStandardMaterial({ map: mapW, roughness: 0.95 }), crownMat: leafMat(),
       skirtMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
     },

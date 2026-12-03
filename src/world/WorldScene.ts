@@ -257,6 +257,7 @@ export class WorldScene {
     this.rim = new THREE.DirectionalLight(spec.rimColor, spec.rimIntensity * LK);
     this.scene.add(this.hemi, this.rim);
 
+    this.renderer.info.autoReset = false;                                                                 // para contar las llamadas de todo el fotograma (con postproceso hay varias pasadas)
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     const fxq = new URLSearchParams(window.location.search).get('fx');
     if (fxq === '1' || (fxq !== '0' && !lowPower)) this.initComposer();
@@ -433,6 +434,7 @@ export class WorldScene {
     onProgress?.('Cargando el barrio…');
     await this.ensureTile(Math.floor(startX / TILE), Math.floor(startZ / TILE));
     this.streamTiles(startX, startZ);
+    try { await this.renderer.compileAsync(this.scene, this.camera); } catch { /* sin compilación asíncrona: se compila al primer uso */ }   // precompila los shaders (evita el tirón al ver algo nuevo)
     onProgress?.(`Mundo listo · ${this.loadedCount} teselas`);
   }
 
@@ -480,18 +482,12 @@ export class WorldScene {
         lt.textures.push(ortho);
       }
       const orthoMix: Record<string, number> = { Ground: 0.92, Road: 0, Sidewalk: 0, Park: 0.8, Water: 0.8 };
-      gltf.scene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (!m.isMesh) return;
-        const n = o.name;
-        const ca = m.geometry.getAttribute('color');   // los colores del GLB están en sRGB; Three espera lineal en COLOR_0
-        if (ca) {                                      // sRGB -> lineal directamente sobre el array (con tabla para bytes): mucho más rápido que vértice a vértice
-          const arr = ca.array as ArrayLike<number> & { [i: number]: number }, st = ca.itemSize;
-          if (arr instanceof Uint8Array) { for (let i = 0; i < arr.length; i++) if (st !== 4 || (i & 3) !== 3) arr[i] = SRGB8_TO_LINEAR8[arr[i]]; }
-          else if (arr instanceof Float32Array) { for (let i = 0; i < arr.length; i++) if (st !== 4 || (i & 3) !== 3) arr[i] = srgbToLinear(arr[i]); }
-          else { const c = new THREE.Color(); for (let i = 0; i < ca.count; i++) { c.setRGB(ca.getX(i), ca.getY(i), ca.getZ(i), THREE.SRGBColorSpace); ca.setXYZ(i, c.r, c.g, c.b); } }
-          ca.needsUpdate = true;
-        }
+      const meshes: THREE.Mesh[] = [];
+      gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+      this.sliceStart = performance.now();
+      for (const m of meshes) {                        // la tesela se procesa por mallas y troceada en el tiempo: ningún tramo bloquea el hilo más de unos milisegundos
+        const n = m.name;
+        await this.srgbToLinearColors(m.geometry.getAttribute('color') as THREE.BufferAttribute | undefined);   // los colores del GLB están en sRGB; Three espera lineal en COLOR_0
         m.receiveShadow = n !== 'Water';
         m.castShadow = n === 'Walls' || n === 'Roofs' || n === 'Castle' || n === 'Landmark' || n === 'Struct';
         if ((orthoTex && n in orthoMix) || n === 'Road' || n === 'Sidewalk') {
@@ -499,7 +495,7 @@ export class WorldScene {
           lt.materials.push(mat);
           m.material = mat;
         } else if (n === 'Signs') {
-          if (!signTex) { m.visible = false; return; }
+          if (!signTex) { m.visible = false; continue; }
           const sm = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.55, metalness: 0, emissive: new THREE.Color(0xffffff), emissiveMap: signTex, emissiveIntensity: 0.3 });
           lt.materials.push(sm);
           m.material = sm;
@@ -520,7 +516,8 @@ export class WorldScene {
             polygonOffsetUnits: n === 'Marks' ? -4 : 0,
           });
         }
-      });
+        await this.yieldIfLong();
+      }
       lt.group.add(gltf.scene);
       await nextFrame();                                // el trabajo de una tesela se reparte en varios fotogramas para no dar tirones
       this.addTrees(lt, (col.trees ?? []) as [number, number, number][]);
@@ -555,6 +552,29 @@ export class WorldScene {
     } finally {
       this.loading.delete(key);
     }
+  }
+
+  private sliceStart = 0;
+  /** Cede el hilo al navegador si llevamos más de ~5 ms seguidos trabajando (evita tirones al cargar teselas). */
+  private yieldCh: MessageChannel | null = null;
+  private async yieldIfLong() {
+    if (performance.now() - this.sliceStart <= 5) return;
+    this.yieldCh ??= new MessageChannel();
+    const ch = this.yieldCh;
+    await new Promise<void>((r) => { ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });   // cede el hilo sin esperar al siguiente fotograma: el navegador puede pintar entre tramos
+    this.sliceStart = performance.now();
+  }
+
+  /** sRGB -> lineal sobre el array de colores (con tabla para bytes), en trozos con cesión de hilo. */
+  private async srgbToLinearColors(ca: THREE.BufferAttribute | undefined) {
+    if (!ca) return;
+    const arr = ca.array as ArrayLike<number> & { [i: number]: number }, st = ca.itemSize, CH = 150000;
+    if (arr instanceof Uint8Array) {
+      for (let s0 = 0; s0 < arr.length; s0 += CH) { const e = Math.min(arr.length, s0 + CH); for (let i = s0; i < e; i++) if (st !== 4 || (i & 3) !== 3) arr[i] = SRGB8_TO_LINEAR8[arr[i]]; await this.yieldIfLong(); }
+    } else if (arr instanceof Float32Array) {
+      for (let s0 = 0; s0 < arr.length; s0 += CH) { const e = Math.min(arr.length, s0 + CH); for (let i = s0; i < e; i++) if (st !== 4 || (i & 3) !== 3) arr[i] = srgbToLinear(arr[i]); await this.yieldIfLong(); }
+    } else { const c = new THREE.Color(); for (let i = 0; i < ca.count; i++) { c.setRGB(ca.getX(i), ca.getY(i), ca.getZ(i), THREE.SRGBColorSpace); ca.setXYZ(i, c.r, c.g, c.b); } }
+    ca.needsUpdate = true;
   }
 
   private tunnelSignTex: THREE.CanvasTexture | null = null;
@@ -1051,14 +1071,14 @@ export class WorldScene {
     planting(
       phoenix,
       mk(assets.phoenix.trunk, assets.phoenix.trunkMat, phoenix.length, true),
-      mk(assets.phoenix.crown, assets.phoenix.crownMat, phoenix.length, true),
+      mk(assets.phoenix.crown, assets.phoenix.crownMat, phoenix.length),
       mk(assets.bulbGeo, assets.phoenix.trunkMat, phoenix.length),
       null, 6.2, 9.8, 1, 1.0
     );
     planting(
       wash,
       mk(assets.wash.trunk, assets.wash.trunkMat, wash.length, true),
-      mk(assets.wash.crown, assets.wash.crownMat, wash.length, true),
+      mk(assets.wash.crown, assets.wash.crownMat, wash.length),
       mk(assets.bulbGeo, assets.wash.trunkMat, wash.length),
       mk(assets.wash.skirt, assets.wash.skirtMat, wash.length),
       9.0, 14.5, 1, 1.0
@@ -1258,6 +1278,9 @@ export class WorldScene {
   /** True mientras se cargan teselas (la salida espera a que el mundo esté dibujado). */
   isStreaming(): boolean { return this.loading.size > 0; }
 
+  /** Cifras de la escena para el contador de rendimiento. */
+  perfInfo() { const i = this.renderer.info; return { calls: i.render.calls, tris: i.render.triangles, geos: i.memory.geometries, tex: i.memory.textures, tiles: this.tiles.size, loading: this.loading.size }; }
+
   /** Punto de calzada más cercano a (x, z) a menos de maxD metros (carril derecho) y rumbo en grados a lo largo de la vía (el más próximo a `prefDeg`; en vías de sentido único, el suyo).
    *  Solo conoce las vías de las teselas ya cargadas: devuelve null si no hay ninguna cerca. */
   nearestRoad(x: number, z: number, maxD: number, prefDeg: number): { x: number; z: number; headingDeg: number } | null {
@@ -1327,6 +1350,7 @@ export class WorldScene {
 
   /** Dibuja un frame: coloca el coche y la cámara según el estado. */
   render(state: CarState, dt: number) {
+    this.renderer.info.reset();
     this.wallUniforms.uTime.value += dt;
     WIND.uTime.value += dt;
     if (this.prof) { const nw = performance.now(); if (this.lastRender) this.prof.maxGap = Math.max(this.prof.maxGap ?? 0, nw - this.lastRender); this.lastRender = nw; }
