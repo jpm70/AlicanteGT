@@ -146,23 +146,26 @@ export function createCabinGeometry(): THREE.BufferGeometry {
     return full;
   });
   const g = ringsToGeometry(rings, true, true);
-  // reparte las caras: normal.y > 0.78 → techo pintado (grupo 1); resto → cristal (grupo 0)
+  // reparte las caras: techo pintado (grupo 1) y cristal (grupo 0)
   const idx = g.getIndex()!;
   const pos = g.getAttribute('position');
   const glass: number[] = [], roof: number[] = [];
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), n2 = new THREE.Vector3();
   const nQuadIdx = (rings.length - 1) * rings[0].length * 6;           // los primeros índices son cuadriláteros (2 triángulos); después vienen las tapas
-  const triN = (ia: number, ib: number, ic: number, out: THREE.Vector3) => {
-    a.fromBufferAttribute(pos, ia); b.fromBufferAttribute(pos, ib); c.fromBufferAttribute(pos, ic);
-    out.copy(b).sub(a).cross(c.clone().sub(a)).normalize(); return (a.y + b.y + c.y) / 3;
-  };
-  // se reparte por cuadriláteros enteros: si se decidiera triángulo a triángulo, el borde entre techo y cristal salía en dientes de sierra
+  // El techo pintado es una banda a lo largo del coche: en cada estación, los cuadriláteros cuya altura queda a menos de 0,1 m de la cumbre, y solo entre z = -0,55 y 1,22.
+  // Así el borde con el cristal va por líneas de anillo (recto en la luneta y el parabrisas) en vez de escalonado como cuando se decidía por la normal.
+  const nR = rings[0].length;
+  const topY = rings.map((r) => Math.max(...r.map((q) => q.y)));
   for (let i = 0; i < idx.count; ) {
     const step = i < nQuadIdx ? 6 : 3;
     const ids: number[] = []; for (let k = 0; k < step; k++) ids.push(idx.getX(i + k));
-    let cy = triN(ids[0], ids[1], ids[2], n);
-    if (step === 6) { cy = (cy + triN(ids[3], ids[4], ids[5], n2)) / 2; n.add(n2).normalize(); }
-    (n.y > 0.8 && cy > 1.0 ? roof : glass).push(...ids);
+    let isRoof = false;
+    if (step === 6) {
+      const station = Math.floor(ids[0] / nR);
+      let cy = 0; for (const id of ids) cy += pos.getY(id); cy /= step;
+      const zs = pos.getZ(ids[0]);
+      isRoof = zs > -0.55 && zs < 1.22 && cy > topY[station] - 0.1;
+    }
+    (isRoof ? roof : glass).push(...ids);
     i += step;
   }
   g.setIndex([...glass, ...roof]);

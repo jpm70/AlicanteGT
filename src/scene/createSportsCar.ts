@@ -298,7 +298,31 @@ export function createSportsCar(
     tip.position.set(ex, 0.31, 2.27);
     chassisGroup.add(tip);
   }
-  add(new THREE.BoxGeometry(0.46, 0.12, 0.02), track(new THREE.MeshStandardMaterial({ color: 0xf1f1ea, roughness: 0.5 })), 0, 0.46, 2.285);
+  // matrícula europea con texto (franja azul, caracteres, borde) sobre un marco negro
+  {
+    const pc = document.createElement('canvas'); pc.width = 512; pc.height = 112;
+    const g = pc.getContext('2d')!;
+    g.fillStyle = '#f2f2ec'; g.fillRect(0, 0, 512, 112);
+    g.fillStyle = '#0b3d91'; g.fillRect(0, 0, 58, 112);
+    g.fillStyle = '#f5d000'; for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2; g.beginPath(); g.arc(29 + Math.cos(a) * 17, 40 + Math.sin(a) * 17, 2.6, 0, 7); g.fill(); }
+    g.fillStyle = '#fff'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center'; g.fillText('E', 29, 98);
+    g.fillStyle = '#16181c'; g.font = 'bold 78px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.fillText('4821 JKR', 290, 84);
+    g.strokeStyle = '#16181c'; g.lineWidth = 5; g.strokeRect(3, 3, 506, 106);
+    const ptex = track(new THREE.CanvasTexture(pc)); ptex.colorSpace = THREE.SRGBColorSpace; ptex.anisotropy = 8;
+    const plateMat = track(new THREE.MeshStandardMaterial({ map: ptex, roughness: 0.42, metalness: 0 }));
+    add(new THREE.BoxGeometry(0.5, 0.15, 0.02), track(new THREE.MeshStandardMaterial({ color: 0x08090c, roughness: 0.6 })), 0, 0.46, 2.278);       // marco
+    add(new THREE.PlaneGeometry(0.46, 0.1), plateMat, 0, 0.46, 2.2905, 0, 0, 0);
+  }
+  // escapes: aro cromado y boca oscura
+  for (const ex of [-0.4, -0.26, 0.26, 0.4]) {
+    const ring = new THREE.Mesh(track(new THREE.TorusGeometry(0.056, 0.011, 8, 18)), chromeMat);
+    ring.position.set(ex, 0.31, 2.372); chassisGroup.add(ring);
+    const hole = new THREE.Mesh(track(new THREE.CircleGeometry(0.047, 16)), track(new THREE.MeshBasicMaterial({ color: 0x050505 })));
+    hole.position.set(ex, 0.31, 2.368); chassisGroup.add(hole);
+  }
+  // reflectores rojos en el paragolpes y tercera luz de freno sobre el ducktail
+  for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.1, 0.045, 0.015), track(new THREE.MeshStandardMaterial({ color: 0x8a0d12, emissive: 0x3a0306, roughness: 0.3 })), sx * 0.78, 0.36, 2.285);
+  add(new THREE.BoxGeometry(0.3, 0.022, 0.02), brakeLightMat, 0, 0.88, 2.0, -0.2, 0, 0);
   add(new THREE.BoxGeometry(1.5, 0.03, 0.2), bodyPaintMat, 0, 0.8, 2.04, -0.2, 0, 0);
   const spoilerGroup = new THREE.Group();
   for (const sx of [-0.5, 0.5]) {
@@ -398,6 +422,9 @@ export function createSportsCar(
   tailBar.position.set(0, 0.63, 2.27);
   chassisGroup.add(tailBar);
 
+  // carcasa oscura tras la barra y separadores finos: aspecto de tira de LED segmentada
+  add(new THREE.BoxGeometry(1.5, 0.11, 0.04), track(new THREE.MeshStandardMaterial({ color: 0x07080b, roughness: 0.35, metalness: 0.4 })), 0, 0.63, 2.262);
+  for (let k = -7; k <= 7; k++) add(new THREE.BoxGeometry(0.012, 0.075, 0.056), carbonMat, k * 0.1, 0.63, 2.27);
   const tailPodGeo = track(new THREE.BoxGeometry(0.36, 0.1, 0.06));
   for (const side of [-1, 1]) {
     const pod = new THREE.Mesh(tailPodGeo, brakeLightMat);
