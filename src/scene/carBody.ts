@@ -150,13 +150,20 @@ export function createCabinGeometry(): THREE.BufferGeometry {
   const idx = g.getIndex()!;
   const pos = g.getAttribute('position');
   const glass: number[] = [], roof: number[] = [];
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
-  for (let i = 0; i < idx.count; i += 3) {
-    const ia = idx.getX(i), ib = idx.getX(i + 1), ic = idx.getX(i + 2);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), n2 = new THREE.Vector3();
+  const nQuadIdx = (rings.length - 1) * rings[0].length * 6;           // los primeros índices son cuadriláteros (2 triángulos); después vienen las tapas
+  const triN = (ia: number, ib: number, ic: number, out: THREE.Vector3) => {
     a.fromBufferAttribute(pos, ia); b.fromBufferAttribute(pos, ib); c.fromBufferAttribute(pos, ic);
-    n.copy(b).sub(a).cross(c.clone().sub(a)).normalize();
-    const cy = (a.y + b.y + c.y) / 3;
-    (n.y > 0.8 && cy > 1.0 ? roof : glass).push(ia, ib, ic);
+    out.copy(b).sub(a).cross(c.clone().sub(a)).normalize(); return (a.y + b.y + c.y) / 3;
+  };
+  // se reparte por cuadriláteros enteros: si se decidiera triángulo a triángulo, el borde entre techo y cristal salía en dientes de sierra
+  for (let i = 0; i < idx.count; ) {
+    const step = i < nQuadIdx ? 6 : 3;
+    const ids: number[] = []; for (let k = 0; k < step; k++) ids.push(idx.getX(i + k));
+    let cy = triN(ids[0], ids[1], ids[2], n);
+    if (step === 6) { cy = (cy + triN(ids[3], ids[4], ids[5], n2)) / 2; n.add(n2).normalize(); }
+    (n.y > 0.8 && cy > 1.0 ? roof : glass).push(...ids);
+    i += step;
   }
   g.setIndex([...glass, ...roof]);
   g.clearGroups();
