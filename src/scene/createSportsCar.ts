@@ -240,6 +240,8 @@ export function createSportsCar(
   // --- 1. Carrocería moldeada por secciones (pasos de rueda reales, capó con power dome) + habitáculo ---
   const bodyGeo = track(createBodyGeometry());
   chassisGroup.add(new THREE.Mesh(bodyGeo, bodyPaintMat));
+  const bodyPos = bodyGeo.attributes.position as THREE.BufferAttribute, bodyPos0 = Float32Array.from(bodyPos.array as ArrayLike<number>);   // posiciones sin abollar
+  let dentStage = -1;
   const cabinGeo = track(createCabinGeometry());
   chassisGroup.add(new THREE.Mesh(cabinGeo, [glassMat, bodyPaintMat]));   // grupo 0 cristal, grupo 1 techo pintado
 
@@ -281,7 +283,7 @@ export function createSportsCar(
   });
   const grilleMat = track(new THREE.MeshStandardMaterial({ map: honeyTex, roughness: 0.55, metalness: 0.6 }));
   const finMat = track(new THREE.MeshStandardMaterial({ map: finTex, roughness: 0.6, metalness: 0.5 }));
-  add(new THREE.BoxGeometry(1.72, 0.03, 0.46), carbonMat, 0, 0.165, -2.09);                                                     // splitter más fino
+  const splitterMesh = add(new THREE.BoxGeometry(1.72, 0.03, 0.46), carbonMat, 0, 0.165, -2.09);                                                     // splitter más fino
   for (const sx of [-1, 1]) {
     add(new THREE.BoxGeometry(0.025, 0.1, 0.4), carbonMat, sx * 0.86, 0.2, -2.1);                                               // placa lateral del splitter
     add(new THREE.BoxGeometry(0.2, 0.012, 0.12), carbonMat, sx * 0.72, 0.245, -2.28, 0.0, sx * 0.25, sx * 0.28);                 // canard
@@ -377,6 +379,7 @@ export function createSportsCar(
   const ellip = (rx: number, ry: number, rz: number) => track(new THREE.SphereGeometry(1, 22, 12).scale(rx, ry, rz));
   const projGeo = track(new THREE.CylinderGeometry(0.034, 0.034, 0.02, 18).rotateX(Math.PI / 2));
   const projRingGeo = track(new THREE.TorusGeometry(0.038, 0.0055, 6, 18));
+  const headPods: { hg: THREE.Group; side: number; y: number; rx: number; rz: number }[] = [];
   for (const side of [-1, 1]) {                                                                                                         // grupo local: el frente es -z; se inclina como el capó
     const hg = new THREE.Group();
     hg.position.set(side * 0.57, 0.462, -2.145);
@@ -387,6 +390,7 @@ export function createSportsCar(
     for (const px of [-0.085, 0.085]) { put(projGeo, headlightLensMat, px, 0.004, -0.048); put(projRingGeo, chromeMat, px, 0.004, -0.059); }   // dos proyectores con aro
     put(track(new THREE.BoxGeometry(0.3, 0.01, 0.012)), headlightLensMat, 0, -0.03, -0.058);                                           // luz de día en línea
     chassisGroup.add(hg);
+    headPods.push({ hg, side, y: hg.position.y, rx: hg.rotation.x, rz: hg.rotation.z });
   }
 
   // Volumetric translucent headlight cones extending along -Z
@@ -594,6 +598,47 @@ export function createSportsCar(
     spinGroup.add(rotor);
   }
 
+  // --- Daños visibles: parabrisas agrietado (decal con grietas radiales desde un punto de impacto) ---
+  const crackTex = (() => {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 192; const g = cv.getContext('2d')!;
+    let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const cx = 150, cy = 80;
+    g.strokeStyle = 'rgba(235,242,250,0.9)'; g.lineCap = 'round';
+    for (let i = 0; i < 11; i++) {
+      let a = (i / 11) * Math.PI * 2 + rnd() * 0.4, x = cx, y = cy; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x, y);
+      const L = 60 + rnd() * 90;
+      for (let d = 0; d < L; d += 9) { a += (rnd() - 0.5) * 0.5; x += Math.cos(a) * 9; y += Math.sin(a) * 9; g.lineTo(x, y);
+        if (rnd() < 0.16) { const b = a + (rnd() < 0.5 ? 1 : -1) * 0.9; g.moveTo(x, y); g.lineTo(x + Math.cos(b) * 22, y + Math.sin(b) * 22); g.moveTo(x, y); } }
+      g.stroke();
+    }
+    for (let r = 12; r < 52; r += 14) { g.lineWidth = 1; g.beginPath(); for (let k = 0; k <= 24; k++) { const a = (k / 24) * Math.PI * 2, rr = r * (0.8 + rnd() * 0.4); const px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr; if (k) g.lineTo(px, py); else g.moveTo(px, py); } g.stroke(); }
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.arc(cx, cy, 5, 0, 7); g.fill();
+    const t = track(new THREE.CanvasTexture(cv)); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const crackMat = track(new THREE.MeshBasicMaterial({ map: crackTex, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const crackMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(0.85, 0.5)), crackMat);
+  crackMesh.position.set(0, 0.91, -0.75); crackMesh.rotation.set(-2.133, 0, 0); crackMesh.visible = false;
+  chassisGroup.add(crackMesh);
+  // abolladuras del morro: desplaza hacia dentro y hacia atrás los vértices de delante según el daño (solo cuando cambia de escalón, no cada fotograma)
+  const applyDents = (dmg: number) => {
+    const stage = Math.round(Math.min(1, Math.max(0, dmg)) * 12);
+    if (stage === dentStage) return;
+    dentStage = stage;
+    const k = stage / 12, arr = bodyPos.array as Float32Array;
+    for (let i = 0; i < bodyPos.count; i++) {
+      const x = bodyPos0[i * 3], y = bodyPos0[i * 3 + 1], z = bodyPos0[i * 3 + 2];
+      const f = Math.min(1, Math.max(0, (-z - 1.25) / 0.95)), ff = f * f * (3 - 2 * f);
+      if (ff <= 0 || k <= 0) { arr[i * 3] = x; arr[i * 3 + 1] = y; arr[i * 3 + 2] = z; continue; }
+      const n1 = 0.5 + 0.5 * Math.sin(x * 7.3 + 1.1) * Math.sin(y * 9.1 + z * 5.3), n2 = 0.5 + 0.5 * Math.sin(x * 12.7 - y * 6.1 + 2.0);
+      const push = k * ff * (0.035 + 0.12 * n1);
+      arr[i * 3] = x * (1 - 0.08 * k * ff * n2);                    // el morro se estrecha un poco
+      arr[i * 3 + 1] = y - push * 0.35 * (y > 0.45 ? 1 : 0.3);      // el capó se hunde
+      arr[i * 3 + 2] = z + push;                                     // y se retrae hacia el habitáculo
+    }
+    bodyPos.needsUpdate = true;
+    bodyGeo.computeVertexNormals();
+  };
+
   // --- 9. Lightweight Procedural Drift Tire-Smoke Particle Pool ---
   const smokeTex = track(createSmokeTexture());
   const smokeGeo = track(new THREE.PlaneGeometry(0.95, 0.95));
@@ -708,6 +753,12 @@ export function createSportsCar(
     dullColor.setHex(paintHex).lerp(new THREE.Color(0x3a3a3c), Math.min(0.55, dmg * 0.6));
     bodyPaintMat.color.copy(dullColor);
     bodyPaintMat.roughness = Math.min(0.9, 0.28 + dmg * 0.5);
+    applyDents(dmg);
+    crackMat.opacity = Math.min(0.95, Math.max(0, (dmg - 0.3) * 2.2)); crackMesh.visible = dmg > 0.3;
+    splitterMesh.rotation.x = dmg > 0.45 ? 0.1 * Math.min(1, (dmg - 0.45) * 3) : 0;           // el splitter cuelga
+    for (const hp of headPods) if (hp.side < 0 && dmg > 0.6) {                                 // el faro izquierdo se descuelga
+      const q = Math.min(1, (dmg - 0.6) * 3); hp.hg.position.y = hp.y - 0.03 * q; hp.hg.rotation.z = hp.rz + 0.35 * q; hp.hg.rotation.x = hp.rx + 0.2 * q;
+    }
     if (bodyVisible && dmg > 0.55) {
       hoodTimer += dt;
       if (hoodTimer > 0.12 - dmg * 0.07) {
