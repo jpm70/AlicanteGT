@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { VehicleLib, type VariantId } from './world/vehicles';
+import { createSportsCar } from './scene/createSportsCar';
+import { CAR_PAINT_PRESETS } from './game/constants';
 
 const q = new URLSearchParams(location.search);
 const variant = (q.get('v') ?? 'sedan') as VariantId;
@@ -30,14 +32,19 @@ scene.add(sun);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.9 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-const lib = new VehicleLib();
-const set = lib.makeSet(variant, 1, false);
-const m = new THREE.Matrix4().identity();
-set.set(0, m, color, 1, 0, 0);
-set.setPlate(0, 7);
-set.flush();
-set.addTo(scene);
-if (night) lib.setLightLevel(1);
+if ((variant as string) === 'player') {                                   // ?v=player: el coche del jugador (su morro mira a -z: se gira para que mire a +z como los del tráfico)
+  const rig = createSportsCar(CAR_PAINT_PRESETS[0], night ? 'night' : 'day');
+  rig.root.rotation.y = Math.PI; scene.add(rig.root);
+} else {
+  const lib = new VehicleLib();
+  const set = lib.makeSet(variant, 1, false);
+  const m = new THREE.Matrix4().identity();
+  set.set(0, m, color, 1, 0, 0);
+  set.setPlate(0, 7);
+  set.flush();
+  set.addTo(scene);
+  if (night) lib.setLightLevel(1);
+}
 
 const cams: { pos: [number, number, number]; look: [number, number, number] }[] = [
   { pos: [5.4, 1.7, 6.6], look: [0, 0.65, 0.2] },     // 3/4 delantera (el morro está en +z)
@@ -45,6 +52,9 @@ const cams: { pos: [number, number, number]; look: [number, number, number] }[] 
   { pos: [-5.4, 1.7, -6.6], look: [0, 0.65, -0.2] },  // 3/4 trasera
   { pos: [0.01, 9.5, 4.5], look: [0, 0.6, 0] },       // desde arriba
 ];
+if ((variant as string) === 'player' && q.get('front') === '1') cams.splice(0, 4,                  // &front=1: cuatro vistas del morro
+  { pos: [2.6, 0.9, 5.0], look: [0, 0.5, 2.0] }, { pos: [0, 0.8, 6.4], look: [0, 0.5, 2.0] },
+  { pos: [-2.6, 0.7, 4.6], look: [0, 0.45, 2.0] }, { pos: [0.01, 5.2, 4.2], look: [0, 0.4, 2.0] });
 const W = innerWidth / 2, H = innerHeight / 2;
 const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 100);
 renderer.setScissorTest(true);
