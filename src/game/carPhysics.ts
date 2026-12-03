@@ -7,6 +7,8 @@ const RAD_TO_DEG = 180 / Math.PI;
 
 /** Velocidad máxima en m/s (33,5 m/s ≈ 120 km/h: ritmo realista para recorrer una ciudad) */
 const MAX_FORWARD_MPS = 33.5;
+/** Mejoras del taller: multiplican el empuje, la velocidad punta y el agarre (las fija la App según lo comprado). */
+export const tune = { power: 1, top: 1, grip: 1 };
 const MAX_REVERSE_MPS = -8.0;
 const WHEEL_RADIUS_M = 0.36;
 
@@ -77,13 +79,13 @@ export function stepCarPhysics(
       brakingNow = true;
     } else {
       // Torque curve: punchy off the line, smooth taper near top speed
-      const speedRatio = Math.min(absSpeed / MAX_FORWARD_MPS, 1);
-      accel = 6.2 * (1 - 0.6 * speedRatio * speedRatio) * (1 - 0.3 * Math.max(0, state.damage - 0.5) * 2) * (0.12 + 0.88 * state.throttleK);   // con el motor tocado, menos empuje
+      const speedRatio = Math.min(absSpeed / (MAX_FORWARD_MPS * tune.top), 1);
+      accel = 6.2 * tune.power * (1 - 0.6 * speedRatio * speedRatio) * (1 - 0.3 * Math.max(0, state.damage - 0.5) * 2) * (0.12 + 0.88 * state.throttleK);   // con el motor tocado, menos empuje
     }
   } else if (input.brake) {
     if (state.speedMps > 0.6) {
       // Strong carbon-ceramic brakes
-      accel = -22.0 * (0.12 + 0.88 * state.brakeK);
+      accel = -22.0 * tune.grip * (0.12 + 0.88 * state.brakeK);
       brakingNow = true;
     } else {
       // Smooth reverse gear
@@ -117,7 +119,7 @@ export function stepCarPhysics(
     state.speedMps = 0;
   }
 
-  state.speedMps = Math.max(MAX_REVERSE_MPS, Math.min(MAX_FORWARD_MPS, state.speedMps));
+  state.speedMps = Math.max(MAX_REVERSE_MPS, Math.min(MAX_FORWARD_MPS * tune.top, state.speedMps));
 
   // 2. Dirección progresiva: el volante tarda en girar y vuelve solo al centro (más lento a velocidad alta)
   const digital = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -155,7 +157,7 @@ export function stepCarPhysics(
     const delta = state.steerAngleRad * (canDrift ? 1.5 : 1);
     const lowSpeedFactor = Math.min(absSpeed / 3.0, 1.0);
     const wanted = (absSpeed * Math.tan(delta)) / WHEELBASE;
-    const gripLat = canDrift ? 26 : 22;                      // m/s² de agarre lateral (~1,1 g)
+    const gripLat = (canDrift ? 26 : 22) * tune.grip;                      // m/s² de agarre lateral (~1,1 g)
     const maxYaw = gripLat / Math.max(absSpeed, 4);
     yawRateRad = Math.max(-maxYaw, Math.min(maxYaw, wanted)) * lowSpeedFactor * directionSign;
     state.headingDeg = (state.headingDeg + yawRateRad * RAD_TO_DEG * dt + 360) % 360;

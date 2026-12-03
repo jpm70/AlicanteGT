@@ -901,14 +901,14 @@ export class WorldScene {
             vec3 oc = texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb;
             diffuseColor.rgb = mix(diffuseColor.rgb, oc, uOMix);
           }
-          ${name === 'Ground' ? `{
+          ${name === 'Ground' || name === 'Park' ? `{                                                  // laderas y acantilados: roca anaranjada (el Benacantil es caliza ocre) en vez de la ortofoto estirada
             vec3 gn = normalize(cross(dFdx(vWP), dFdy(vWP)));
-            float steep = smoothstep(0.90, 0.66, abs(gn.y));
+            float steep = smoothstep(${name === 'Park' ? '0.88, 0.72' : '0.94, 0.74'}, abs(gn.y));
             float n1 = hs(floor(vOXZ * 0.9)), n2 = hs(floor(vOXZ * 0.23 + vec2(vWP.y * 0.5, 0.0)));
             float strat = hs(vec2(floor(vWP.y * 1.6), 7.0));
-            vec3 rock = mix(vec3(0.60, 0.50, 0.36), vec3(0.42, 0.35, 0.27), n2 * 0.6 + strat * 0.4);
-            rock *= 0.88 + 0.2 * n1;
-            diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep * 0.85);
+            vec3 rock = mix(vec3(0.80, 0.55, 0.33), vec3(0.60, 0.40, 0.25), n2 * 0.6 + strat * 0.4);
+            rock *= 0.9 + 0.2 * n1 + 0.08 * (vn(vOXZ * 0.35 + vWP.y * 0.3) - 0.5);
+            diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep * 0.92);
           }` : ''}
           ${kind === 1 ? `float g1 = hs(floor(vOXZ * 6.0)); float g2 = hs(floor(vOXZ * 0.8));
           diffuseColor.rgb *= 0.9 + 0.13 * g1 + 0.07 * g2;

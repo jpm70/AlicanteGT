@@ -181,7 +181,23 @@ export const CAR_PAINT_PRESETS: CarPaintPreset[] = [
     caliperHex: 0x22d3ee,
     underglowHex: 0x38bdf8,
   },
+  // pinturas premium: se compran con el dinero de las misiones
+  { id: 'esmeralda', label: 'Verde Esmeralda', hex: 0x0f7a4a, css: '#0f7a4a', caliperHex: 0xf5b700, underglowHex: 0x34d399, price: 120 },
+  { id: 'atardecer', label: 'Naranja Atardecer', hex: 0xe8531c, css: '#e8531c', caliperHex: 0x181c26, underglowHex: 0xfb923c, price: 120 },
+  { id: 'amatista', label: 'Morado Amatista', hex: 0x6d2fb5, css: '#6d2fb5', caliperHex: 0xfacc15, underglowHex: 0xa78bfa, price: 160 },
+  { id: 'oro', label: 'Oro Satinado', hex: 0xc9a227, css: '#c9a227', caliperHex: 0x181c26, underglowHex: 0xfde047, price: 250 },
 ];
+
+/** Mejoras del taller (se compran por niveles con el dinero de las misiones). */
+export const TUNE_UPGRADES = {
+  engine: { label: 'Motor', icon: '⚙️', desc: '+10 % de empuje y +4 % de velocidad punta por nivel', prices: [300, 600, 1000] },
+  grip: { label: 'Neumáticos y suspensión', icon: '🛞', desc: '+10 % de agarre en curva y de frenada por nivel', prices: [250, 500, 800] },
+} as const;
+export type TuneKind = keyof typeof TUNE_UPGRADES;
+export type TuneLevels = Record<TuneKind, number>;
+export function tuneFor(l: TuneLevels): { power: number; top: number; grip: number } {
+  return { power: 1 + 0.1 * l.engine, top: 1 + 0.04 * l.engine, grip: 1 + 0.1 * l.grip };
+}
 
 export interface AtmosphereLightingSpec {
   id: AtmosphereMode;
