@@ -137,7 +137,7 @@ interface Manifest { tile: number; tx: [number, number]; tz: [number, number]; t
 interface DeckSeg { tile: string; ax: number; az: number; ao: number; bx: number; bz: number; bo: number; hw: number }
 interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean; cx: number; cz: number; r: number }
 interface Chunk { mesh: THREE.Mesh; cx: number; cz: number; r: number; detail: boolean }
-interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lod?: LodSet[]; detail?: THREE.Mesh; chunks?: Chunk[] }
+interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lampChunks?: { ims: THREE.InstancedMesh[]; cx: number; cz: number; r: number }[]; lod?: LodSet[]; detail?: THREE.Mesh; chunks?: Chunk[] }
 
 /** Escena Three.js propia: mundo por teselas .glb de Alicante + coche + cámara + colisiones. Sin MapLibre. */
 export class WorldScene {
@@ -1016,20 +1016,28 @@ export class WorldScene {
       lt.group.add(im);
       return im;
     };
-    const pp = mk(new THREE.CylinderGeometry(0.07, 0.1, 6, 6), metal, poles.length);
-    const ph = mk(new THREE.SphereGeometry(0.28, 8, 6), glow, poles.length);
-    poles.forEach(([x, z], i) => {
-      const y = heightAt(x, z);
-      m.compose(new THREE.Vector3(x, y + 3, z), q, one); pp.setMatrixAt(i, m);
-      m.compose(new THREE.Vector3(x, y + 6.1, z), q, one); ph.setMatrixAt(i, m);
+    // farolas repartidas en una rejilla 3×3 (~333 m) por tesela: cada trozo se descarta por distancia en los niveles de calidad bajos (updateLod)
+    const [ta, tb] = lt.key.split('_').map(Number);
+    const lx0 = ta * TILE, lz0 = tb * TILE, LNC = 3, LSZ = TILE / LNC;
+    const lcl = (v: number) => (v < 0 ? 0 : v >= LNC ? LNC - 1 : v);
+    const lampGroups: [number, number][][] = Array.from({ length: LNC * LNC }, () => []);
+    for (const [x, z] of poles) lampGroups[lcl(Math.floor((z - lz0) / LSZ)) * LNC + lcl(Math.floor((x - lx0) / LSZ))].push([x, z]);
+    const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, 6, 6), headGeo = new THREE.SphereGeometry(0.28, 8, 6), poolGeo = new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2);
+    lampGroups.forEach((g, k) => {
+      if (!g.length) return;
+      const pp = mk(poleGeo, metal, g.length);
+      const ph = mk(headGeo, glow, g.length);
+      const pool = mk(poolGeo, this.getPoolMat(), g.length);                  // charco de luz en el suelo bajo cada farola (aditivo; solo se nota de noche y al atardecer)
+      pool.renderOrder = 5;
+      g.forEach(([x, z], i) => {
+        const y = heightAt(x, z);
+        m.compose(new THREE.Vector3(x, y + 3, z), q, one); pp.setMatrixAt(i, m);
+        m.compose(new THREE.Vector3(x, y + 6.1, z), q, one); ph.setMatrixAt(i, m);
+        m.compose(new THREE.Vector3(x, y + 0.09, z), q, one); pool.setMatrixAt(i, m);
+      });
+      [pp, ph, pool].forEach((im) => { im.instanceMatrix.needsUpdate = true; });
+      (lt.lampChunks ??= []).push({ ims: [pp, ph, pool], cx: lx0 + ((k % LNC) + 0.5) * LSZ, cz: lz0 + (Math.floor(k / LNC) + 0.5) * LSZ, r: LSZ * 0.72 });
     });
-    // charco de luz en el suelo bajo cada farola (aditivo; solo se nota de noche y al atardecer)
-    const pool = mk(new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2), this.getPoolMat(), poles.length);
-    pool.renderOrder = 5;
-    poles.forEach(([x, z], i) => {
-      m.compose(new THREE.Vector3(x, heightAt(x, z) + 0.09, z), q, one); pool.setMatrixAt(i, m);
-    });
-    pool.instanceMatrix.needsUpdate = true;
     // semáforo: mástil, cabezal con tres luces por las dos caras
     const sp = mk(new THREE.CylinderGeometry(0.07, 0.09, 4.2, 6), metal, sigs.length);
     const sh = mk(new THREE.BoxGeometry(0.3, 0.95, 0.26), metal, sigs.length);
@@ -1047,7 +1055,7 @@ export class WorldScene {
         lens.setMatrixAt(i * 6 + f * 3 + k, m);
       }
     });
-    [pp, ph, sp, sh, lens].forEach((im) => { im.instanceMatrix.needsUpdate = true; });
+    [sp, sh, lens].forEach((im) => { im.instanceMatrix.needsUpdate = true; });
     this.signals.register(lt.key, sigs.map(([x, z, , yaw = 0]) => [x, z, yaw] as [number, number, number]));
     this.signals.attachLens(lt.key, lens);
   }
@@ -1550,6 +1558,10 @@ export class WorldScene {
         const near = L.near ? dL < rNear : dL < rNear * 0.72;                                           // histéresis
         if (near !== L.near || !('init' in L)) { L.near = near; (L as LodSet & { init?: boolean }).init = true; L.ims.forEach((im, i) => { im.geometry = near ? L.hi[i] : L.lo[i]; }); }
         const vis = dL < Rv; L.ims.forEach((im) => { im.visible = !im.userData.pend && vis; });         // lejos del todo: ni se dibujan
+      }
+      if (lt.lampChunks) {                                                                            // farolas: en calidad 0–2 se ven todas; en las bajas, solo las cercanas (la niebla/distancia las hace invisibles de todos modos)
+        const Rl = [1e5, 1e5, 1e5, 900, 650, 450, 350][this.quality];
+        for (const c of lt.lampChunks) { const vis = Math.hypot(c.cx - px, c.cz - pz) - c.r < Rl; c.ims.forEach((im) => { im.visible = !im.userData.pend && vis; }); }
       }
       const RDs = [650, 500, 350, 250, 150, 0, 0][this.quality];
       if (lt.detail && !lt.detail.userData.pend) lt.detail.visible = RDs > 0 && dEdge < RDs;
