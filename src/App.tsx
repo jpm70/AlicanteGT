@@ -8,11 +8,14 @@ import { MiniMap } from './components/MiniMap';
 import { StartScreen } from './components/StartScreen';
 import { Countdown, FinishCard, RaceHud } from './components/RaceHud';
 import { MissionHud, MissionPanel } from './components/MissionHud';
-import { createMission, loadMoney, loadOwned, saveOwned, relBearing, saveMoney, stepMission, type Mission, type MissionKind } from './game/missions';
+import { createMission, loadMoney, loadOwned, saveOwned, loadTune, saveTune, relBearing, saveMoney, stepMission, type Mission, type MissionKind } from './game/missions';
 import { bearingTo, distM, loadBest, loadMenu, routeKey, saveBest, saveMenu, startBearing } from './game/race';
 import {
   ALICANTE_LANDMARKS,
   CAR_MODELS,
+  TUNE_UPGRADES,
+  tuneFor,
+  type TuneKind,
   CAR_PAINT_PRESETS,
   INITIAL_VIEW,
 } from './game/constants';
@@ -20,6 +23,7 @@ import {
   createInitialCarState,
   getNearestAlicanteZone,
   stepCarPhysics,
+  tune,
 } from './game/carPhysics';
 import { EngineAudioSynth } from './game/engineAudio';
 import { getSkyBackdropCss } from './game/sky';
@@ -104,7 +108,7 @@ function defaultConfig(): RaceConfig {
     bearing: m.bearing === 'auto' || (typeof m.bearing === 'number' && Number.isFinite(m.bearing)) ? m.bearing : 'auto',
     dest: okPlace(m.dest) ? m.dest : null,
     camera: m.camera === 'chase' || m.camera === 'aerial' || m.camera === 'driver' ? m.camera : base.camera,
-    paintId: CAR_PAINT_PRESETS.some((c) => c.id === m.paintId) ? (m.paintId as string) : base.paintId,
+    paintId: CAR_PAINT_PRESETS.some((c) => c.id === m.paintId && (!c.price || loadOwned([]).includes(c.id))) ? (m.paintId as string) : base.paintId,
     modelId: CAR_MODELS.some((c) => c.id === m.modelId && (c.price === 0 || loadOwned([]).includes(c.id))) ? m.modelId : 'gt',
     atmosphere: m.atmosphere === 'day' || m.atmosphere === 'sunset' || m.atmosphere === 'night' ? m.atmosphere : 'sunset',
     traffic: m.traffic !== false,
@@ -320,6 +324,26 @@ export default function App() {
   const [money, setMoney] = useState(loadMoney);
   const moneyRef = useRef(money);
   const [owned, setOwned] = useState<string[]>(() => loadOwned(CAR_MODELS.filter((c) => c.price === 0).map((c) => c.id)));
+  const [tuneLv, setTuneLv] = useState(loadTune);
+  useEffect(() => { Object.assign(tune, tuneFor(tuneLv)); }, [tuneLv]);                    // las mejoras compradas se aplican a la física
+  const buyPaint = useCallback((id: string): string => {
+    const p = CAR_PAINT_PRESETS.find((x) => x.id === id);
+    if (!p || !p.price || owned.includes(id)) return '';
+    if (moneyRef.current < p.price) return `Te faltan ${p.price - moneyRef.current} € para la pintura ${p.label}.`;
+    moneyRef.current -= p.price; saveMoney(moneyRef.current); setMoney(moneyRef.current);
+    const next = [...owned, id]; saveOwned(next); setOwned(next);
+    setConfig((cf) => ({ ...cf, paintId: id }));
+    return `¡Pintura ${p.label} comprada! (−${p.price} €)`;
+  }, [owned]);
+  const buyTune = useCallback((k: TuneKind): string => {
+    const u = TUNE_UPGRADES[k], lv = tuneLv[k];
+    if (lv >= u.prices.length) return `${u.label}: ya está al máximo`;
+    const price = u.prices[lv];
+    if (moneyRef.current < price) return `Te faltan ${price - moneyRef.current} € para mejorar: ${u.label}.`;
+    moneyRef.current -= price; saveMoney(moneyRef.current); setMoney(moneyRef.current);
+    const next = { ...tuneLv, [k]: lv + 1 }; saveTune(next); setTuneLv(next);
+    return `¡${u.label} nivel ${lv + 1}! (−${price} €)`;
+  }, [tuneLv]);
   /** Compra un coche con el dinero de las misiones. Devuelve el mensaje para mostrar. */
   const buyModel = useCallback((id: string): string => {
     const c = CAR_MODELS.find((m) => m.id === id);
@@ -829,6 +853,9 @@ export default function App() {
           money={money}
           owned={owned}
           onBuy={buyModel}
+          onBuyPaint={buyPaint}
+          tuneLv={tuneLv}
+          onBuyTune={buyTune}
           onStart={() => { void beginSession(config); }}
           onResume={canResume ? toggleMenu : undefined}
         />

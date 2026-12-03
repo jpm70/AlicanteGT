@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Camera, Car, ChevronDown, Compass, Flag, House, MapPin, Moon, Play, Search, Sun, Sunset, Timer, Users, Volume2, VolumeX, X } from 'lucide-react';
-import { ALICANTE_LANDMARKS, CAR_MODELS, CAR_PAINT_PRESETS } from '../game/constants';
+import { ALICANTE_LANDMARKS, CAR_MODELS, CAR_PAINT_PRESETS, TUNE_UPGRADES, type TuneKind } from '../game/constants';
 import { loadAddresses, searchAddresses, type Street } from '../game/addresses';
 import { bearingTo, distM, formatDist, formatTime, loadBest, routeKey, startBearing } from '../game/race';
 import type { AtmosphereMode, CameraPreset, PlaceRef, RaceConfig } from '../types/game';
@@ -130,10 +130,13 @@ interface Props {
   money: number;
   owned: string[];
   onBuy: (id: string) => string;
+  onBuyPaint: (id: string) => string;
+  tuneLv: { engine: number; grip: number };
+  onBuyTune: (k: TuneKind) => string;
 }
 
 /** Pantalla de inicio: salida y rumbo, meta cronometrada, cámara, color, momento del día y opciones. */
-export function StartScreen({ config, onChange, places, onStart, ready, onResume, money, owned, onBuy }: Props) {
+export function StartScreen({ config, onChange, places, onStart, ready, onResume, money, owned, onBuy, onBuyPaint, tuneLv, onBuyTune }: Props) {
   const [shopMsg, setShopMsg] = useState('');
   const set = (patch: Partial<RaceConfig>) => onChange({ ...config, ...patch });
 
@@ -249,15 +252,35 @@ export function StartScreen({ config, onChange, places, onStart, ready, onResume
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => set({ paintId: p.id })}
-                  title={p.label}
-                  aria-label={p.label}
+                  onClick={() => { if (!p.price || owned.includes(p.id)) { set({ paintId: p.id }); setShopMsg(''); } else setShopMsg(onBuyPaint(p.id)); }}
+                  title={!p.price || owned.includes(p.id) ? p.label : `${p.label} · 🔒 ${p.price} €`}
+                  aria-label={!p.price || owned.includes(p.id) ? p.label : `${p.label}, bloqueada, ${p.price} euros`}
                   aria-pressed={config.paintId === p.id}
                   className={`h-8 w-8 rounded-full border-2 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${config.paintId === p.id ? 'scale-110 border-white' : 'border-white/25 hover:border-white/60'}`}
-                  style={{ background: p.css }}
-                />
+                  style={{ background: p.css, opacity: !p.price || owned.includes(p.id) ? 1 : 0.55 }}
+                >
+                  {p.price && !owned.includes(p.id) ? <span aria-hidden="true" className="text-[11px]">🔒</span> : null}
+                </button>
               ))}
               <span className="ml-1 text-[11px] text-slate-300">{CAR_PAINT_PRESETS.find((p) => p.id === config.paintId)?.label}</span>
+            </div>
+            <div className="mt-3 grid gap-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Taller · mejoras para todos tus coches</div>
+              {(Object.keys(TUNE_UPGRADES) as TuneKind[]).map((k) => {
+                const u = TUNE_UPGRADES[k], lv = tuneLv[k], max = lv >= u.prices.length;
+                return (
+                  <div key={k} className="flex items-center gap-2 rounded-lg border border-white/12 bg-white/5 px-2.5 py-1.5">
+                    <span aria-hidden="true">{u.icon}</span>
+                    <div className="min-w-0 flex-1 leading-tight">
+                      <div className="text-xs font-semibold">{u.label} <span className="ml-1 tracking-widest text-amber-300" aria-label={`nivel ${lv} de ${u.prices.length}`}>{'▮'.repeat(lv)}<span className="text-slate-600">{'▮'.repeat(u.prices.length - lv)}</span></span></div>
+                      <div className="truncate text-[10px] text-slate-400">{u.desc}</div>
+                    </div>
+                    <button type="button" disabled={max} onClick={() => setShopMsg(onBuyTune(k))} className="shrink-0 rounded-md bg-amber-500/90 px-2 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400 disabled:cursor-default disabled:bg-white/10 disabled:text-slate-400">
+                      {max ? 'Máx.' : `Mejorar · ${u.prices[lv]} €`}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </Section>
 

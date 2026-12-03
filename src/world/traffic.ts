@@ -556,7 +556,8 @@ export class Traffic {
       this.place(a);
       if (!a.rinit) { a.rx = a.x; a.rz = a.z; a.ry = Math.atan2(a.fx, a.fz); a.rinit = true; }
       {
-        const k = 1 - Math.exp(-9 * dt), ox = a.rx, oz = a.rz;
+        const lf = a.len > 6 ? Math.max(0.22, 5.5 / a.len) : 1;                    // los vehículos largos (autobús de 17,8 m) suavizan más posición y rumbo: giran en arco en vez de a tropezones
+        const k = 1 - Math.exp(-9 * lf * dt), ox = a.rx, oz = a.rz;
         a.rx += (a.x - a.rx) * k; a.rz += (a.z - a.rz) * k;
         const mx = a.rx - ox, mz = a.rz - oz;
         // el rumbo sigue la trayectoria real mientras el coche se mueve y aún no ha llegado a su sitio (no el de la vía a la que va a saltar);
@@ -565,7 +566,9 @@ export class Traffic {
         if (settled || mx * mx + mz * mz > 1e-5) {
           let d = (settled ? Math.atan2(a.fx, a.fz) : Math.atan2(mx, mz)) - a.ry;
           d = Math.atan2(Math.sin(d), Math.cos(d));
-          a.ry += d * (1 - Math.exp(-(settled ? 6 : 10) * dt));
+          let step = d * (1 - Math.exp(-(settled ? 6 : 10) * lf * dt));
+          if (a.len > 6) { const mr = Math.max(0.5, (a.v + 1.5) / (a.len * 0.5)) * dt; step = Math.max(-mr, Math.min(mr, step)); }   // un autobús no puede girar más rápido de lo que su largo y su velocidad permiten
+          a.ry += step;
         }
       }
       if (this.outOfWorld(a.x, a.z, 25) || !this.isLand(a.x, a.z)) continue;   // llegó al borde del mundo (o al mar): desaparece

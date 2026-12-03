@@ -386,6 +386,44 @@ def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
 MARJAL = (5400.0, -3780.0, 520.0)      # Parque de La Marjal (Playa de San Juan): centro y radio (m); vegetación más densa y variada
 
 
+# monte y otras zonas verdes SIN suelo plano (la foto aérea se queda): (paso m, % de celdas con árbol, % de palmeras entre ellos)
+WILD_KINDS = {"wood": (11.0, 62, 4), "forest": (11.0, 62, 4), "scrub": (13.0, 40, 0), "heath": (14.0, 28, 0), "grassland": (18.0, 14, 0), "meadow": (18.0, 14, 0),
+              "orchard": (8.0, 82, 0), "vineyard": (14.0, 22, 0), "cemetery": (13.0, 55, 12), "nature_reserve": (15.0, 30, 4), "recreation_ground": (16.0, 22, 10)}
+WILD_FLOOR = {"park", "garden", "grass", "village_green"}      # estos sí llevan césped (suelo "Park") y arbolado de parque
+
+
+def poly_of_el(e, pts):
+    """Polígono de un elemento OSM (vía cerrada o anillo exterior de multipolígono con sus huecos)."""
+    hs = [[P(q) for q in h] for h in e.get("holes", []) if len(h) >= 4]
+    return make_valid(Polygon(pts, hs)).buffer(0)
+
+
+def wild_vegetation(wild_t, x0, z0, x1, z1):
+    """Árboles en monte, matorral, huertas, cementerios… wild_t = {tipo: geometría}. Misma cuadrícula con jitter que park_vegetation."""
+    out = []
+    for kind, g in wild_t.items():
+        if g is None or g.is_empty: continue
+        step, dens, palmp = WILD_KINDS[kind]
+        for pg in polys_of(g):
+            if pg.area < 200: continue
+            inner = pg.buffer(-1.0)
+            if inner.is_empty: continue
+            shapely.prepare(inner)
+            minx, minz, maxx, maxz = pg.bounds
+            minx, minz, maxx, maxz = max(minx, x0 - step), max(minz, z0 - step), min(maxx, x1 + step), min(maxz, z1 + step)
+            gx = minx - (minx % step)
+            while gx < maxx:
+                gz = minz - (minz % step)
+                while gz < maxz:
+                    hh = int(hashlib.md5(f"wv{round(gx)}_{round(gz)}".encode()).hexdigest()[:8], 16)
+                    px = gx + (((hh % 1000) / 1000.0) - 0.5) * step * 0.95; pz = gz + ((((hh >> 10) % 1000) / 1000.0) - 0.5) * step * 0.95
+                    if x0 <= px < x1 and z0 <= pz < z1 and (hh >> 20) % 100 < dens and inner.contains(Point(px, pz)):
+                        out.append([round(px, 2), round(pz, 2), 1 if (hh >> 12) % 100 < palmp else 0])
+                    gz += step
+                gx += step
+    return out
+
+
 def park_vegetation(parks_t, x0, z0, x1, z1):
     """Árboles dentro de parques y jardines (antes solo había césped liso): una cuadrícula con jitter, más densa y con más palmeras en La Marjal.
     Devuelve [[x, z, tipo]] (tipo 1 = palmera, 0 = hoja ancha) de los que caen en la tesela, a >= 1,5 m del borde del parque."""
@@ -832,6 +870,7 @@ def build_tile(args):
     sea = G["SEA"].intersection(tbox)
     nat = ways(gather(tx, tz, "nat"))
     pier_geoms, park_geoms, pier_lines = [], [], []
+    wild_geoms = {}
     beach_geoms = []
     for e in nat:
         t = e.get("tags", {}); pts = [P(p) for p in e["geometry"]]
@@ -842,8 +881,11 @@ def build_tile(args):
                 if not (pts[0] == pts[-1] and len(pts) > 3): pier_lines.append(LineString(pts))
             elif t.get("natural") == "beach" and len(pts) >= 4 and pts[0] == pts[-1]:
                 beach_geoms.append(make_valid(Polygon(pts)).buffer(0))
-            elif (t.get("leisure") in ("park", "garden") or t.get("landuse") == "grass") and len(pts) >= 4 and pts[0] == pts[-1]:
-                park_geoms.append(make_valid(Polygon(pts)).buffer(0))
+            elif len(pts) >= 4 and pts[0] == pts[-1] and (t.get("leisure") in WILD_FLOOR or t.get("landuse") in WILD_FLOOR):
+                park_geoms.append(poly_of_el(e, pts))
+            elif len(pts) >= 4 and pts[0] == pts[-1]:
+                wk = next((t[k_] for k_ in ("natural", "landuse", "leisure") if t.get(k_) in WILD_KINDS), None)
+                if wk: wild_geoms.setdefault(wk, []).append(poly_of_el(e, pts))
         except Exception:
             pass
     piers = unary_union(pier_geoms) if pier_geoms else Polygon()
@@ -864,6 +906,7 @@ def build_tile(args):
     walk_t = walk.intersection(tbox).difference(sea_free)
     mosaic_t = mosaic.intersection(tbox).difference(sea_free)
     parks_t = parks.intersection(tbox)
+    wild_t = {k_: unary_union(v_).difference(roads).difference(sea_free).difference(parks).intersection(tbox) for k_, v_ in wild_geoms.items()}
 
     # --- árboles y farolas ---
     trees, lamps, signals = [], [], []
@@ -1162,6 +1205,12 @@ def build_tile(args):
             lm_obst.append({"id": -5, "h": 3, "p": [[round(tcx_ + 1.2 * math.cos(a_ * math.pi / 4), 2), round(tcz_ + 1.2 * math.sin(a_ * math.pi / 4), 2)] for a_ in range(9)]})
     if True:                                                                                                            # arbolado de parques y jardines (no sobre edificios ni sobre otros árboles)
         for pt_ in park_vegetation(parks_t, x0, z0, x1, z1):
+            q_ = Point(pt_[0], pt_[1])
+            if bidx is not None and any(bshapes[k_].distance(q_) < 2.0 for k_ in bidx.query(q_.buffer(2.0))): continue
+            if any(abs(pt_[0] - o_[0]) < 3.2 and abs(pt_[1] - o_[1]) < 3.2 for o_ in trees): continue
+            trees.append(pt_)
+    if True:                                                                                                            # monte, matorral, huertas y cementerios (sin suelo plano)
+        for pt_ in wild_vegetation(wild_t, x0, z0, x1, z1):
             q_ = Point(pt_[0], pt_[1])
             if bidx is not None and any(bshapes[k_].distance(q_) < 2.0 for k_ in bidx.query(q_.buffer(2.0))): continue
             if any(abs(pt_[0] - o_[0]) < 3.2 and abs(pt_[1] - o_[1]) < 3.2 for o_ in trees): continue

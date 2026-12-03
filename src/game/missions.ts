@@ -161,6 +161,12 @@ export function loadMoney(): number {
 }
 export function saveMoney(v: number) { try { window.localStorage.setItem(MONEY_KEY, String(Math.round(v))); } catch { /* sin almacenamiento */ } }
 
+const TUNE_KEY = 'alicantegt.tune.v1';
+export function loadTune(): { engine: number; grip: number } {
+  try { const t = JSON.parse(window.localStorage.getItem(TUNE_KEY) ?? '{}'); const f = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 3 ? Math.floor(v) : 0); return { engine: f(t.engine), grip: f(t.grip) }; } catch { return { engine: 0, grip: 0 }; }
+}
+export function saveTune(t: { engine: number; grip: number }) { try { window.localStorage.setItem(TUNE_KEY, JSON.stringify(t)); } catch { /* sin almacenamiento */ } }
+
 const OWNED_KEY = 'alicantegt.owned.v1';
 /** Coches comprados (los gratuitos siempre están). */
 export function loadOwned(free: string[]): string[] {

@@ -9,6 +9,8 @@ export interface CarPaintPreset {
   css: string;
   caliperHex: number;
   underglowHex: number;
+  /** precio en € de las pinturas premium (sin precio = gratis) */
+  price?: number;
 }
 
 export interface LandmarkPreset {
