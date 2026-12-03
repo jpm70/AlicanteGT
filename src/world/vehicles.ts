@@ -275,15 +275,15 @@ function buildVariant(id: VariantId): VariantGeo {
   if (id === 'moto') return buildMoto();
   const sp = SPECS[id];
   const paint: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [], lights: THREE.BufferGeometry[] = [], tail: THREE.BufferGeometry[] = [], sigL: THREE.BufferGeometry[] = [], sigR: THREE.BufferGeometry[] = [];
-  const NB = 16;
+  const NB = sp.bus ? 16 : 22;                                                                                          // más puntos por anillo: contorno más redondo
   const chrome: THREE.BufferGeometry[] = [];
   const K = sp.bus ? 1 : 2;                                                                                           // subdivisión de las estaciones (la carrocería sale más redondeada)
   const rings = smoothPath(sp.st, K).map(([z, hw, yb, yt]) => squircle(NB, hw, (yt - yb) / 2, sp.bus || sp.van ? 4.2 : 3.2).map(([x, y]) => [x, (yt + yb) / 2 + y, z]));
   paint.push(loft(rings, true, true));
-  const cr = smoothPath(sp.cab, K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : 3).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
+  const cr = smoothPath(sp.cab, K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : sp.van ? 3 : 2.4).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
   glass.push(loft(cr, false, false));
   const roofR = cr[cr.length - 1];
-  paint.push(loft([roofR, roofR.map(([x, y, z]) => [x * (sp.bus ? 0.98 : 0.96), y + 0.045, z])], false, true));
+  paint.push(loft(sp.bus || sp.van ? [roofR, roofR.map(([x, y, z]) => [x * (sp.bus ? 0.98 : 0.96), y + 0.045, z])] : [roofR, roofR.map(([x, y, z]) => [x * 0.94, y + 0.04, z]), roofR.map(([x, y, z]) => [x * 0.72, y + 0.075, z])], false, true));   // techo ligeramente abombado en los turismos
   const dark = [0.045, 0.045, 0.05];
   const x0 = sp.hwMid + 0.004;
   // parachoques y parrilla
