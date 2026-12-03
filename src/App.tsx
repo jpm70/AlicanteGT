@@ -8,7 +8,7 @@ import { MiniMap } from './components/MiniMap';
 import { StartScreen } from './components/StartScreen';
 import { Countdown, FinishCard, RaceHud } from './components/RaceHud';
 import { MissionHud, MissionPanel } from './components/MissionHud';
-import { createMission, loadMoney, relBearing, saveMoney, stepMission, type Mission, type MissionKind } from './game/missions';
+import { createMission, loadMoney, loadOwned, saveOwned, relBearing, saveMoney, stepMission, type Mission, type MissionKind } from './game/missions';
 import { bearingTo, distM, loadBest, loadMenu, routeKey, saveBest, saveMenu, startBearing } from './game/race';
 import {
   ALICANTE_LANDMARKS,
@@ -105,7 +105,7 @@ function defaultConfig(): RaceConfig {
     dest: okPlace(m.dest) ? m.dest : null,
     camera: m.camera === 'chase' || m.camera === 'aerial' || m.camera === 'driver' ? m.camera : base.camera,
     paintId: CAR_PAINT_PRESETS.some((c) => c.id === m.paintId) ? (m.paintId as string) : base.paintId,
-    modelId: CAR_MODELS.some((c) => c.id === m.modelId) ? m.modelId : 'gt',
+    modelId: CAR_MODELS.some((c) => c.id === m.modelId && (c.price === 0 || loadOwned([]).includes(c.id))) ? m.modelId : 'gt',
     atmosphere: m.atmosphere === 'day' || m.atmosphere === 'sunset' || m.atmosphere === 'night' ? m.atmosphere : 'sunset',
     traffic: m.traffic !== false,
     audio: m.audio === true,
@@ -319,6 +319,18 @@ export default function App() {
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [money, setMoney] = useState(loadMoney);
   const moneyRef = useRef(money);
+  const [owned, setOwned] = useState<string[]>(() => loadOwned(CAR_MODELS.filter((c) => c.price === 0).map((c) => c.id)));
+  /** Compra un coche con el dinero de las misiones. Devuelve el mensaje para mostrar. */
+  const buyModel = useCallback((id: string): string => {
+    const c = CAR_MODELS.find((m) => m.id === id);
+    if (!c) return '';
+    if (owned.includes(id)) return '';
+    if (moneyRef.current < c.price) return `Te faltan ${c.price - moneyRef.current} € para comprar: ${c.label}. Haz misiones (J) para ganarlos.`;
+    moneyRef.current -= c.price; saveMoney(moneyRef.current); setMoney(moneyRef.current);
+    const next = [...owned, id]; saveOwned(next); setOwned(next);
+    setConfig((cf) => ({ ...cf, modelId: id }));
+    return `¡Comprado: ${c.label}! (−${c.price} €)`;
+  }, [owned]);
   const addMoney = useCallback((d: number) => { moneyRef.current = Math.max(0, moneyRef.current + d); saveMoney(moneyRef.current); setMoney(moneyRef.current); }, []);
   const endMission = useCallback(() => {
     missionRef.current = null; missionTargetRef.current = null; setMissionHud(null);
@@ -327,10 +339,10 @@ export default function App() {
   const setMissionTarget = useCallback((m: Mission) => { missionTargetRef.current = m.target ? { la: m.target.la, lo: m.target.lo } : null;
     const w = worldRef.current; if (!w) return;
     w.setDestination(m.target ? toLocal(m.target.la, m.target.lo) : null);
-    if (m.target && m.stage === 'pickup' && (m.kind === 'taxi' || m.kind === 'delivery')) {         // el pasajero (o el paquete) espera en la acera, a la derecha de la calzada
+    if (m.target && m.stage === 'pickup' && (m.kind === 'taxi' || m.kind === 'delivery' || m.kind === 'urgencia')) {         // el pasajero (o el paquete) espera en la acera, a la derecha de la calzada
       const l = toLocal(m.target.la, m.target.lo), hit = w.nearestRoad(l.x, l.z, 40, 0);
       const h = ((hit?.headingDeg ?? 0) * Math.PI) / 180, bx = hit?.x ?? l.x, bz = hit?.z ?? l.z;
-      w.setMissionProp({ x: bx + Math.cos(h) * 3.6, z: bz + Math.sin(h) * 3.6, yaw: -h - Math.PI / 2 }, m.kind === 'taxi' ? 'person' : 'box');
+      w.setMissionProp({ x: bx + Math.cos(h) * 3.6, z: bz + Math.sin(h) * 3.6, yaw: -h - Math.PI / 2 }, m.kind === 'delivery' ? 'box' : 'person');
     } else w.setMissionProp(null);
   }, []);
   const startMission = useCallback((k: MissionKind) => {
@@ -338,7 +350,7 @@ export default function App() {
     setMissionsOpen(false);
     if (!w) return;
     if (phaseRef.current !== 'free') { showToast('Las misiones se hacen en conducción libre (sin meta de carrera)'); return; }
-    const m = createMission(k, st, (places ?? []).map((p) => ({ n: p.n, la: p.la, lo: p.lo })));
+    const m = createMission(k, st, (places ?? []).map((p) => ({ n: p.n, la: p.la, lo: p.lo, c: p.c })));
     if (!m) { showToast('No hay lugares suficientes cerca para esta misión'); return; }
     for (const q of m.queue) {                         // los puntos van a pie de calzada: el lugar puede estar dentro de un edificio o en una plaza peatonal
       const l = toLocal(q.la, q.lo), hit = w.nearestRoad(l.x, l.z, 140, 0);
@@ -814,6 +826,9 @@ export default function App() {
           onChange={setConfig}
           places={places}
           ready={mapReady}
+          money={money}
+          owned={owned}
+          onBuy={buyModel}
           onStart={() => { void beginSession(config); }}
           onResume={canResume ? toggleMenu : undefined}
         />

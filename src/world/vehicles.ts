@@ -173,9 +173,9 @@ const SPECS: Record<VariantId, Spec> = {
     wheelZ: [-1.45, 1.5], wheelR: 0.38, track: 0.92, hwMid: 0.97, doors: [0.55, -0.45], front: 2.25, rear: -2.3, headY: 0.92, tailY: 1.0, plateY: 0.7, mirrorZ: 0.9, mirrorY: 1.2,
   },
   van: {
-    st: [[-2.65, 0.8, 0.5, 1.45], [-2.55, 0.93, 0.4, 1.75], [-2.0, 0.97, 0.36, 1.82], [0.8, 0.97, 0.36, 1.78], [1.35, 0.95, 0.38, 1.6], [1.85, 0.88, 0.42, 1.12], [2.2, 0.78, 0.46, 0.9]],
-    cab: [[1.15, 0.5, 1.75, 0.87], [1.55, 0.62, 1.5, 0.82], [1.85, 0.78, 1.3, 0.74]],
-    wheelZ: [-1.55, 1.6], wheelR: 0.35, track: 0.9, hwMid: 0.97, doors: [0.55], front: 2.2, rear: -2.65, headY: 0.95, tailY: 1.0, plateY: 0.75, mirrorZ: 1.5, mirrorY: 1.35, van: true,
+    st: [[-2.65, 0.8, 0.5, 1.45], [-2.55, 0.93, 0.4, 1.75], [-2.0, 0.97, 0.36, 1.82], [0.5, 0.97, 0.36, 1.8], [0.7, 0.96, 0.37, 1.3], [0.95, 0.94, 0.38, 1.1], [1.85, 0.88, 0.42, 1.1], [2.2, 0.78, 0.46, 0.9]],
+    cab: [[1.12, 0.5, 1.8, 0.88], [1.4, 0.5, 1.52, 0.87], [1.66, 0.5, 1.28, 0.85], [1.8, 0.5, 1.08, 0.83], [1.84, 0.5, 1.0, 0.82]],
+    wheelZ: [-1.55, 1.6], wheelR: 0.35, track: 0.9, hwMid: 0.97, doors: [0.55], front: 2.2, rear: -2.65, headY: 0.95, tailY: 1.0, plateY: 0.75, mirrorZ: 1.2, mirrorY: 1.3, van: true,
   },
   taxi: {
     st: [[-2.15, 0.62, 0.42, 0.8], [-2.05, 0.78, 0.34, 0.93], [-1.75, 0.87, 0.3, 0.99], [-1.0, 0.9, 0.27, 0.99], [0.0, 0.91, 0.27, 0.96], [0.9, 0.9, 0.27, 0.94], [1.5, 0.87, 0.28, 0.88], [1.95, 0.8, 0.32, 0.77], [2.15, 0.66, 0.4, 0.64]],
@@ -298,7 +298,7 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
   glass.push(loft(cr, false, false));
   const roofR = cr[cr.length - 1];
   const cabL = sp.cab[sp.cab.length - 1];
-  if (!sp.bus && !sp.van && !sp.ladder) {                                                              // montantes A, B y C: tubos del color de la carrocería que parten el cristal en parabrisas, ventanillas y luneta
+  if (!sp.bus && !sp.ladder) {                                                              // montantes A, B y C: tubos del color de la carrocería que parten el cristal en parabrisas, ventanillas y luneta
     const T = 0.055, up = new THREE.Vector3(0, 0, 1), q = new THREE.Quaternion();
     const pillar = (k: number, th: number) => {
       const pts = cr.map((ring) => {
@@ -422,6 +422,15 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     chrome.push(flatBox(sp.hwMid * 1.3, 0.025, 0.02, 0, 0.5, sp.front + 0.026));                                // tira cromada del parachoques delantero
     chrome.push(flatBox(sp.hwMid * 1.3, 0.025, 0.02, 0, 0.5, sp.rear - 0.026));                                 // y del trasero
     chrome.push(flatBox(0.5, 0.025, 0.02, 0, sp.plateY + 0.1, sp.rear - 0.012));                                 // moldura sobre la matrícula trasera
+  }
+  if (id === 'van') {                                                                                    // furgón: puerta lateral corredera y portones traseros
+    for (const sx of [-1, 1]) {
+      for (const z of [-1.55, -0.05]) trim.push(colorVerts(flatBox(0.012, 1.1, 0.022, sx * (bodyX(z, 1.1) + 0.004), 1.05, z), [0.05, 0.05, 0.06]));
+      trim.push(colorVerts(flatBox(0.012, 0.022, 1.5, sx * (bodyX(-0.8, 1.6) + 0.004), 1.6, -0.8), [0.05, 0.05, 0.06]));
+      trim.push(colorVerts(flatBox(0.014, 0.05, 0.3, sx * (bodyX(-0.2, 1.1) + 0.006), 1.15, -0.2), [0.08, 0.08, 0.09]));   // tirador de la corredera
+    }
+    trim.push(colorVerts(flatBox(0.022, 1.3, 0.02, 0, 1.15, sp.rear - 0.008), [0.05, 0.05, 0.06]));       // junta entre portones
+    trim.push(colorVerts(flatBox(1.5, 0.02, 0.02, 0, 1.78, sp.rear - 0.008), [0.05, 0.05, 0.06]));
   }
   if (id === 'pickup') {                                                                                // caja de carga abierta: bordas, portón trasero, cabecero y suelo con estriado oscuro
     const zA = sp.rear + 0.06, zB = sp.cab[0][1] - 0.12, zc = (zA + zB) / 2, top = bodyTop(zc), hwB = bodyX(zc, top - 0.12);

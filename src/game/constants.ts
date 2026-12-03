@@ -135,9 +135,9 @@ export const ALICANTE_LANDMARKS: LandmarkPreset[] = [
 ];
 
 /** Modelos elegibles del coche del jugador. 'gt' es el deportivo de siempre; el resto usan la carrocería del tráfico. */
-export const CAR_MODELS: { id: string; label: string }[] = [
-  { id: 'gt', label: 'Deportivo GT' }, { id: 'sedan', label: 'Berlina' }, { id: 'hatch', label: 'Compacto' }, { id: 'suv', label: 'SUV' },
-  { id: 'pickup', label: 'Pickup' }, { id: 'minivan', label: 'Monovolumen' }, { id: 'taxi', label: 'Taxi' }, { id: 'van', label: 'Furgoneta' },
+export const CAR_MODELS: { id: string; label: string; /** precio en € (0 = incluido desde el principio) */ price: number }[] = [
+  { id: 'gt', label: 'Deportivo GT', price: 0 }, { id: 'hatch', label: 'Compacto', price: 0 }, { id: 'sedan', label: 'Berlina', price: 250 }, { id: 'taxi', label: 'Taxi', price: 300 },
+  { id: 'suv', label: 'SUV', price: 450 }, { id: 'minivan', label: 'Monovolumen', price: 450 }, { id: 'pickup', label: 'Pickup', price: 500 }, { id: 'van', label: 'Furgoneta', price: 600 },
 ];
 
 export const CAR_PAINT_PRESETS: CarPaintPreset[] = [

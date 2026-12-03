@@ -126,10 +126,15 @@ interface Props {
   ready: boolean;
   /** Si hay una partida en curso: botón para volver a ella. */
   onResume?: () => void;
+  /** dinero de las misiones, coches ya comprados y compra de uno nuevo (devuelve el mensaje a mostrar) */
+  money: number;
+  owned: string[];
+  onBuy: (id: string) => string;
 }
 
 /** Pantalla de inicio: salida y rumbo, meta cronometrada, cámara, color, momento del día y opciones. */
-export function StartScreen({ config, onChange, places, onStart, ready, onResume }: Props) {
+export function StartScreen({ config, onChange, places, onStart, ready, onResume, money, owned, onBuy }: Props) {
+  const [shopMsg, setShopMsg] = useState('');
   const set = (patch: Partial<RaceConfig>) => onChange({ ...config, ...patch });
 
   const options = useMemo<PlaceRef[]>(() => {
@@ -229,8 +234,16 @@ export function StartScreen({ config, onChange, places, onStart, ready, onResume
 
           <Section title="Coche" Icon={Car}>
             <div className="mb-2 flex flex-wrap gap-1.5">
-              {CAR_MODELS.map((c) => <button key={c.id} type="button" onClick={() => set({ modelId: c.id })} aria-pressed={(config.modelId ?? 'gt') === c.id} className={chip((config.modelId ?? 'gt') === c.id)}>{c.label}</button>)}
+              {CAR_MODELS.map((c) => {
+                const has = owned.includes(c.id);
+                return (
+                  <button key={c.id} type="button" onClick={() => { if (has) { set({ modelId: c.id }); setShopMsg(''); } else setShopMsg(onBuy(c.id)); }} aria-pressed={(config.modelId ?? 'gt') === c.id} className={chip((config.modelId ?? 'gt') === c.id)} title={has ? undefined : `Cuesta ${c.price} €: se compra con el dinero de las misiones`}>
+                    {has ? c.label : `🔒 ${c.label} · ${c.price} €`}
+                  </button>
+                );
+              })}
             </div>
+            <p className="mb-2 text-[11px] text-slate-300">💶 <b className="text-emerald-300">{money} €</b> ganados con misiones{shopMsg ? <span className="ml-2 font-semibold text-amber-300">{shopMsg}</span> : ' · toca un coche bloqueado para comprarlo'}</p>
             <div className="flex flex-wrap items-center gap-2">
               {CAR_PAINT_PRESETS.map((p) => (
                 <button
