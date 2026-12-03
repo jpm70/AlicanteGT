@@ -36,6 +36,7 @@ interface RacingHudProps {
   onReset: () => void;
   onRepair: () => void;
   raining: boolean;
+  stars?: number;
   onToggleRain: () => void;
   dockCollapsed: boolean;
   onToggleDock: () => void;
