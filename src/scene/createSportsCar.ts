@@ -337,12 +337,18 @@ export function createSportsCar(
   }
 
   // Volumetric translucent headlight cones extending along -Z
-  const beamConeGeo = track(new THREE.ConeGeometry(1.65, 11.5, 16, 1, true));
+  const beamConeGeo = track(new THREE.ConeGeometry(1.3, 11.5, 28, 6, true));
   beamConeGeo.translate(0, -5.75, 0);
   beamConeGeo.rotateX(Math.PI / 2); // Tip at origin, flares toward -Z
+  {                                  // la luz se desvanece con la distancia: sin aro duro ni facetas al final del cono (se veía como un polígono gris sobre el coche)
+    const pos = beamConeGeo.getAttribute('position'), col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) { const t = Math.min(1, Math.max(0, -pos.getZ(i) / 11.5)); const f = Math.pow(1 - t, 2.2) * Math.min(1, t * 6); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = f; }
+    beamConeGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
   const beamConeMat = track(
     new THREE.MeshBasicMaterial({
       color: 0xe8f3ff,
+      vertexColors: true,
       transparent: true,
       opacity: 0.14,
       blending: THREE.AdditiveBlending,
@@ -359,6 +365,13 @@ export function createSportsCar(
   rightBeam.position.set(0.57, 0.47, -2.2);
   rightBeam.rotation.x = -0.045;
   chassisGroup.add(rightBeam);
+  // los haces solo se ven desde delante o de lado: desde atrás (cámara de persecución) se superponían sobre el techo como un polígono gris
+  let beamBase = 0;
+  const _bp = new THREE.Vector3();
+  leftBeam.onBeforeRender = (_r, _s, camera) => {
+    leftBeam.worldToLocal(_bp.copy(camera.position));
+    beamConeMat.opacity = beamBase * Math.min(1, Math.max(0, (-_bp.z - 1) / 6));   // 0 detrás de los faros, 1 delante
+  };
 
   // Projected headlight asphalt pool (illuminates the real street ahead!)
   const poolTex = track(createHeadlightPoolTexture());
@@ -571,7 +584,8 @@ export function createSportsCar(
 
     const hl = spec.headlightStrength;
     headlightLensMat.emissiveIntensity = 1.4 + hl * 2.8;
-    beamConeMat.opacity = hl * 0.1;
+    beamBase = hl * 0.1;
+    beamConeMat.opacity = beamBase;
     beamConeMat.color.setHex(mode === 'sunset' ? 0xffe4b8 : 0xe4f3ff);
     poolMat.opacity = hl * 0.85;
     poolMat.color.setHex(mode === 'sunset' ? 0xffdfb0 : 0xdbf0ff);
