@@ -480,6 +480,7 @@ export default function App() {
     else { const qs = world.suggestQuality(); if (qs > 0) { world.setQuality(qs); perf.setNote(`calidad ${qs} (inicial según equipo; sube sola si hay margen)`); } }
     let lastHudUpdate = 0;
     let lastCrash = 0;
+    const debugCar = new URLSearchParams(window.location.search).get('debug') === '1';
 
     const tick = () => {
       if (disposed) return;
@@ -490,6 +491,7 @@ export default function App() {
 
       const state = carStateRef.current;
       const ph = phaseRef.current;
+      if (debugCar) (window as unknown as { __car: unknown }).__car = state;                       // solo ?debug=1: estado del coche para pruebas
       const live = ph === 'racing' || ph === 'free';
       const input = live ? controlsRef.current : NO_INPUT;
 
@@ -498,12 +500,24 @@ export default function App() {
         let n = 0;
         while (acc >= PHYS_STEP && n < 10) { stepCarPhysics(state, input, PHYS_STEP); acc -= PHYS_STEP; n++; }
         if (n >= 10) acc = 0;
+        const lat0 = state.lat, lng0 = state.lng;
         const impact = Math.max(world.collision?.resolve(state) ?? 0, world.traffic.collide(state), world.trams.collide(state));
         const hard = impact > 0.25 && Math.abs(state.speedMps) > 4;
         if (hard) {
           const force = impact * Math.min(Math.abs(state.speedMps) / 25, 1);
           state.shake = Math.min(1, Math.max(state.shake, force));
-          if (now - lastCrash > 350) { lastCrash = now; state.damage = Math.min(1, state.damage + force * 0.22); audioRef.current?.impact(force); }
+          if (now - lastCrash > 350) {
+            lastCrash = now; state.damage = Math.min(1, state.damage + force * 0.22); audioRef.current?.impact(force);
+            // zona del golpe: el obstáculo empuja al coche hacia fuera, así que el contacto está en el lado contrario al desplazamiento (en ejes del coche)
+            const dN = (state.lat - lat0) * 111320, dE = (state.lng - lng0) * 111320 * Math.cos(state.lat * Math.PI / 180);
+            const h = state.headingDeg * Math.PI / 180, fx = Math.sin(h), fz = Math.cos(h);          // adelante (este, norte)
+            let hf = -(dE * fx + dN * fz), hr = -(dE * fz - dN * fx);                                 // hacia delante / hacia la derecha del golpe
+            if (Math.hypot(hf, hr) < 0.003) { hf = state.speedMps >= 0 ? 1 : -1; hr = 0; }          // sin desplazamiento medible: por el sentido de la marcha
+            const m = Math.hypot(hf, hr); hf /= m; hr /= m;
+            const z = state.dmgZ, add = force * 0.3;
+            z[0] = Math.min(1, z[0] + add * Math.max(0, hf)); z[1] = Math.min(1, z[1] + add * Math.max(0, -hf));
+            z[2] = Math.min(1, z[2] + add * Math.max(0, -hr)); z[3] = Math.min(1, z[3] + add * Math.max(0, hr));
+          }
         }
         audioRef.current?.scrape(!hard && impact > 0.005 && Math.abs(state.speedMps) > 3 ? Math.min(1, Math.abs(state.speedMps) / 25) : 0);
       }

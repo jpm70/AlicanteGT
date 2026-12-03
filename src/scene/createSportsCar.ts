@@ -619,21 +619,24 @@ export function createSportsCar(
   const crackMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(0.85, 0.5)), crackMat);
   crackMesh.position.set(0, 0.91, -0.75); crackMesh.rotation.set(-2.133, 0, 0); crackMesh.visible = false;
   chassisGroup.add(crackMesh);
-  // abolladuras del morro: desplaza hacia dentro y hacia atrás los vértices de delante según el daño (solo cuando cambia de escalón, no cada fotograma)
-  const applyDents = (dmg: number) => {
-    const stage = Math.round(Math.min(1, Math.max(0, dmg)) * 12);
-    if (stage === dentStage) return;
-    dentStage = stage;
-    const k = stage / 12, arr = bodyPos.array as Float32Array;
+  // abolladuras por zona [frente, cola, lado izquierdo, lado derecho]: desplaza hacia dentro los vértices de esa zona según su daño (solo cuando cambia de escalón de 1/12, no cada fotograma)
+  const sstep = (v: number) => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
+  const applyDents = (zn: ArrayLike<number>) => {
+    const q = [0, 1, 2, 3].map((i) => Math.round(Math.min(1, Math.max(0, zn[i] ?? 0)) * 12));
+    const key = q[0] * 2197 + q[1] * 169 + q[2] * 13 + q[3];
+    if (key === dentStage) return;
+    dentStage = key;
+    const kF = q[0] / 12, kR = q[1] / 12, kL = q[2] / 12, kRt = q[3] / 12, arr = bodyPos.array as Float32Array;
     for (let i = 0; i < bodyPos.count; i++) {
       const x = bodyPos0[i * 3], y = bodyPos0[i * 3 + 1], z = bodyPos0[i * 3 + 2];
-      const f = Math.min(1, Math.max(0, (-z - 1.25) / 0.95)), ff = f * f * (3 - 2 * f);
-      if (ff <= 0 || k <= 0) { arr[i * 3] = x; arr[i * 3 + 1] = y; arr[i * 3 + 2] = z; continue; }
+      let nx = x, ny = y, nz = z;
       const n1 = 0.5 + 0.5 * Math.sin(x * 7.3 + 1.1) * Math.sin(y * 9.1 + z * 5.3), n2 = 0.5 + 0.5 * Math.sin(x * 12.7 - y * 6.1 + 2.0);
-      const push = k * ff * (0.035 + 0.12 * n1);
-      arr[i * 3] = x * (1 - 0.08 * k * ff * n2);                    // el morro se estrecha un poco
-      arr[i * 3 + 1] = y - push * 0.35 * (y > 0.45 ? 1 : 0.3);      // el capó se hunde
-      arr[i * 3 + 2] = z + push;                                     // y se retrae hacia el habitáculo
+      if (kF > 0) { const ff = sstep((-z - 1.25) / 0.95); if (ff > 0) { const push = kF * ff * (0.035 + 0.12 * n1); nx *= 1 - 0.08 * kF * ff * n2; ny -= push * 0.35 * (y > 0.45 ? 1 : 0.3); nz += push; } }
+      if (kR > 0) { const ff = sstep((z - 1.25) / 0.95); if (ff > 0) { const push = kR * ff * (0.035 + 0.12 * n1); nx *= 1 - 0.08 * kR * ff * n2; ny -= push * 0.3 * (y > 0.5 ? 1 : 0.3); nz -= push; } }
+      const along = 0.35 + 0.65 * Math.exp(-(z * z) / 1.7);                                                                           // los golpes laterales pegan sobre todo en las puertas
+      if (kL > 0 && x < 0) { const ff = sstep((-x - 0.5) / 0.4) * along; if (ff > 0) { const push = kL * ff * (0.03 + 0.1 * n1); nx += push; ny -= push * 0.15 * n2; } }
+      if (kRt > 0 && x > 0) { const ff = sstep((x - 0.5) / 0.4) * along; if (ff > 0) { const push = kRt * ff * (0.03 + 0.1 * n1); nx -= push; ny -= push * 0.15 * n2; } }
+      arr[i * 3] = nx; arr[i * 3 + 1] = ny; arr[i * 3 + 2] = nz;
     }
     bodyPos.needsUpdate = true;
     bodyGeo.computeVertexNormals();
@@ -753,11 +756,16 @@ export function createSportsCar(
     dullColor.setHex(paintHex).lerp(new THREE.Color(0x3a3a3c), Math.min(0.55, dmg * 0.6));
     bodyPaintMat.color.copy(dullColor);
     bodyPaintMat.roughness = Math.min(0.9, 0.28 + dmg * 0.5);
-    applyDents(dmg);
-    crackMat.opacity = Math.min(0.95, Math.max(0, (dmg - 0.3) * 2.2)); crackMesh.visible = dmg > 0.3;
-    splitterMesh.rotation.x = dmg > 0.45 ? 0.1 * Math.min(1, (dmg - 0.45) * 3) : 0;           // el splitter cuelga
-    for (const hp of headPods) if (hp.side < 0 && dmg > 0.6) {                                 // el faro izquierdo se descuelga
-      const q = Math.min(1, (dmg - 0.6) * 3); hp.hg.position.y = hp.y - 0.03 * q; hp.hg.rotation.z = hp.rz + 0.35 * q; hp.hg.rotation.x = hp.rx + 0.2 * q;
+    const zn = state.dmgZ ?? [dmg, 0, 0, 0];                                                       // [frente, cola, izquierda, derecha]
+    applyDents(zn);
+    const crack = Math.max(zn[0], 0.6 * Math.max(zn[2], zn[3]), 0.4 * zn[1]);
+    crackMat.opacity = Math.min(0.95, Math.max(0, (crack - 0.3) * 2.2)); crackMesh.visible = crack > 0.3;
+    splitterMesh.rotation.x = zn[0] > 0.45 ? 0.1 * Math.min(1, (zn[0] - 0.45) * 3) : 0;         // el splitter cuelga si el golpe es de frente
+    spoilerGroup.rotation.z = zn[1] > 0.4 ? 0.12 * Math.min(1, (zn[1] - 0.4) * 3) : 0;           // y el alerón se tuerce si es por detrás
+    for (const hp of headPods) {
+      const side = hp.side < 0 ? Math.max(zn[0], zn[2]) : Math.max(zn[0], zn[3]);                // cada faro se descuelga con el golpe de su lado o de frente
+      const q = side > 0.6 ? Math.min(1, (side - 0.6) * 3) : 0;
+      hp.hg.position.y = hp.y - 0.03 * q; hp.hg.rotation.z = hp.rz - hp.side * 0.35 * q; hp.hg.rotation.x = hp.rx + 0.2 * q;
     }
     if (bodyVisible && dmg > 0.55) {
       hoodTimer += dt;

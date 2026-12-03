@@ -76,6 +76,8 @@ export interface CarState {
   shake: number;
   /** Daños acumulados por choques [0..1] (0 = como nuevo) */
   damage: number;
+  /** Daño por zona [frente, cola, lado izquierdo, lado derecho], cada una de 0 a 1 (deformación de la carrocería) */
+  dmgZ: [number, number, number, number];
 }
 
 export interface HudTelemetry {
