@@ -597,6 +597,19 @@ export function createSportsCar(
     hoodParticles.push({ mesh, mat, age: 1, life: 0.9, vx: 0, vy: 0, vz: 0 });
   }
   let hoodIdx = 0, hoodTimer = 0;
+
+  // humo fino por los 4 tubos de escape: casi invisible al ralentí, más denso al acelerar
+  const exhMat = track(new THREE.MeshBasicMaterial({ map: smokeTex, transparent: true, opacity: 0, depthWrite: false, color: 0xb8bcc2 }));
+  const exhGeo = track(new THREE.PlaneGeometry(0.5, 0.5));                                                              // vertical, mirando hacia atrás: se ve desde la cámara de persecución
+  const exhParticles: DriftParticle[] = [];
+  for (let i = 0; i < 14; i++) {
+    const mat = exhMat.clone(); track(mat);
+    const mesh = new THREE.Mesh(exhGeo, mat);
+    mesh.visible = false; root.add(mesh);
+    exhParticles.push({ mesh, mat, age: 1, life: 0.7, vx: 0, vy: 0, vz: 0 });
+  }
+  const EXH_X = [-0.4, -0.26, 0.26, 0.4];
+  let exhIdx = 0, exhTimer = 0, exhTip = 0;
   let paintHex = initialPaint.hex;
   const dullColor = new THREE.Color();
 
@@ -675,6 +688,30 @@ export function createSportsCar(
       p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
       p.mesh.scale.setScalar(0.35 + t * 1.5);
       p.mat.opacity = (1 - t) * 0.5;
+    }
+
+    // 4c. Humo de escape (no en vista de cabina)
+    const thr = state.throttleK ?? 0;
+    if (bodyVisible) {
+      exhTimer += dt;
+      if (exhTimer > 0.2 - thr * 0.13) {
+        exhTimer = 0;
+        const p = exhParticles[exhIdx]; exhIdx = (exhIdx + 1) % exhParticles.length;
+        p.age = 0; p.life = 0.5 + Math.random() * 0.3 + thr * 0.2;
+        p.mesh.position.set(EXH_X[exhTip++ & 3] + (Math.random() - 0.5) * 0.03, 0.31, 2.4);
+        p.mesh.scale.setScalar(0.25); p.mesh.visible = true;
+        p.vx = (Math.random() - 0.5) * 0.2; p.vy = 0.12 + Math.random() * 0.12; p.vz = 0.5 + thr * 1.1 + Math.max(0, state.speedMps) * 0.1;
+        p.mat.userData.k = 0.22 + thr * 0.4;
+      }
+    }
+    for (const p of exhParticles) {
+      if (!p.mesh.visible) continue;
+      p.age += dt;
+      if (p.age >= p.life) { p.mesh.visible = false; continue; }
+      const t = p.age / p.life;
+      p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
+      p.mesh.scale.setScalar(0.25 + t * 1.1);
+      p.mat.opacity = (1 - t) * (1 - t) * (p.mat.userData.k as number) * (currentAtmosphere === 'night' ? 0.7 : 1);
     }
 
     // 5. Drift tire smoke puffs from rear tires (disabled in cockpit view)
