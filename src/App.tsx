@@ -10,6 +10,7 @@ import { Countdown, FinishCard, RaceHud } from './components/RaceHud';
 import { bearingTo, distM, loadBest, loadMenu, routeKey, saveBest, saveMenu, startBearing } from './game/race';
 import {
   ALICANTE_LANDMARKS,
+  CAR_MODELS,
   CAR_PAINT_PRESETS,
   INITIAL_VIEW,
 } from './game/constants';
@@ -91,7 +92,7 @@ function defaultConfig(): RaceConfig {
   const l = ALICANTE_LANDMARKS[0];
   const base: RaceConfig = {
     start: { n: l.name, la: l.lat, lo: l.lng, b: l.bearing, c: 'attraction' },
-    bearing: 'auto', dest: null, camera: START_OVERRIDE?.cam ?? 'chase', paintId: CAR_PAINT_PRESETS[0].id, atmosphere: 'sunset', traffic: true, audio: false,
+    bearing: 'auto', dest: null, camera: START_OVERRIDE?.cam ?? 'chase', paintId: CAR_PAINT_PRESETS[0].id, modelId: 'gt', atmosphere: 'sunset', traffic: true, audio: false,
   };
   const m = typeof window !== 'undefined' ? loadMenu() : null;
   if (!m) return base;
@@ -102,6 +103,7 @@ function defaultConfig(): RaceConfig {
     dest: okPlace(m.dest) ? m.dest : null,
     camera: m.camera === 'chase' || m.camera === 'aerial' || m.camera === 'driver' ? m.camera : base.camera,
     paintId: CAR_PAINT_PRESETS.some((c) => c.id === m.paintId) ? (m.paintId as string) : base.paintId,
+    modelId: CAR_MODELS.some((c) => c.id === m.modelId) ? m.modelId : 'gt',
     atmosphere: m.atmosphere === 'day' || m.atmosphere === 'sunset' || m.atmosphere === 'night' ? m.atmosphere : 'sunset',
     traffic: m.traffic !== false,
     audio: m.audio === true,
@@ -263,6 +265,8 @@ export default function App() {
     const token = ++raceRef.current.token;
     applyAtmosphereMode(cfg.atmosphere);
     handlePaintChange(CAR_PAINT_PRESETS.find((c) => c.id === cfg.paintId) ?? CAR_PAINT_PRESETS[0]);
+    w.setModel(cfg.modelId ?? 'gt');
+    w.setPaint(CAR_PAINT_PRESETS.find((c) => c.id === cfg.paintId) ?? CAR_PAINT_PRESETS[0]);
     cameraPresetRef.current = cfg.camera; setCameraPreset(cfg.camera); w.setCameraPreset(cfg.camera);
     w.traffic.enabled = cfg.traffic; w.peds.enabled = cfg.traffic; w.cyclists.enabled = cfg.traffic; w.trams.enabled = cfg.traffic;
     if (cfg.audio !== (audioRef.current?.isEnabled() ?? false)) handleToggleAudio();

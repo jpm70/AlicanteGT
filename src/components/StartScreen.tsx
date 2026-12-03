@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Camera, Car, ChevronDown, Compass, Flag, House, MapPin, Moon, Play, Search, Sun, Sunset, Timer, Users, Volume2, VolumeX, X } from 'lucide-react';
-import { ALICANTE_LANDMARKS, CAR_PAINT_PRESETS } from '../game/constants';
+import { ALICANTE_LANDMARKS, CAR_MODELS, CAR_PAINT_PRESETS } from '../game/constants';
 import { loadAddresses, searchAddresses, type Street } from '../game/addresses';
 import { bearingTo, distM, formatDist, formatTime, loadBest, routeKey, startBearing } from '../game/race';
 import type { AtmosphereMode, CameraPreset, PlaceRef, RaceConfig } from '../types/game';
@@ -228,6 +228,9 @@ export function StartScreen({ config, onChange, places, onStart, ready, onResume
           </Section>
 
           <Section title="Coche" Icon={Car}>
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {CAR_MODELS.map((c) => <button key={c.id} type="button" onClick={() => set({ modelId: c.id })} aria-pressed={(config.modelId ?? 'gt') === c.id} className={chip((config.modelId ?? 'gt') === c.id)}>{c.label}</button>)}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               {CAR_PAINT_PRESETS.map((p) => (
                 <button

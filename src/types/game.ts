@@ -109,6 +109,8 @@ export interface RaceConfig {
   dest: PlaceRef | null;
   camera: CameraPreset;
   paintId: string;
+  /** Modelo del coche: 'gt' (deportivo) o uno de calle (ver CAR_MODELS) */
+  modelId?: string;
   atmosphere: AtmosphereMode;
   traffic: boolean;
   audio: boolean;
