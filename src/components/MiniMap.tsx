@@ -31,10 +31,12 @@ interface Props {
   expanded: boolean;
   onToggle: () => void;
   onGo: (p: Place) => void;
+  /** objetivo de la misión activa (se dibuja como anillo dorado, pegado al borde si cae fuera del minimapa) */
+  targetRef?: MutableRefObject<{ la: number; lo: number } | null>;
 }
 
 /** Minimapa que sigue al coche (arriba = delante o norte) y mapa grande de todo el circuito con zoom, arrastre y lugares clicables. */
-export function MiniMap({ carStateRef, places, expanded, onToggle, onGo }: Props) {
+export function MiniMap({ carStateRef, places, expanded, onToggle, onGo, targetRef }: Props) {
   const miniRef = useRef<HTMLCanvasElement>(null);
   const bigRef = useRef<HTMLCanvasElement>(null);
   const [data, setData] = useState<MapData | null>(null);
@@ -142,6 +144,16 @@ export function MiniMap({ carStateRef, places, expanded, onToggle, onGo }: Props
         ctx.fillStyle = col; ctx.strokeStyle = '#0b1220'; ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.arc(X, Y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
+      const tg = targetRef?.current;
+      if (tg) {                                                    // objetivo de la misión
+        const tl = toLocal(tg.la, tg.lo);
+        let X = sx(tl.x, tl.z), Y = sy(tl.x, tl.z), off = false;
+        if (X < 12 || X > w - 12 || Y < 12 || Y > h - 12) { off = true; const dx = X - w / 2, dy = Y - h / 2, k = Math.min((w / 2 - 12) / Math.abs(dx || 1e-6), (h / 2 - 12) / Math.abs(dy || 1e-6)); X = w / 2 + dx * k; Y = h / 2 + dy * k; }
+        const pulse = 1 + 0.18 * Math.sin(now / 250);
+        ctx.strokeStyle = '#0b1220'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(X, Y, 7.5 * pulse, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#ffc233'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(X, Y, 7.5 * pulse, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = off ? '#ffc233' : '#ffffff'; ctx.beginPath(); ctx.arc(X, Y, 2.6, 0, Math.PI * 2); ctx.fill();
+      }
       if (big && hover.current) {
         const hp = pl.find((q) => q.p === hover.current);
         if (hp) {
@@ -176,7 +188,7 @@ export function MiniMap({ carStateRef, places, expanded, onToggle, onGo }: Props
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [geo, data, pl, expanded, carStateRef]);
+  }, [geo, data, pl, expanded, carStateRef, targetRef]);
 
   // interacción del mapa grande: arrastrar, zoom con la rueda, pasar el ratón y pulsar un lugar
   const toWorld = (cv: HTMLCanvasElement, ex: number, ey: number) => {
