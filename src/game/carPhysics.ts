@@ -40,6 +40,8 @@ export function createInitialCarState(
     brakeIntensity: 0,
     driftIntensity: 0,
     steerCmd: 0,
+    throttleK: 0,
+    brakeK: 0,
     yawRate: 0,
     latAccel: 0,
     shake: 0,
@@ -58,6 +60,10 @@ export function stepCarPhysics(
   const prevSpeed = state.speedMps;
   const absSpeed = Math.abs(state.speedMps);
 
+  // Pedales con rampa: el acelerador tarda ~0,3 s en llegar al máximo y el freno ~0,15 s; al soltar bajan más deprisa. Sin esto el coche cabeceaba y daba tirones al pulsar/soltar.
+  state.throttleK += Math.max(-9 * dt, Math.min(3.4 * dt, (input.throttle ? 1 : 0) - state.throttleK));
+  state.brakeK += Math.max(-14 * dt, Math.min(7 * dt, (input.brake ? 1 : 0) - state.brakeK));
+
   // 1. Longitudinal acceleration / braking / aerodynamic drag
   let accel = 0;
   let brakingNow = false;
@@ -70,17 +76,17 @@ export function stepCarPhysics(
     } else {
       // Torque curve: punchy off the line, smooth taper near top speed
       const speedRatio = Math.min(absSpeed / MAX_FORWARD_MPS, 1);
-      accel = 6.2 * (1 - 0.6 * speedRatio * speedRatio) * (1 - 0.3 * Math.max(0, state.damage - 0.5) * 2);   // con el motor tocado, menos empuje
+      accel = 6.2 * (1 - 0.6 * speedRatio * speedRatio) * (1 - 0.3 * Math.max(0, state.damage - 0.5) * 2) * (0.12 + 0.88 * state.throttleK);   // con el motor tocado, menos empuje
     }
   } else if (input.brake) {
     if (state.speedMps > 0.6) {
       // Strong carbon-ceramic brakes
-      accel = -22.0;
+      accel = -22.0 * (0.12 + 0.88 * state.brakeK);
       brakingNow = true;
     } else {
       // Smooth reverse gear
       const revRatio = Math.min(Math.abs(state.speedMps) / Math.abs(MAX_REVERSE_MPS), 1);
-      accel = -5.0 * (1 - 0.5 * revRatio);
+      accel = -5.0 * (1 - 0.5 * revRatio) * (0.2 + 0.8 * state.brakeK);
     }
   }
 
@@ -115,13 +121,14 @@ export function stepCarPhysics(
   const digital = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   const steerInput = input.steer !== undefined && Math.abs(input.steer) > 0.02 ? Math.max(-1, Math.min(1, input.steer)) : digital;
   const speedRatio01 = Math.min(absSpeed / MAX_FORWARD_MPS, 1);
-  const rate = steerInput === 0 ? 9 : (Math.sign(steerInput) !== Math.sign(state.steerCmd) && state.steerCmd !== 0 ? 12 : 7.0 - 2.5 * speedRatio01);
+  const analog = input.steer !== undefined && Math.abs(input.steer) > 0.02;                                         // volante táctil: sigue al dedo; teclado: rampa más lenta, para poder dosificar
+  const rate = analog ? 14 : steerInput === 0 ? 6.5 : (Math.sign(steerInput) !== Math.sign(state.steerCmd) && state.steerCmd !== 0 ? 9 : 4.2 - 2.0 * speedRatio01);
   const cmdTarget = steerInput;
   const stepCmd = rate * dt;
   state.steerCmd += Math.max(-stepCmd, Math.min(stepCmd, cmdTarget - state.steerCmd));
   const steerCmd = state.steerCmd;
   const maxVisualSteer = 0.56; // ~32 deg at low speed
-  const speedSteerScale = 1 - Math.pow(speedRatio01, 0.8) * 0.5;
+  const speedSteerScale = 1 - Math.pow(speedRatio01, 0.7) * 0.6;
   const targetVisualSteer = steerCmd * maxVisualSteer * speedSteerScale;
   state.steerAngleRad = damp(state.steerAngleRad, targetVisualSteer, 14, dt);
 

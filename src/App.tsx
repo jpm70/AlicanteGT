@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DriverCockpitOverlay } from './components/DriverCockpitOverlay';
 import { RacingHud } from './components/RacingHud';
+import { PerfHud } from './game/perfHud';
 import { tryLandscape } from './components/TouchControls';
 import { PlacesPanel, type Place } from './components/PlacesPanel';
 import { MiniMap } from './components/MiniMap';
@@ -80,6 +81,7 @@ function readStartOverrides(): { lat: number; lng: number; bearing: number; cam:
 const START_OVERRIDE = typeof window !== 'undefined' ? readStartOverrides() : null;
 
 type Phase = 'menu' | 'countdown' | 'racing' | 'free' | 'finished';
+const PHYS_STEP = 1 / 120;
 const NO_INPUT: ControlInput = { throttle: false, brake: false, left: false, right: false, handbrake: false };
 /** Radio (m) a la meta para darla por alcanzada. */
 const FINISH_R = 40;
@@ -130,6 +132,7 @@ export default function App() {
       ? createInitialCarState(START_OVERRIDE.lat, START_OVERRIDE.lng, START_OVERRIDE.bearing)
       : createInitialCarState(config.start.la, config.start.lo, resolveBearing(config))
   );
+  const perfRef = useRef<PerfHud | null>(null);
   const controlsRef = useRef<ControlInput>({
     throttle: false,
     brake: false,
@@ -363,6 +366,8 @@ export default function App() {
         handleReset();
       } else if (code === 'KeyC' && !e.repeat) {
         handleCycleCamera();
+      } else if (code === 'KeyP' && !e.repeat) {
+        perfRef.current?.toggle();                     // contador de rendimiento
       } else if (code === 'KeyH' && !e.repeat) {
         setDockCollapsed((prev) => !prev);
       } else if (code === 'KeyM' && !e.repeat) {
@@ -455,13 +460,17 @@ export default function App() {
 
     let frameId = 0;
     let lastTime = performance.now();
+    let acc = 0;                                                   // tiempo pendiente de simular (física a paso fijo)
+    const perf = new PerfHud(new URLSearchParams(window.location.search).get('fps') === '1');
+    perfRef.current = perf;
     let lastHudUpdate = 0;
     let lastCrash = 0;
 
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
-      const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.05);
+      const rawMs = now - lastTime;
+      const dt = Math.min(Math.max(rawMs / 1000, 0.001), 0.1);
       lastTime = now;
 
       const state = carStateRef.current;
@@ -470,7 +479,10 @@ export default function App() {
       const input = live ? controlsRef.current : NO_INPUT;
 
       if (ph !== 'menu') {                                  // en el menú el coche queda congelado
-        stepCarPhysics(state, input, dt);
+        acc += dt;                                                  // física a paso fijo (1/120 s): mismo comportamiento con 30, 60 o 144 fps y sin dar saltos cuando un fotograma se alarga
+        let n = 0;
+        while (acc >= PHYS_STEP && n < 10) { stepCarPhysics(state, input, PHYS_STEP); acc -= PHYS_STEP; n++; }
+        if (n >= 10) acc = 0;
         const impact = Math.max(world.collision?.resolve(state) ?? 0, world.traffic.collide(state), world.trams.collide(state));
         const hard = impact > 0.25 && Math.abs(state.speedMps) > 4;
         if (hard) {
@@ -496,9 +508,10 @@ export default function App() {
       }
 
       world.render(state, dt);
+      perf.frame(now, rawMs, world.perfInfo());
 
       // HUD de React a ~20 Hz
-      if (now - lastHudUpdate > 50) {
+      if (now - lastHudUpdate > 100) {
         lastHudUpdate = now;
         if (phaseRef.current === 'racing' && dest) {
           let rel = bearingTo(state.lat, state.lng, dest.la, dest.lo) - state.headingDeg;
@@ -534,6 +547,7 @@ export default function App() {
 
     return () => {
       disposed = true;
+      perfRef.current?.dispose();
       window.clearTimeout(readyTimer);
       cancelAnimationFrame(frameId);
       canvas.removeEventListener('webglcontextlost', onContextLost);

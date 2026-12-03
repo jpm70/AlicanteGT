@@ -65,6 +65,9 @@ export interface CarState {
   driftIntensity: number;
   /** Dirección analógica [-1..1]: sube y baja progresivamente con las teclas */
   steerCmd: number;
+  /** Pedales suavizados (0..1): el acelerador y el freno suben y bajan con rampa, no de golpe. */
+  throttleK: number;
+  brakeK: number;
   /** Velocidad de guiñada (rad/s, + = giro a la derecha) */
   yawRate: number;
   /** Aceleración lateral (m/s², + = hacia la derecha) */
