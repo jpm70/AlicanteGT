@@ -1459,7 +1459,8 @@ export class WorldScene {
     if (q === this.quality) return;
     this.quality = q;
     const pr0 = Math.min(window.devicePixelRatio || 1, 2);
-    const pr = q >= 6 ? Math.min(0.75, pr0) : q >= 5 ? Math.min(1, pr0) : pr0;                       // la resolución es lo último que se baja
+    const pr = q >= 6 ? Math.min(0.65, pr0) : q >= 5 ? Math.min(0.8, pr0) : q >= 4 ? Math.min(0.9, pr0) : pr0;   // la resolución se baja al final y en escalones suaves
+    this.setMsaa(q < 2);                                                                              // 2: sin suavizado de bordes ×4 (mucho coste de píxeles en tarjetas integradas)
     this.skyU.uCloudQ.value = q >= 3 ? 0 : q >= 1 ? 1 : 2;                                           // nubes: completas / una capa / sin nubes
     this.renderer.setPixelRatio(pr);
     this.composer?.setPixelRatio(pr);
@@ -1474,6 +1475,14 @@ export class WorldScene {
   }
 
   private shadowsOn = true;
+  /** Activa o desactiva el MSAA ×4 de los buffers del postproceso (sin tocar ningún shader). */
+  private setMsaa(on: boolean) {
+    if (!this.composer) return;
+    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      const s = on ? 4 : 0;
+      if (rt.samples !== s) { rt.samples = s; rt.dispose(); }                                          // se recrea con las nuevas muestras en el siguiente fotograma
+    }
+  }
   /** Activa o apaga los emisores de sombra de un subárbol recordando el valor original (castShadow no cambia el programa del shader, así que no hay tirón por recompilar). */
   private applyShadowFlags(root: THREE.Object3D) {
     root.traverse((o) => {
