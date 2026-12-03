@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Bits de `flags` de cada peatón (se decodifican en el shader de vértices). */
 export const F = {
-  LONG_SLEEVE: 0, SHORTS: 1, SKIRT: 2, BACKPACK: 3, BAG: 4, CAP: 5, LONG_HAIR: 6, GLASSES: 7, CHILD: 8, PHONE: 9, JACKET: 10, BEARD: 11, SEATED: 12, SWIM: 13, LYING: 14, HAT: 15, TROLLEY: 16, BUN: 17, BALD: 18, SNEAKERS: 19, SCARF: 20, BEANIE: 21,
+  LONG_SLEEVE: 0, SHORTS: 1, SKIRT: 2, BACKPACK: 3, BAG: 4, CAP: 5, LONG_HAIR: 6, GLASSES: 7, CHILD: 8, PHONE: 9, JACKET: 10, BEARD: 11, SEATED: 12, SWIM: 13, LYING: 14, HAT: 15, TROLLEY: 16, BUN: 17, BALD: 18, SNEAKERS: 19, SCARF: 20, BEANIE: 21, STRIPES: 22, PLAID: 23,
 } as const;
 
 const SHIRTS = [0xd9d9d6, 0x2f4f8a, 0xb23a3a, 0x3f7a4f, 0xe0b23c, 0x1f1f24, 0x8a5a9c, 0xe8e2d0, 0x4aa0b8, 0xc96a2a, 0x6b6f75, 0xf1c8d0, 0x2a2f3a, 0x7a8a5a];
@@ -42,6 +42,7 @@ export function randomLook(): Look {
   if (!(flags & (1 << F.CAP)) && !(flags & (1 << F.BALD))) set(F.BEANIE, child ? 0.1 : 0.06);
   if (!(flags & (1 << F.SHORTS))) set(F.SKIRT, child ? 0.1 : 0.09);
   if (flags & (1 << F.SKIRT)) flags &= ~(1 << F.BEARD);
+  { const t = Math.random(); if (t < 0.13) flags |= 1 << F.STRIPES; else if (t < 0.22) flags |= 1 << F.PLAID; }   // camiseta de rayas o de cuadros
   const bag = Math.random();
   if (bag < (child ? 0.45 : 0.14)) flags |= 1 << F.BACKPACK; else if (bag < 0.28) flags |= 1 << F.BAG;
   if (!child && !elder && Math.random() < 0.14) flags |= 1 << F.PHONE;
@@ -160,15 +161,42 @@ export function patchPedMaterial(mat: THREE.MeshStandardMaterial, timeU: { value
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = timeU;
     sh.uniforms.uPal = { value: pal };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vLoc; flat varying vec3 vInfo;
+        float fbt(float f, float b) { return mod(floor(f / exp2(b) + 0.5), 2.0); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float pt = vInfo.x, fl = vInfo.y;
+          bool shirt = (pt > 0.5 && pt < 1.5) || (pt > 6.5 && pt < 7.5 && fbt(fl, 0.0) > 0.5);
+          bool pants = pt > 1.5 && pt < 3.5;
+          if (shirt || pants) {
+            float wv = fract(sin(dot(floor(vLoc * 64.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+            diffuseColor.rgb *= 0.95 + 0.09 * wv;                                                          // trama de la tela: la ropa deja de verse de plástico liso
+          }
+          if (shirt) {
+            if (fbt(fl, 22.0) > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92), 0.7 * step(0.5, fract(vLoc.y * 13.0)));   // rayas horizontales
+            if (fbt(fl, 23.0) > 0.5) {                                                                      // cuadros
+              float sv = step(0.5, fract(atan(vLoc.x, vLoc.z) * 3.4)), sh2 = step(0.5, fract(vLoc.y * 9.0));
+              diffuseColor.rgb *= 1.0 - 0.3 * sv - 0.3 * sh2 + 0.12 * sv * sh2;
+            }
+            if (pt < 1.5 && vLoc.y > 1.452 && abs(vLoc.x) < 0.2) diffuseColor.rgb *= 0.78;                  // cuello de la camiseta
+            if (pt < 1.5 && vLoc.z > 0.0 && vLoc.y > 0.9 && vLoc.y < 1.5 && abs(vLoc.x) < 0.011) diffuseColor.rgb *= fbt(fl, 10.0) > 0.5 ? 0.35 : 0.72;   // cremallera (chaqueta) o tapeta (camisa)
+          }
+          if (pt > 1.5 && pt < 2.5 && vLoc.y > 0.972 && vLoc.y < 1.018) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.07, 0.05), 0.85);   // cinturón
+          if (pt > 1.5 && pt < 3.5 && vLoc.y < 0.1) diffuseColor.rgb *= 1.12;                                                              // bajo del pantalón
+        }`);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aMeta; attribute vec3 aMeta2; attribute vec4 aLook; attribute vec4 aMisc;
+        varying vec3 vLoc; flat varying vec3 vInfo;
         uniform float uTime; uniform vec3 uPal[${PALETTE.length}];
         float fbit(float f, float b) { return mod(floor(f / exp2(b)), 2.0); }
         void rotX(inout vec3 p, float piv, float a) { float c = cos(a), s = sin(a); float yy = p.y - piv; float nz = p.z * c + yy * s; p.y = piv + yy * c - p.z * s; p.z = nz; }`)
       .replace('#include <color_vertex>', `#include <color_vertex>
         float aPart = aMeta.x, aGate = aMeta.y, aKind = aMeta.z, aLimb = aMeta2.x, aPivot = aMeta2.y, aHead = aMeta2.z;
         float aFlags = aMisc.y, aPhase = aMisc.z, aSpd = aMisc.w;
+        vLoc = position; vInfo = vec3(aPart, aMisc.y, aKind);
         vec3 cShirt = uPal[int(aLook.x)], cPants = uPal[int(aLook.y)], cSkin = uPal[int(aLook.z)], cHair = uPal[int(aLook.w)], cAcc = uPal[int(aMisc.x)];
         bool swim = fbit(aFlags, 13.0) > 0.5;
         if (aPart > 7.5) vColor.xyz = swim ? cSkin : fbit(aFlags, 19.0) > 0.5 ? vec3(0.78, 0.78, 0.8) : vec3(0.03, 0.03, 0.035);
