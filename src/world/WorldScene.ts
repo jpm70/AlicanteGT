@@ -85,16 +85,40 @@ class AeroPass extends Pass {
     uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
     uHor: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() },
     uDens: { value: 0.0016 }, uScale: { value: 1 / 230 }, uGlow: { value: 0.4 }, uGlowPow: { value: 5 },
+    uAo: { value: 0 }, uProj11: { value: 1.6 }, uAspect: { value: 1.6 },   // oclusión ambiental propia (solo profundidad): 0 = apagada
   };
   private mat = new THREE.ShaderMaterial({
     uniforms: this.uniforms,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform mat4 uProjInv; uniform mat4 uCamWorld; uniform vec3 uCamPos;
-      uniform vec3 uHor; uniform vec3 uMid; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uDens; uniform float uScale; uniform float uGlow; uniform float uGlowPow; varying vec2 vUv;
+      uniform vec3 uHor; uniform vec3 uMid; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uDens; uniform float uScale; uniform float uGlow; uniform float uGlowPow; uniform float uAo; uniform float uProj11; uniform float uAspect; varying vec2 vUv;
       void main(){ vec4 c = texture2D(tDiffuse, vUv); float z = texture2D(tDepth, vUv).x;
         if (z >= 0.99999) { gl_FragColor = c; return; }
         vec4 v = uProjInv * vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0); v.xyz /= v.w;
         float d = length(v.xyz);
+        vec3 dn = cross(dFdx(v.xyz), dFdy(v.xyz));                        // derivadas fuera de ramas no uniformes
+        if (uAo > 0.0 && d < 110.0) {                                    // oclusión ambiental: muestrea la profundidad vecina y oscurece rincones (bajos de fachadas, juntas con la acera, bajo el coche)
+          vec3 n = normalize(dn);
+          if (dot(n, v.xyz) > 0.0) n = -n;
+          float rad = 1.4;
+          float rUv = min(rad * uProj11 * 0.5 / max(-v.z, 0.5), 0.12);
+          float ang0 = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          float occ = 0.0;
+          for (int i = 0; i < 10; i++) {
+            float fi = (float(i) + 0.5) / 10.0;
+            float a = ang0 + fi * 15.0796;
+            vec2 uv2 = vUv + vec2(cos(a) / uAspect, sin(a)) * rUv * fi;
+            float z2 = texture2D(tDepth, uv2).x;
+            if (z2 >= 0.99999) continue;
+            vec4 p2 = uProjInv * vec4(uv2 * 2.0 - 1.0, z2 * 2.0 - 1.0, 1.0); p2.xyz /= p2.w;
+            vec3 dv = p2.xyz - v.xyz; float len = length(dv);
+            float ndl = max(dot(n, dv) / max(len, 0.001) - 0.15, 0.0);
+            occ += ndl * (1.0 - smoothstep(rad * 0.6, rad * 2.2, len));
+          }
+          float ao = 1.0 - clamp(occ / 10.0 * 2.4, 0.0, 0.75);
+          ao = mix(ao, 1.0, smoothstep(45.0, 110.0, d));               // se desvanece con la distancia: lejos no hay precisión de profundidad suficiente
+          c.rgb *= mix(1.0, ao, uAo);
+        }
         vec3 dir = normalize((uCamWorld * vec4(normalize(v.xyz), 0.0)).xyz);
         float y0 = uCamPos.y, dy = dir.y * d;
         float h0 = exp(-uScale * y0), h1 = exp(-uScale * (y0 + dy));
@@ -113,6 +137,8 @@ class AeroPass extends Pass {
     this.uniforms.uProjInv.value.copy(this.cam.projectionMatrixInverse);
     this.uniforms.uCamWorld.value.copy(this.cam.matrixWorld);
     this.uniforms.uCamPos.value.setFromMatrixPosition(this.cam.matrixWorld);
+    this.uniforms.uProj11.value = this.cam.projectionMatrix.elements[5];
+    this.uniforms.uAspect.value = this.cam.aspect;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
   }
@@ -361,12 +387,15 @@ export class WorldScene {
     const gtao = new GTAOPass(this.scene, this.camera, w, h);
     gtao.updateGtaoMaterial({ radius: 1.8, distanceExponent: 1.4, thickness: 2.5, scale: 1.2, samples: 12, distanceFallOff: 1 });
     gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
-    if (new URLSearchParams(window.location.search).get('ao') === '1') c.addPass(gtao);   // experimental: oclusión ambiental solo con ?ao=1
+    if (new URLSearchParams(window.location.search).get('gtao') === '1') c.addPass(gtao);   // experimental y roto (deja negro lo lejano): solo con ?gtao=1
+    const aoq = new URLSearchParams(window.location.search).get('ao');                      // oclusión ambiental propia: por defecto solo con tarjeta dedicada en calidad 0; ?ao=1 la fuerza, ?ao=0 la apaga
+    this.aoPref = aoq === '1' ? 1 : aoq === '0' ? 0 : -1;
     const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.2, 0.55, 1.0);
     c.addPass(bloom);
     const grade = new ShaderPass(LOOK);                                                                // realce en luz lineal, antes del tonemapping
     c.addPass(grade);
     c.addPass(new OutputPass());
+    aero.uniforms.uAo.value = this.aoPref === 1 || (this.aoPref < 0 && this.hiEnd) ? 1 : 0;
     this.composer = c; this.gtao = gtao; this.bloom = bloom; this.grade = grade; this.aero = aero;
     this.applyFx();
   }
@@ -1518,6 +1547,7 @@ export class WorldScene {
     if (this.bloom) this.bloom.enabled = post;
     this.applyFogRange();
     this.lowU.value = q >= 3 ? 1 : 0;
+    if (this.aero) this.aero.uniforms.uAo.value = this.aoPref === 1 ? (q < 3 ? 1 : 0) : this.aoPref === 0 ? 0 : (q === 0 && this.hiEnd ? 1 : 0);
     const ss = q === 0 && this.hiEnd ? 4096 : 2048;                                                  // mapa de sombras: 4096 solo en calidad 0 con tarjeta dedicada
     if (this.key.shadow.mapSize.x !== ss) { this.key.shadow.mapSize.set(ss, ss); this.key.shadow.map?.dispose(); this.key.shadow.map = null; }
     this.shadowsOn = q < 4;                                                                           // 4: sin sombras del sol (se apagan los emisores, sin tocar los programas: no hay recompilación)
@@ -1527,6 +1557,7 @@ export class WorldScene {
 
   private shadowsOn = true;
   private hiEnd = false;
+  private aoPref = -1;
   /** 1 en los niveles de calidad bajos (≥3): los shaders omiten detalle fino (grietas del asfalto, relieve de fachadas). Es un uniform: no recompila nada. 0 = calidad completa, idéntica a la de siempre. */
   private lowU = { value: 0 };
   /** Activa o desactiva el MSAA ×4 de los buffers del postproceso (sin tocar ningún shader). */
