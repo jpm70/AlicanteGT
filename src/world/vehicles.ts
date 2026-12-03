@@ -330,11 +330,16 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
   }
   trim.push(colorVerts(flatBox(sp.hwMid * 1.0, sp.bus ? 0.3 : 0.1, 0.05, 0, sp.bus ? 1.0 : sp.headY - 0.2, sp.front + 0.015), [0.03, 0.03, 0.03]));
   for (const sx of [-1, 1]) {
-    lights.push(colorVerts(flatBox(sp.bus ? 0.5 : 0.38, 0.14, 0.09, sx * sp.hwMid * 0.68, sp.headY, sp.front - 0.08), [0.95, 0.95, 0.85]));
-    tail.push(colorVerts(flatBox(sp.bus ? 0.4 : 0.38, 0.12, 0.09, sx * sp.hwMid * 0.7, sp.tailY, sp.rear + 0.08), [0.85, 0.06, 0.06]));
+    // faros y pilotos dentro del contorno de la carrocería en esa altura (antes sobresalían de las esquinas)
+    const hY = sp.bus ? sp.headY : Math.min(sp.headY, bodyTop(sp.front - 0.1) - 0.05), tY = sp.bus ? sp.tailY : Math.min(sp.tailY, bodyTop(sp.rear + 0.1) - 0.05);   // sobre la chapa real del morro/zaga
+    const hX = sp.bus ? sp.hwMid * 0.68 : bodyX(sp.front - 0.12, hY) * 0.62, tX = sp.bus ? sp.hwMid * 0.7 : bodyX(sp.rear + 0.12, tY) * 0.66;
+    const iX = sp.bus ? sp.hwMid * 0.9 : bodyX(sp.front - 0.12, hY - 0.08) * 0.88, jX = sp.bus ? sp.hwMid * 0.9 : bodyX(sp.rear + 0.12, tY) * 0.88;
+    const lw = sp.bus ? 0.5 : Math.min(0.38, hX * 0.9), tw = sp.bus ? 0.4 : Math.min(0.38, tX * 0.9);
+    lights.push(colorVerts(flatBox(lw, 0.13, 0.09, sx * hX, hY, sp.front - 0.08), [0.95, 0.95, 0.85]));
+    tail.push(colorVerts(flatBox(tw, 0.12, 0.09, sx * tX, tY, sp.rear + 0.08), [0.85, 0.06, 0.06]));
     const sg = sx < 0 ? sigL : sigR;                                                                               // intermitentes ámbar en las cuatro esquinas
-    sg.push(colorVerts(flatBox(0.16, 0.08, 0.07, sx * sp.hwMid * 0.9, sp.headY - 0.1, sp.front - 0.05), [1, 0.62, 0.08]));
-    sg.push(colorVerts(flatBox(0.16, 0.08, 0.07, sx * sp.hwMid * 0.9, sp.tailY + 0.12, sp.rear + 0.05), [1, 0.62, 0.08]));
+    sg.push(colorVerts(flatBox(0.14, 0.07, 0.07, sx * iX, hY - 0.09, sp.front - 0.05), [1, 0.62, 0.08]));
+    sg.push(colorVerts(flatBox(0.14, 0.07, 0.07, sx * jX, tY + 0.0, sp.rear + 0.05), [1, 0.62, 0.08]));
     {
       const mx = sp.bus || sp.van ? sp.hwMid + 0.07 : sp.cab[0][3] * 0.92 + 0.07, my = sp.bus || sp.van ? sp.mirrorY : Math.min(sp.cab[0][0] + 0.04, bodyTop(sp.mirrorZ) + 0.12);
       paint.push(flatBox(0.1, 0.085, 0.17, sx * mx, my, sp.mirrorZ));
@@ -370,7 +375,7 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
       trim.push(colorVerts(flatBox(0.012, 0.012, zB - zA, sx * (bodyX((zA + zB) / 2, yt) + 0.003), yt, (zA + zB) / 2), [0.05, 0.05, 0.06]));              // línea de cintura
       for (const dz of sp.doors) chrome.push(flatBox(0.03, 0.028, 0.15, sx * (bodyX(dz + 0.3, yt - 0.1) + 0.008), yt - 0.1, dz + 0.3));                   // tirador cromado
       const bz = (sp.cab[1][1] + sp.cab[1][2]) / 2 - 0.1, bh = sp.cab[1][3] * cabW;
-      paint.push(flatBox(0.035, 0.46, 0.085, sx * bh * 0.985, sp.cab[1][0] + 0.02, bz));                                                                // pilar B del color de la carrocería
+      void bz; void bh;
     }
   }
   if (!sp.bus) {
