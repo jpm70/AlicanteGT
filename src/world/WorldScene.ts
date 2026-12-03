@@ -1685,8 +1685,8 @@ export class WorldScene {
     const side =
       this.groundY(p.x + Math.cos(hd) * 0.9, p.z + Math.sin(hd) * 0.9, gy) -
       this.groundY(p.x - Math.cos(hd) * 0.9, p.z - Math.sin(hd) * 0.9, gy);
-    this.groundPitch += (Math.atan2(ahead - behind, 3.8) - this.groundPitch) * (1 - Math.exp(-10 * dt));
-    this.groundRoll += (Math.atan2(side, 1.8) - this.groundRoll) * (1 - Math.exp(-10 * dt));
+    this.groundPitch += (Math.max(-0.2, Math.min(0.2, Math.atan2(ahead - behind, 3.8))) - this.groundPitch) * (1 - Math.exp(-10 * dt));
+    this.groundRoll += (Math.max(-0.045, Math.min(0.045, Math.atan2(side, 1.8))) - this.groundRoll) * (1 - Math.exp(-10 * dt));   // el MDT da pendiente lateral donde la calzada real es plana (p. ej. bajo la cantera de Villajoyosa): el vuelco se limita a ±2,6°
     if (this.camSnap) this.camGround = gy;
     this.camGround += (gy - this.camGround) * (1 - Math.exp(-6 * dt));
     this.rig.root.rotation.order = 'YXZ';
