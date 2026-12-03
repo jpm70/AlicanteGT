@@ -321,6 +321,12 @@ export default function App() {
     showToast(on ? 'Lluvia 🌧' : 'Sin lluvia');
   }, [showToast]);
 
+  const handleRadio = useCallback(() => {
+    const r = audioRef.current?.nextStation();
+    if (r === undefined) showToast('Activa el sonido (🔊) para oír la radio');
+    else showToast(r ? `📻 ${r}` : '📻 Radio apagada');
+  }, [showToast]);
+
   const handleReset = useCallback(() => {
     worldRef.current?.police.clear();
     const cfg = sessionRef.current;
@@ -396,6 +402,8 @@ export default function App() {
         handleRepair();                                  // F: repara el coche (parado)
       } else if (code === 'KeyV' && !e.repeat) {
         handleToggleRain();                              // V: lluvia sí/no
+      } else if (code === 'KeyN' && !e.repeat) {
+        handleRadio();                                   // N: radio (cambia de emisora)
       } else if (code === 'KeyC' && !e.repeat) {
         handleCycleCamera();
       } else if (code === 'KeyQ' && !e.repeat) {
@@ -542,6 +550,7 @@ export default function App() {
         }
         if (world.police.stars !== starsRef.current) { starsRef.current = world.police.stars; setStars(starsRef.current); }
         audioRef.current?.siren(world.police.nearest);
+        { const l = toLocal(state.lat, state.lng); audioRef.current?.ambience(dt, l.x, l.z, world.isRaining); }
         const rp = repairRef.current;
         if (rp) {                                           // reparación en curso: baja el daño linealmente; si el coche arranca, se cancela
           if (Math.abs(state.speedKmh) > 10) { repairRef.current = null; showToast('Reparación cancelada'); }
