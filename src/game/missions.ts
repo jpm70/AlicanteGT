@@ -37,8 +37,8 @@ export type MissionEvent =
   | { type: 'fail'; msg: string; penalty: number }
   | { type: 'cp'; msg: string };
 
-const R_PICK = 16;        // radio para recoger (m)
-const R_DROP = 22;        // radio para entregar
+const R_PICK = 24;        // radio para recoger (m)
+const R_DROP = 28;        // radio para entregar
 const R_CP = 30;          // radio de punto de control
 
 function pick<T>(a: T[]): T { return a[Math.floor(Math.random() * a.length)]; }
@@ -119,7 +119,7 @@ export function stepMission(m: Mission, car: CarSnap, dtMs: number, police: { st
   }
   // taxi / reparto
   if (m.stage === 'pickup') {
-    if (d < R_PICK && Math.abs(car.speedKmh) < 15) {
+    if (d < R_PICK && Math.abs(car.speedKmh) < 20) {
       m.stage = 'dropoff'; m.aboard = true; m.stageMs = 0; m.damage0 = car.damage; m.queue.shift(); m.target = m.queue[0];
       m.limitMs = dropLimit(t, m.target);
       return { type: 'stage', msg: m.kind === 'taxi' ? 'Pasajero a bordo. ¡Llévalo a su destino!' : 'Paquete recogido. ¡Entrégalo a tiempo!' };
@@ -127,7 +127,7 @@ export function stepMission(m: Mission, car: CarSnap, dtMs: number, police: { st
     return null;
   }
   if (left <= 0) return { type: 'fail', msg: m.kind === 'taxi' ? 'El pasajero se ha bajado cansado de esperar' : 'Entrega fuera de plazo', penalty: Math.round(m.baseFare * 0.25) };
-  if (d < R_DROP && Math.abs(car.speedKmh) < 15) {
+  if (d < R_DROP && Math.abs(car.speedKmh) < 20) {
     const bonus = Math.round(left / 1000 * 0.12);
     const dmg = Math.max(0, car.damage - m.damage0);
     const tip = m.kind === 'taxi' ? Math.round(Math.max(0, 1 - m.rough) * 10) : 0;

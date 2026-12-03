@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AtmosphereMode, CarPaintPreset, CarState } from '../types/game';
-import { VehicleLib, VARIANT_LEN, type VariantId } from '../world/vehicles';
+import { VehicleLib, VARIANT_LEN, wheelSpecOf, type VariantId } from '../world/vehicles';
+import { CAR, createRimGeometry, createTireGeometry } from './carBody';
 import type { SportsCarRig } from './createSportsCar';
 
 /** Modelos de calle elegibles: reutilizan la carrocería del tráfico (cuerpo redondeado, parrilla, faros, matrícula…). */
@@ -17,11 +18,25 @@ export function createRoadCar(model: RoadModelId, paint: CarPaintPreset, atmosph
   const chassisGroup = new THREE.Group();
   root.add(chassisGroup);
   const lib = new VehicleLib();
-  const set = lib.makeSet(model, 1, false);
+  const set = lib.makeSet(model, 1, false, true, true);               // sin ruedas fijas: se montan aparte para que giren y se orienten
   const holder = new THREE.Group();
   holder.rotation.y = Math.PI;                                    // los modelos del tráfico miran a +Z; el coche del jugador a −Z
   chassisGroup.add(holder);
   set.addTo(holder as unknown as THREE.Scene);                       // solo usa scene.add(...)
+
+  // ruedas independientes: neumático + llanta de aleación que giran, y las delanteras que se orientan con el volante
+  const ws = wheelSpecOf(model), sc = ws.r / CAR.wheelR;
+  const tireGeo = createTireGeometry(), rimGeo = createRimGeometry();
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x15171c, metalness: 0.04, roughness: 0.86 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xcfd6df, metalness: 0.94, roughness: 0.2, envMapIntensity: 1.4 });
+  const frontZ = Math.max(...ws.z), steerPivots: THREE.Group[] = [], spinGroups: THREE.Group[] = [], pivots: THREE.Group[] = [];
+  for (const mz of ws.z) for (const sx of [-1, 1]) {
+    const pv = new THREE.Group(); pv.position.set(sx * ws.track, ws.r, -mz); root.add(pv); pivots.push(pv);
+    if (mz === frontZ) steerPivots.push(pv);
+    const spin = new THREE.Group(); spin.scale.setScalar(sc); pv.add(spin); spinGroups.push(spin);
+    spin.add(new THREE.Mesh(tireGeo, tireMat));
+    const rim = new THREE.Mesh(rimGeo, rimMat); if (sx < 0) rim.rotation.y = Math.PI; spin.add(rim);
+  }
 
   const color = new THREE.Color(), dust = new THREE.Color(0x9b8a70), dark = new THREE.Color(0x3a3a3c);
   const m = new THREE.Matrix4();
@@ -51,6 +66,8 @@ export function createRoadCar(model: RoadModelId, paint: CarPaintPreset, atmosph
   let lastKey = '';
   const updateFromState = (state: CarState, dt: number) => {
     void dt;
+    for (const p of steerPivots) p.rotation.y = -state.steerAngleRad;
+    for (const g of spinGroups) g.rotation.x = -state.wheelSpinRad;
     chassisGroup.rotation.x = state.bodyPitchRad;
     chassisGroup.rotation.z = state.bodyRollRad;
     const brake = Math.round((state.brakeIntensity ?? 0) * 4) / 4, dmg = Math.round((state.damage ?? 0) * 20) / 20, dirt = Math.round((state.dirt ?? 0) * 20) / 20;
@@ -64,7 +81,7 @@ export function createRoadCar(model: RoadModelId, paint: CarPaintPreset, atmosph
     updateFromState,
     setPaint: (p) => { hex = p.hex; lastKey = ''; },
     setAtmosphere: (mode) => { night = mode === 'night'; lib.setLightLevel(night ? 1 : mode === 'sunset' ? 0.25 : 0); for (const b of beams) b.visible = night; },
-    setBodyVisible: (v) => { chassisGroup.visible = v; sh.visible = v; if (!v) for (const b of beams) b.visible = false; else for (const b of beams) b.visible = night; },
-    dispose: () => { set.dispose(); lib.dispose(); cone.dispose(); coneMat.dispose(); sh.geometry.dispose(); (sh.material as THREE.Material).dispose(); },
+    setBodyVisible: (v) => { chassisGroup.visible = v; sh.visible = v; for (const p of pivots) p.visible = v; if (!v) for (const b of beams) b.visible = false; else for (const b of beams) b.visible = night; },
+    dispose: () => { tireGeo.dispose(); rimGeo.dispose(); tireMat.dispose(); rimMat.dispose(); set.dispose(); lib.dispose(); cone.dispose(); coneMat.dispose(); sh.geometry.dispose(); (sh.material as THREE.Material).dispose(); },
   };
 }

@@ -271,7 +271,13 @@ function buildCarPlates(sp: Spec): THREE.BufferGeometry {
   return mergeGeometries(P, false)!;
 }
 
-function buildVariant(id: VariantId): VariantGeo {
+/** Medidas de rueda de una variante (para montar ruedas que giran en el coche del jugador). */
+export function wheelSpecOf(id: VariantId): { z: number[]; r: number; track: number } {
+  const sp = SPECS[id];
+  return { z: sp.wheelZ, r: sp.wheelR, track: sp.track };
+}
+
+function buildVariant(id: VariantId, noWheels = false): VariantGeo {
   if (id === 'moto') return buildMoto();
   const sp = SPECS[id];
   const paint: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [], lights: THREE.BufferGeometry[] = [], tail: THREE.BufferGeometry[] = [], sigL: THREE.BufferGeometry[] = [], sigR: THREE.BufferGeometry[] = [];
@@ -326,8 +332,9 @@ function buildVariant(id: VariantId): VariantGeo {
       if (!sp.bus && !sp.van) trim.push(colorVerts(flatBox(0.06, 0.03, 0.04, sx * (mx - 0.07), my - 0.04, sp.mirrorZ), dark));              // pie del retrovisor
     }
     for (const sz of sp.wheelZ) {
-      trim.push(colorVerts(sp.bus || sp.ladder ? cyl(sp.wheelR, 0.24, sx * sp.track, sp.wheelR, sz, 20) : tire(sp.wheelR, 0.27, sx * sp.track, sp.wheelR, sz, 22), [0.03, 0.03, 0.035]));   // neumático con hombros redondeados
-      if (sp.bus) trim.push(colorVerts(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 16), [0.66, 0.68, 0.7]));
+      if (!noWheels) trim.push(colorVerts(sp.bus || sp.ladder ? cyl(sp.wheelR, 0.24, sx * sp.track, sp.wheelR, sz, 20) : tire(sp.wheelR, 0.27, sx * sp.track, sp.wheelR, sz, 22), [0.03, 0.03, 0.035]));   // neumático con hombros redondeados
+      if (noWheels) { /* las ruedas del jugador son piezas aparte */ }
+      else if (sp.bus) trim.push(colorVerts(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 16), [0.66, 0.68, 0.7]));
       else chrome.push(cyl(sp.wheelR * 0.62, 0.26, sx * (sp.track + 0.005), sp.wheelR, sz, 16));                  // llanta de aleación: metal pulido
       {                                                                                                                                          // paso de rueda: hueco oscuro redondo y labio de plástico por arriba (antes un octógono macizo que sobresalía)
         const wx = sx * (x0 + 0.004), R0 = sp.wheelR;
@@ -335,7 +342,7 @@ function buildVariant(id: VariantId): VariantGeo {
         const lip = new THREE.RingGeometry(R0 * 1.1, R0 * 1.22, 28, 1, 0, Math.PI).rotateY(sx * Math.PI / 2).translate(wx + sx * 0.004, R0, sz).toNonIndexed(); lip.deleteAttribute('uv');
         trim.push(colorVerts(disc, [0.012, 0.012, 0.016]), colorVerts(lip, [0.04, 0.04, 0.045]));
       }
-      if (!sp.bus) {                                                                                                                              // llanta: cinco radios oscuros y tapacubos central
+      if (!sp.bus && !noWheels) {                                                                                                                              // llanta: cinco radios oscuros y tapacubos central
         const xs = sx * (sp.track + 0.135), sl = sp.wheelR * 1.0;
         for (let q = 0; q < 5; q++) {
           const sp_ = new THREE.BoxGeometry(0.012, 0.045, sl).rotateX((q * 2 * Math.PI) / 5).translate(xs, sp.wheelR, sz).toNonIndexed();
@@ -518,14 +525,16 @@ export class VehicleLib {
   /** Luces de los coches aparcados (se apagan de noche). */
   readonly parkedLights = new THREE.MeshBasicMaterial({ vertexColors: true });
 
-  geo(v: VariantId): VariantGeo {
-    let g = this.geos.get(v);
-    if (!g) { g = buildVariant(v); this.geos.set(v, g); }
+  private geos2 = new Map<VariantId, VariantGeo>();
+  geo(v: VariantId, noWheels = false): VariantGeo {
+    const m = noWheels ? this.geos2 : this.geos;
+    let g = m.get(v);
+    if (!g) { g = buildVariant(v, noWheels); m.set(v, g); }
     return g;
   }
 
-  makeSet(v: VariantId, count: number, parked: boolean, shadow = true): CarSet {
-    return new CarSet(this.geo(v), parked ? { ...this.mats, lights: this.parkedLights } : this.mats, count, !parked, shadow);
+  makeSet(v: VariantId, count: number, parked: boolean, shadow = true, noWheels = false): CarSet {
+    return new CarSet(this.geo(v, noWheels), parked ? { ...this.mats, lights: this.parkedLights } : this.mats, count, !parked, shadow);
   }
 
   setLightLevel(lv: number) {
@@ -536,7 +545,7 @@ export class VehicleLib {
   }
 
   dispose() {
-    for (const g of this.geos.values()) { g.paint.dispose(); g.trim.dispose(); g.glass.dispose(); g.lights.dispose(); g.tail.dispose(); g.sigL.dispose(); g.sigR.dispose(); g.lightsAll.dispose(); g.sign?.dispose(); }
+    for (const g of [...this.geos.values(), ...this.geos2.values()]) { g.paint.dispose(); g.trim.dispose(); g.glass.dispose(); g.lights.dispose(); g.tail.dispose(); g.sigL.dispose(); g.sigR.dispose(); g.lightsAll.dispose(); g.sign?.dispose(); }
     for (const m of Object.values(this.mats)) m.dispose();
     this.parkedLights.dispose();
   }
