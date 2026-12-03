@@ -1002,8 +1002,8 @@ export class WorldScene {
           float lit = step(mix(0.55, 0.22, shop), hA);
           vec3 wcol = hK < 0.62 ? vec3(1.0, 0.72, 0.38) : hK < 0.84 ? vec3(1.0, 0.88, 0.66) : hK < 0.94 ? vec3(0.62, 0.78, 1.0) : vec3(0.75, 1.0, 0.85);
           float tv = (hK >= 0.84 && hK < 0.94) ? 0.78 + 0.22 * sin(uTime * 8.0 + hB * 60.0) : 1.0;
-          float bright = (0.32 + 0.62 * hB) * tv * mix(0.85, 1.1, shop);
-          totalEmissiveRadiance += win * lit * uNight * wcol * bright * mix(1.0, 0.45 + 1.0 * dot(fac.rgb, vec3(0.3, 0.59, 0.11)), shop);   // en los escaparates, la luz de noche respeta los colores de la mercancía
+          float bright = (0.32 + 0.62 * hB) * tv * mix(0.85, 0.8, shop);
+          totalEmissiveRadiance += win * lit * uNight * wcol * bright * mix(1.0, 0.3 + 0.55 * dot(fac.rgb, vec3(0.3, 0.59, 0.11)), shop);   // en los escaparates, la luz de noche respeta los colores de la mercancía
           // rótulos y toldos de tiendas (canal verde de la máscara): colores de marca por local y alguno apagado
           float sgn = clamp(textureGrad(uMask, auv, gx, gy).g - win, 0.0, 1.0);
           float sk = h21(wc + 5.5), son = step(0.18, h21(wc + 9.1));
@@ -1609,7 +1609,7 @@ export class WorldScene {
         const vis = dL < Rv; L.ims.forEach((im) => { im.visible = !im.userData.pend && vis; });         // lejos del todo: ni se dibujan
       }
       if (lt.lampChunks) {                                                                            // farolas: en calidad 0–2 se ven todas; en las bajas, solo las cercanas (la niebla/distancia las hace invisibles de todos modos)
-        const Rl = [1e5, 1e5, 1e5, 900, 650, 450, 350][this.quality];
+        const Rl = [1600, 1600, 1400, 900, 650, 450, 350][this.quality];
         for (const c of lt.lampChunks) { const vis = Math.hypot(c.cx - px, c.cz - pz) - c.r < Rl; c.ims.forEach((im) => { im.visible = !im.userData.pend && vis; }); }
       }
       const RDs = [650, 500, 350, 250, 150, 0, 0][this.quality];
