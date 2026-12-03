@@ -142,13 +142,13 @@ const SPECS: Record<VariantId, Spec> = {
   // monovolumen (tipo Renault Espace / Citroën Berlingo): techo alto y cabina larga
   minivan: {
     st: [[-2.35, 0.7, 0.46, 1.0], [-2.25, 0.86, 0.38, 1.18], [-1.9, 0.94, 0.34, 1.24], [-0.8, 0.96, 0.32, 1.2], [0.5, 0.96, 0.32, 1.12], [1.4, 0.93, 0.34, 1.0], [2.0, 0.86, 0.38, 0.88], [2.35, 0.74, 0.44, 0.78]],
-    cab: [[1.16, -2.2, 1.0, 0.88], [1.4, -2.12, 0.78, 0.84], [1.68, -2.0, 0.48, 0.78], [1.84, -1.8, 0.2, 0.7]],
+    cab: [[1.16, -2.2, 1.0, 0.88], [1.4, -2.18, 0.9, 0.85], [1.66, -2.12, 0.62, 0.8], [1.82, -2.0, 0.3, 0.74], [1.85, -1.98, 0.22, 0.72]],
     wheelZ: [-1.5, 1.55], wheelR: 0.34, track: 0.9, hwMid: 0.96, doors: [0.7, -0.5], front: 2.35, rear: -2.35, headY: 0.9, tailY: 1.0, plateY: 0.72, mirrorZ: 1.0, mirrorY: 1.25,
   },
   // pick-up de doble cabina: cabina corta delante y caja baja detrás
   pickup: {
     st: [[-2.65, 0.82, 0.5, 1.0], [-2.55, 0.93, 0.42, 1.06], [-1.0, 0.95, 0.4, 1.06], [0.0, 0.96, 0.38, 1.06], [1.0, 0.95, 0.38, 1.0], [1.9, 0.9, 0.4, 0.92], [2.5, 0.8, 0.46, 0.84], [2.65, 0.7, 0.5, 0.76]],
-    cab: [[1.0, -0.45, 1.0, 0.82], [1.2, -0.4, 0.75, 0.78], [1.42, -0.3, 0.42, 0.72], [1.6, -0.1, 0.1, 0.64]],
+    cab: [[1.0, -0.5, 1.0, 0.82], [1.2, -0.5, 0.8, 0.78], [1.42, -0.45, 0.55, 0.72], [1.6, -0.35, 0.3, 0.66], [1.64, -0.32, 0.22, 0.62]],
     wheelZ: [-1.6, 1.65], wheelR: 0.38, track: 0.95, hwMid: 0.96, doors: [0.55, -0.1], front: 2.65, rear: -2.65, headY: 0.95, tailY: 0.95, plateY: 0.7, mirrorZ: 0.9, mirrorY: 1.25,
   },
   // furgón de reparto con caja (tipo Renault Master)
@@ -169,7 +169,7 @@ const SPECS: Record<VariantId, Spec> = {
   },
   suv: {
     st: [[-2.3, 0.72, 0.5, 1.05], [-2.2, 0.88, 0.4, 1.2], [-1.8, 0.95, 0.36, 1.26], [-0.8, 0.97, 0.34, 1.24], [0.4, 0.97, 0.34, 1.2], [1.3, 0.95, 0.35, 1.14], [1.9, 0.9, 0.38, 1.02], [2.25, 0.8, 0.45, 0.9]],
-    cab: [[1.2, -2.12, 0.95, 0.88], [1.38, -2.05, 0.7, 0.84], [1.56, -1.9, 0.4, 0.78], [1.68, -1.65, 0.1, 0.7]],
+    cab: [[1.2, -2.12, 0.95, 0.88], [1.38, -2.08, 0.78, 0.85], [1.56, -2.0, 0.55, 0.8], [1.7, -1.9, 0.25, 0.74], [1.73, -1.86, 0.15, 0.72]],
     wheelZ: [-1.45, 1.5], wheelR: 0.38, track: 0.92, hwMid: 0.97, doors: [0.55, -0.45], front: 2.25, rear: -2.3, headY: 0.92, tailY: 1.0, plateY: 0.7, mirrorZ: 0.9, mirrorY: 1.2,
   },
   van: {
@@ -377,7 +377,7 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     sg.push(colorVerts(flatBox(0.14, 0.07, 0.07, sx * iX, hY - 0.09, sp.front - 0.05), [1, 0.62, 0.08]));
     sg.push(colorVerts(flatBox(0.14, 0.07, 0.07, sx * jX, tY + 0.0, sp.rear + 0.05), [1, 0.62, 0.08]));
     {
-      const mx = sp.bus || sp.van ? sp.hwMid + 0.07 : sp.cab[0][3] * 0.92 + 0.07, my = sp.bus || sp.van ? sp.mirrorY : Math.min(sp.cab[0][0] + 0.04, bodyTop(sp.mirrorZ) + 0.12);
+      const my = sp.bus || sp.van ? sp.mirrorY : Math.min(sp.cab[0][0] + 0.04, bodyTop(sp.mirrorZ) + 0.12), mx = sp.bus || sp.van ? sp.hwMid + 0.07 : bodyX(sp.mirrorZ, my - 0.08) + 0.05;
       paint.push(flatBox(0.1, 0.085, 0.17, sx * mx, my, sp.mirrorZ));
       if (!sp.bus && !sp.van) trim.push(colorVerts(flatBox(0.06, 0.03, 0.04, sx * (mx - 0.07), my - 0.04, sp.mirrorZ), dark));              // pie del retrovisor
     }
@@ -406,7 +406,7 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     else {
       const zMid = sp.doors.reduce((a, b) => a + b, 0) / sp.doors.length, yb = 0.38, yt = Math.min(sp.cab[0][0] - 0.03, bodyTop(zMid) - 0.09), ym = (yb + yt) / 2;
       for (const dz of sp.doors) trim.push(colorVerts(flatBox(0.012, yt - yb, 0.022, sx * (bodyX(dz, ym) + 0.003), ym, dz), [0.05, 0.05, 0.06]));        // juntas de puerta pegadas a la chapa
-      const zs = [...sp.doors].sort((a, b) => a - b), zA = zs[0] - 0.55, zB = zs[zs.length - 1] + 0.8;
+      const zs = [...sp.doors].sort((a, b) => a - b), zA = zs[0] - 0.55, zB = zs[zs.length - 1] + 0.45;
       trim.push(colorVerts(flatBox(0.02, 0.07, zB - zA, sx * (bodyX((zA + zB) / 2, 0.34) + 0.004), 0.34, (zA + zB) / 2), [0.04, 0.04, 0.045]));          // faldón lateral
       trim.push(colorVerts(flatBox(0.012, 0.012, zB - zA, sx * (bodyX((zA + zB) / 2, yt) + 0.003), yt, (zA + zB) / 2), [0.05, 0.05, 0.06]));              // línea de cintura
       for (const dz of sp.doors) chrome.push(flatBox(0.03, 0.028, 0.15, sx * (bodyX(dz + 0.3, yt - 0.1) + 0.008), yt - 0.1, dz + 0.3));                   // tirador cromado
