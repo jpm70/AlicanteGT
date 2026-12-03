@@ -280,7 +280,7 @@ export class WorldScene {
     if (new URLSearchParams(window.location.search).get('peds') === '0') this.peds.enabled = false;
     if (new URLSearchParams(window.location.search).get('debug') === '1') (window as unknown as { __gt: WorldScene }).__gt = this;
 
-    this.scene.fog = this.composer ? null : this.fog;                                                 // con postproceso la bruma la pone AeroPass; sin él, la niebla lineal de siempre
+    this.scene.fog = this.fog;                                                                         // siempre asignada (cambiarla recompilaría todos los shaders): con postproceso se neutraliza con rango enorme y la bruma la pone AeroPass
     this.buildSky();
     this.wallUniforms.uNight.value = mode === 'night' ? 1 : mode === 'sunset' ? 0.3 : 0;
     this.wetU.value = this.wetOf(mode);
@@ -532,8 +532,18 @@ export class WorldScene {
         if (im.isInstancedMesh && im.count > 0) { im.computeBoundingSphere(); im.frustumCulled = true; }
       });
       await nextFrame();
+      const first = this.tiles.size === 0 && this.revealQueue.length === 0;                       // la primera tesela se muestra entera (se ve bajo la pantalla de carga); las demás, escalonadas
+      const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' ? 1 : 2);
+      const pend: { o: THREE.Object3D; key: string; tris: number; p: number }[] = [];
+      lt.group.traverse((o) => {
+        const mm = o as THREE.Mesh; if (!mm.isMesh) return;
+        const g = mm.geometry, inst = (mm as THREE.InstancedMesh).isInstancedMesh ? (mm as THREE.InstancedMesh).count : 1;
+        pend.push({ o, key, tris: ((g.index ? g.index.count : g.attributes.position.count) / 3) * inst, p: prio(mm.name) });
+      });
+      if (!first) { pend.sort((a, b) => a.p - b.p); for (const it of pend) { it.o.visible = false; it.o.userData.pend = true; this.revealQueue.push(it); } }
       this.scene.add(lt.group);
       this.tiles.set(key, lt);
+      if (!this.shadowsOn) this.applyShadowFlags(lt.group);
       this.updateLod(this.carX, this.carZ);                       // aplica ya el nivel de detalle a la tesela recién cargada
       this.streets.set(key, (col.streets ?? []) as [string, number[][]][]);
       const hidden = this.traffic.addTile(key, (col.roads ?? []) as RoadRec[], (col.parked ?? []) as ParkedRec[], (col.special ?? []) as SpecialRec[]);
@@ -1281,14 +1291,20 @@ export class WorldScene {
     }
   }
 
+  /** Rango de la niebla lineal: con bruma por profundidad (AeroPass activo) queda neutralizada; sin ella (equipos lentos o sin postproceso) vale la de siempre. */
+  private applyFogRange() {
+    const s = SKY[this.mode];
+    this.fog.color.setHex(s.fog);
+    if (this.composer && this.quality < 2) { this.fog.near = 1e7; this.fog.far = 2e7; }
+    else { this.fog.far = s.fogFar; this.fog.near = s.fogFar * 0.12; }
+  }
+
   private applySky() {
     const s = SKY[this.mode];
     this.scene.environmentIntensity = this.mode === 'night' ? 0.4 : this.mode === 'sunset' ? 0.55 : 0.9;
     this.scene.background = null;
     this.updateSky();
-    this.fog.color.setHex(s.fog);
-    this.fog.far = s.fogFar;
-    this.fog.near = s.fogFar * 0.12;
+    this.applyFogRange();
     this.rebuildEnv();
     this.applyFx();
   }
@@ -1441,11 +1457,31 @@ export class WorldScene {
     const post = q < 2;                                                                               // 2: sin bruma por profundidad ni bloom
     if (this.aero) this.aero.enabled = post;
     if (this.bloom) this.bloom.enabled = post;
-    if (this.composer) this.scene.fog = post ? null : this.fog;
-    const sh = q < 3;                                                                                 // 3: sin sombras del sol
-    this.renderer.shadowMap.enabled = sh; this.key.castShadow = sh;
-    this.scene.traverse((o) => { const mm = (o as THREE.Mesh).material; if (mm) for (const x of Array.isArray(mm) ? mm : [mm]) x.needsUpdate = true; });
+    this.applyFogRange();
+    this.shadowsOn = q < 3;                                                                           // 3: sin sombras del sol (se apagan los emisores, sin tocar los programas: no hay recompilación)
+    this.applyShadowFlags(this.scene);
     this.lodTick = 0;                                                                                 // recalcula ya el nivel de detalle por distancia
+  }
+
+  private shadowsOn = true;
+  /** Activa o apaga los emisores de sombra de un subárbol recordando el valor original (castShadow no cambia el programa del shader, así que no hay tirón por recompilar). */
+  private applyShadowFlags(root: THREE.Object3D) {
+    root.traverse((o) => {
+      const m = o as THREE.Mesh; if (!m.isMesh) return;
+      if (o.userData.cs === undefined) o.userData.cs = m.castShadow;
+      m.castShadow = this.shadowsOn && o.userData.cs;
+    });
+  }
+
+  // Subida escalonada de las teselas nuevas a la GPU: sus mallas se muestran de pocas en pocas por fotograma (la primera vez que se dibuja cada una, el navegador sube sus vértices y texturas).
+  private revealQueue: { o: THREE.Object3D; key: string; tris: number }[] = [];
+  private revealStep() {
+    let budget = 180000;
+    while (this.revealQueue.length && budget > 0) {
+      const it = this.revealQueue.shift()!;
+      if (!this.tiles.has(it.key)) continue;
+      it.o.userData.pend = false; it.o.visible = true; budget -= it.tris;
+    }
   }
 
   private lodTick = 0;
@@ -1465,16 +1501,17 @@ export class WorldScene {
         const near = rNear > 0 && (L.near ? dEdge < rNear : dEdge < rNear * 0.72);                    // histéresis
         if (near !== L.near || !('init' in L)) { L.near = near; (L as LodSet & { init?: boolean }).init = true; L.ims.forEach((im, i) => { im.geometry = near ? L.hi[i] : L.lo[i]; }); }
       }
-      if (lt.detail) lt.detail.visible = this.quality >= 4 ? false : dEdge < (this.quality >= 1 ? 350 : 650);
+      if (lt.detail && !lt.detail.userData.pend) lt.detail.visible = this.quality >= 4 ? false : dEdge < (this.quality >= 1 ? 350 : 650);
       if (lt.chunks) {                                                                                // trozos de malla: se descartan los lejanos (la niebla los disimula) y el mobiliario de calle más cerca aún
         const R = [1800, 1300, 1000, 800, 600, 450, 340][this.quality], RD = this.quality >= 4 ? 0 : this.quality >= 1 ? 350 : 650;
-        for (const c of lt.chunks) { const d = Math.hypot(c.cx - px, c.cz - pz) - c.r; c.mesh.visible = c.detail ? d < RD : d < R; }
+        for (const c of lt.chunks) { const d = Math.hypot(c.cx - px, c.cz - pz) - c.r; c.mesh.visible = !c.mesh.userData.pend && (c.detail ? d < RD : d < R); }
       }
     }
   }
 
   render(state: CarState, dt: number) {
     this.renderer.info.reset();
+    this.revealStep();
     { const pl = toLocal(state.lat, state.lng); this.carX = pl.x; this.carZ = pl.z; if ((this.lodTick++ & 7) === 0) this.updateLod(pl.x, pl.z); }
     this.wallUniforms.uTime.value += dt;
     WIND.uTime.value += dt;
