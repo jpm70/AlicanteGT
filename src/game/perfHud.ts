@@ -9,6 +9,9 @@ export class PerfHud {
   private longTasks: { t: number; d: number }[] = [];
   private lastText = 0;
   private note = '';
+  private gpu = '';
+  /** Nombre de la tarjeta gráfica (se muestra en la primera línea del contador). */
+  setGpu(t: string) { this.gpu = t; }
   /** Línea de aviso (p. ej. «calidad 2 (auto)»). */
   setNote(t: string) { this.note = t; }
   constructor(initiallyVisible: boolean) {
@@ -37,6 +40,8 @@ export class PerfHud {
     const slow = this.frames.filter((f) => f.dt > 40).length;
     const lt = this.longTasks.length, ltMax = this.longTasks.reduce((a, l) => Math.max(a, l.d), 0);
     this.el.textContent =
+      (this.gpu ? `${this.gpu}
+` : '') +
       `${fps} fps · medio ${avg.toFixed(1)} ms\n` +
       `peor 3 s: ${worst.toFixed(0)} ms · >40 ms: ${slow}\n` +
       `tareas largas 10 s: ${lt}${lt ? ` (máx ${ltMax.toFixed(0)} ms)` : ''}\n` +
