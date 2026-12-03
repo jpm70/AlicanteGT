@@ -158,7 +158,7 @@ export function StartScreen({ config, onChange, places, onStart, ready, onResume
     <div
       className="fixed inset-0 z-50 overflow-hidden bg-[#090d16] text-slate-100"
       role="dialog"
-      aria-label="Pantalla de inicio de Alicante GT"
+      aria-label="Pantalla de inicio de GTA Gran Terreta Alicante"
       onKeyDown={(e) => e.stopPropagation()}
       onKeyUp={(e) => e.stopPropagation()}
     >
@@ -179,7 +179,7 @@ export function StartScreen({ config, onChange, places, onStart, ready, onResume
       <div className="relative flex h-full w-full flex-col overflow-y-auto px-4 py-5 sm:px-8 sm:py-8">
         <div className="w-full max-w-[520px] space-y-5 rounded-2xl border border-white/12 bg-[#0b1220]/72 p-5 shadow-2xl backdrop-blur-md sm:p-6">
           <header>
-            <h1 className="font-display text-4xl font-bold tracking-tight text-white sm:text-5xl">Alicante <span className="text-amber-400">GT</span></h1>
+            <h1 className="font-display font-bold tracking-tight text-white"><span className="text-5xl text-amber-400 sm:text-6xl">GTA</span> <span className="block text-2xl sm:text-3xl">Gran Terreta Alicante</span></h1>
             <p className="mt-1 text-sm text-slate-300">Conduce por la ciudad real. Elige salida y meta, y contra el reloj.</p>
           </header>
 
