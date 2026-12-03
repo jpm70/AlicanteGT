@@ -528,9 +528,9 @@ export default function App() {
       if (autoQ && ph !== 'menu' && !document.hidden) {
         frameMs.push(rawMs); if (frameMs.length > 90) frameMs.shift();
         const veryBad = frameMs.length >= 30 && frameMs.reduce((a, b) => a + b, 0) / frameMs.length > 55;   // equipo muy justo: no esperes tanto
-        if ((frameMs.length >= 60 || veryBad) && !world.isStreaming() && now - lastQChange > (veryBad ? 2000 : 4000)) {
-          const sorted = [...frameMs].sort((a, b) => a - b).slice(0, Math.floor(frameMs.length * 0.8));
-          const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;
+        if ((frameMs.length >= 90 || veryBad) && !world.isStreaming() && now - lastQChange > (veryBad ? 2000 : 4000)) {
+          const sorted = [...frameMs].sort((a, b) => a - b);
+          const avg = sorted[Math.floor(sorted.length * 0.6)];   // percentil 60: ignora los picos de carga de teselas, solo cuenta la lentitud sostenida
           if (avg > 38 && world.quality < 6) {
             world.setQuality(world.quality + (avg > 55 ? 2 : 1)); perf.setNote(`calidad ${world.quality} (auto ↓: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; frameMs.length = 0;
             if (now - lastUp < 12000) upBackoff = Math.min(240000, upBackoff * 2);          // si al subir volvió a ir lento, espera más antes de intentarlo otra vez
