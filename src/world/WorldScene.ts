@@ -568,11 +568,13 @@ export class WorldScene {
     const NC = 3, SZ = TILE / NC, pos = g.attributes.position, ia = idx.array as Uint16Array | Uint32Array, nT = idx.count / 3;
     const cid = new Uint8Array(nT), counts = new Uint32Array(NC * NC);
     const clampC = (v: number) => (v < 0 ? 0 : v >= NC ? NC - 1 : v);
+    m.updateMatrix();
+    const sx = m.scale.x, sz = m.scale.z, ox = m.position.x, oz = m.position.z;                    // las posiciones del GLB están cuantizadas: el mundo = valor × escala del nodo + posición del nodo
     for (let t0 = 0; t0 < nT; t0 += 60000) {
       const t1 = Math.min(nT, t0 + 60000);
       for (let t = t0; t < t1; t++) {
         const a = ia[t * 3], b = ia[t * 3 + 1], c = ia[t * 3 + 2];
-        const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3, cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+        const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3 * sx + ox, cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3 * sz + oz;
         const k = clampC(Math.floor((cz - z0) / SZ)) * NC + clampC(Math.floor((cx - x0) / SZ));
         cid[t] = k; counts[k]++;
       }
@@ -593,8 +595,9 @@ export class WorldScene {
       cg.boundingBox = new THREE.Box3(new THREE.Vector3(minX, minY, minZ), new THREE.Vector3(maxX, maxY, maxZ));
       const cm = new THREE.Mesh(cg, m.material);
       cm.name = m.name; cm.castShadow = m.castShadow; cm.receiveShadow = m.receiveShadow; cm.renderOrder = m.renderOrder;
+      cm.position.copy(m.position); cm.quaternion.copy(m.quaternion); cm.scale.copy(m.scale);   // misma transformación que la malla original (sin esto los trozos quedaban de 1 m)
       parent.add(cm);
-      (lt.chunks ??= []).push({ mesh: cm, cx: ctr.x, cz: ctr.z, r: rad, detail: m.name === 'Detail' });
+      (lt.chunks ??= []).push({ mesh: cm, cx: ctr.x * sx + ox, cz: ctr.z * sz + oz, r: rad * Math.max(sx, m.scale.y, sz), detail: m.name === 'Detail' });
     }
     parent.remove(m);
     if (m === lt.detail) lt.detail = undefined;
