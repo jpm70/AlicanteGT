@@ -638,6 +638,16 @@ export function createSportsCar(
     exhParticles.push({ mesh, mat, age: 1, life: 0.7, vx: 0, vy: 0, vz: 0 });
   }
   const EXH_X = [-0.4, -0.26, 0.26, 0.4];
+  // llamaradas (petardeo) al soltar el acelerador a alta velocidad: fogonazo naranja corto en cada tubo
+  const flameMat = track(new THREE.MeshBasicMaterial({ map: smokeTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xff8a2a }));
+  const flames: DriftParticle[] = [];
+  for (let i = 0; i < 8; i++) {
+    const mat = flameMat.clone(); track(mat);
+    const mesh = new THREE.Mesh(exhGeo, mat);
+    mesh.visible = false; root.add(mesh);
+    flames.push({ mesh, mat, age: 1, life: 0.14, vx: 0, vy: 0, vz: 0 });
+  }
+  let prevThr = 0, popCool = 0, flameIdx = 0;
   let exhIdx = 0, exhTimer = 0, exhTip = 0;
   let paintHex = initialPaint.hex;
   const dullColor = new THREE.Color();
@@ -721,6 +731,26 @@ export function createSportsCar(
 
     // 4c. Humo de escape (no en vista de cabina)
     const thr = state.throttleK ?? 0;
+    popCool = Math.max(0, popCool - dt);
+    if (bodyVisible && popCool <= 0 && prevThr > 0.6 && thr < 0.25 && state.speedKmh > 70) {
+      popCool = 0.35 + Math.random() * 0.3;
+      for (const ex of EXH_X) if (Math.random() < 0.7) {
+        const f = flames[flameIdx]; flameIdx = (flameIdx + 1) % flames.length;
+        f.age = 0; f.life = 0.09 + Math.random() * 0.08;
+        f.mesh.position.set(ex, 0.31, 2.42); f.mesh.scale.setScalar(0.32); f.mesh.visible = true;
+        f.vx = (Math.random() - 0.5) * 0.3; f.vy = 0.05; f.vz = 1.2 + Math.random() * 0.8;
+      }
+    }
+    prevThr = thr;
+    for (const f of flames) {
+      if (!f.mesh.visible) continue;
+      f.age += dt;
+      if (f.age >= f.life) { f.mesh.visible = false; continue; }
+      const t = f.age / f.life;
+      f.mesh.position.x += f.vx * dt; f.mesh.position.y += f.vy * dt; f.mesh.position.z += f.vz * dt;
+      f.mesh.scale.setScalar(0.32 + t * 0.55);
+      f.mat.opacity = Math.min(1, (1 - t) * 1.4);
+    }
     if (bodyVisible) {
       exhTimer += dt;
       if (exhTimer > 0.2 - thr * 0.13) {

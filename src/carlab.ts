@@ -35,6 +35,10 @@ ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground)
 if ((variant as string) === 'player') {                                   // ?v=player: el coche del jugador (su morro mira a -z: se gira para que mire a +z como los del tráfico)
   const rig = createSportsCar(CAR_PAINT_PRESETS[0], night ? 'night' : 'day');
   rig.root.rotation.y = Math.PI; scene.add(rig.root);
+  if (q.get('pop') === '1') {                                              // &pop=1: simula soltar el acelerador a 120 km/h para ver el petardeo
+    const st = (thr: number) => ({ throttleK: thr, speedKmh: 120, speedMps: 33, steerAngleRad: 0, wheelSpinRad: 0, bodyPitchRad: 0, bodyRollRad: 0, brakeIntensity: 0, driftIntensity: 0, driftSlipRad: 0, damage: 0 }) as never;
+    rig.updateFromState(st(1), 0.05); rig.updateFromState(st(0), 0.03);
+  }
 } else {
   const lib = new VehicleLib();
   const set = lib.makeSet(variant, 1, false);
@@ -55,6 +59,9 @@ const cams: { pos: [number, number, number]; look: [number, number, number] }[] 
 if ((variant as string) === 'player' && q.get('front') === '1') cams.splice(0, 4,                  // &front=1: cuatro vistas del morro
   { pos: [2.6, 0.9, 5.0], look: [0, 0.5, 2.0] }, { pos: [0, 0.8, 6.4], look: [0, 0.5, 2.0] },
   { pos: [-2.6, 0.7, 4.6], look: [0, 0.45, 2.0] }, { pos: [0.01, 5.2, 4.2], look: [0, 0.4, 2.0] });
+if ((variant as string) === 'player' && q.get('rear') === '1') cams.splice(0, 4,                   // &rear=1: cuatro vistas de la cola
+  { pos: [1.8, 0.8, -5.0], look: [0, 0.4, -2.2] }, { pos: [0, 0.7, -6.4], look: [0, 0.4, -2.2] },
+  { pos: [-1.8, 0.6, -4.4], look: [0, 0.4, -2.2] }, { pos: [0.01, 5.0, -4.2], look: [0, 0.4, -2.2] });
 const W = innerWidth / 2, H = innerHeight / 2;
 const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 100);
 renderer.setScissorTest(true);
