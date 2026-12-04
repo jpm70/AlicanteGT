@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-import { buildSignCells, CELL_AMB, CELL_BADGE, CELL_CHECK, CELL_GOIR, CELL_LIFE, CELL_LOGO, CELL_POL, CELL_STAR, CELL_SVA, CELL_WHEEL, createSignAtlas, SIGN_COLS, type CellSpec } from './busSigns';
+import { buildSignCells, CELL_AMB, CELL_BADGE, CELL_BOM, CELL_BOMC, CELL_CHECK, CELL_GOIR, CELL_LIFE, CELL_LOGO, CELL_POL, CELL_STAR, CELL_SVA, CELL_WHEEL, createSignAtlas, SIGN_COLS, type CellSpec } from './busSigns';
 export type VariantId = 'sedan' | 'hatch' | 'suv' | 'van' | 'taxi' | 'bus' | 'police' | 'ambulance' | 'fire' | 'minivan' | 'pickup' | 'box' | 'moto';
 export const VARIANT_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'police', 'ambulance', 'fire', 'minivan', 'pickup', 'box', 'moto'];
 /** Variantes que circulan (las de emergencia solo se aparcan junto a sus edificios). */
@@ -136,7 +136,7 @@ interface Spec {
   /** barra de luces en el techo, franja lateral de color y escalera (emergencias) */
   lightBar?: boolean; stripe?: number[]; ladder?: boolean;
   /** librea con rótulos y franjas de la Policía Local de Alicante o de ambulancia (SVA) */
-  livery?: 'police' | 'ambulance';
+  livery?: 'police' | 'ambulance' | 'fire';
 }
 
 const SPECS: Record<VariantId, Spec> = {
@@ -198,7 +198,7 @@ SPECS.fire = {
   st: [[-4.6, 1.2, 0.5, 2.9], [-4.4, 1.25, 0.4, 3.1], [-3.0, 1.25, 0.4, 3.15], [3.0, 1.25, 0.4, 3.15], [3.8, 1.2, 0.45, 2.9], [4.5, 1.0, 0.5, 2.3]],
   cab: [[1.6, 2.9, 4.3, 1.2], [2.2, 3.0, 4.2, 1.15], [2.75, 3.15, 4.0, 1.05]],
   wheelZ: [-2.8, 2.9], wheelR: 0.55, track: 1.1, hwMid: 1.25, doors: [2.6], front: 4.6, rear: -4.6, headY: 0.9, tailY: 1.2, plateY: 0.8, mirrorZ: 3.9, mirrorY: 2.0,
-  van: true, lightBar: true, stripe: [0.95, 0.95, 0.9], ladder: true,
+  van: true, lightBar: true, ladder: true, livery: 'fire',
 };
 
 interface VariantGeo {
@@ -294,6 +294,15 @@ function buildCarPlates(sp: Spec): THREE.BufferGeometry {
     }
     P.push(atlasPlane(0.92, 0.23, 0.25, 0.75, CELL_AMB, (g) => g.rotateY(Math.PI).translate(0, 1.7, sp.rear - 0.03)));                // rótulo en la puerta trasera
     for (const sx of [-1, 1]) P.push(atlasPlane(0.5, 0.5, 0.4375, 0.5625, CELL_LIFE, (g) => g.rotateY(Math.PI).translate(sx * 0.42, 1.3, sp.rear - 0.035)));
+  }
+  else if (sp.livery === 'fire') {                                                                   // bomberos: BOMBEROS grande en el costado del cuerpo, consorcio en la cabina y rótulo trasero
+    const hw = sp.hwMid + 0.026;
+    for (const sx of [1, -1]) {
+      const ry = sx * Math.PI / 2;
+      P.push(atlasPlane(2.4, 0.6, 0.25, 0.75, CELL_BOM, (g) => g.rotateY(ry).translate(sx * hw, 1.95, -1.6)));
+      P.push(atlasPlane(1.15, 0.29, 0.25, 0.75, CELL_BOMC, (g) => g.rotateY(ry).translate(sx * hw, 1.95, 3.0)));
+    }
+    P.push(atlasPlane(1.7, 0.42, 0.25, 0.75, CELL_BOM, (g) => g.rotateY(Math.PI).translate(0, 2.0, sp.rear - 0.03)));
   }
   P.push(atlasPlane(0.44, 0.1, 0.25, 0.75, -3, (g) => g.translate(0, 0.46, sp.front + 0.037)));
   P.push(atlasPlane(0.44, 0.1, 0.25, 0.75, -3, (g) => g.rotateY(Math.PI).translate(0, sp.plateY, sp.rear - 0.022)));
@@ -541,6 +550,20 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     trim.push(colorVerts(flatBox(1.7, 0.24, 0.02, 0, 1.7, sp.rear - 0.012), RED));                       // banda trasera
     trim.push(colorVerts(flatBox(1.8, 0.22, 0.02, 0, 0.55, sp.rear - 0.012), [0.04, 0.04, 0.045]));      // parachoques trasero negro
     trim.push(colorVerts(flatBox(1.8, 0.22, 0.02, 0, 0.5, sp.front + 0.012), [0.04, 0.04, 0.045]));
+  }
+  if (sp.livery === 'fire') {                                                                           // bomberos: banda blanca reflectante con ajedrezado rojo/amarillo, faldón gris, chasis negro
+    const hwF = sp.hwMid + 0.012;
+    for (const sx of [-1, 1]) {
+      trim.push(colorVerts(flatBox(0.02, 0.2, 8.6, sx * hwF, 1.25, 0.0), [0.92, 0.92, 0.88]));          // banda blanca
+      trim.push(colorVerts(flatBox(0.02, 0.07, 8.6, sx * hwF, 1.08, 0.0), [0.95, 0.75, 0.02]));         // filete amarillo reflectante
+      trim.push(colorVerts(flatBox(0.02, 0.35, 8.9, sx * hwF, 0.62, 0.0), [0.12, 0.12, 0.13]));          // faldón oscuro
+      for (let k = 0; k < 8; k++) trim.push(colorVerts(flatBox(0.022, 0.2, 0.34, sx * hwF, 1.25, -4.0 + k * 1.1 + 0.3), [0.72, 0.05, 0.05]));   // marcas rojas de la banda
+    }
+    for (let k = 0; k < 6; k++) {                                                                       // rótulo trasero: chevrones rojos y blancos
+      trim.push(colorVerts(flatBox(1.6, 0.18, 0.02, 0, 0.9 + k * 0.0, sp.rear - 0.012), k % 2 ? [0.92, 0.92, 0.88] : [0.72, 0.05, 0.05]));
+      break;
+    }
+    trim.push(colorVerts(flatBox(1.5, 0.2, 0.02, 0, 0.7, sp.front + 0.012), [0.1, 0.1, 0.11]));
   }
   if (sp.stripe) {                                                                                      // franja lateral
     const zc = sp.van ? 0.4 : -0.1, ln = id === 'fire' ? 6.4 : sp.van ? 3.8 : 2.4;
