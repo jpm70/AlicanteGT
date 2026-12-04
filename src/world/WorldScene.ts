@@ -569,7 +569,7 @@ export class WorldScene {
       }
       lt.group.add(gltf.scene);
       await nextFrame();                                // el trabajo de una tesela se reparte en varios fotogramas para no dar tirones
-      this.addTrees(lt, (col.trees ?? []) as [number, number, number][]);
+      this.addTrees(lt, (col.trees ?? []) as [number, number, number, number?][]);
       this.addLamps(lt, (col.lamps ?? []) as [number, number, number, number?][]);
       await nextFrame();
       const first = this.tiles.size === 0 && this.revealQueue.length === 0;                       // la primera tesela se muestra entera (se ve bajo la pantalla de carga); las demás, escalonadas
@@ -1111,10 +1111,10 @@ export class WorldScene {
   private leafMaterial(): THREE.MeshStandardMaterial { return (this.leafMat ??= createFoliageMaterial()); }
 
   /** Reparte los árboles de la tesela en una rejilla 3×3 (~333 m) y crea mallas instanciadas por trozo: así se descartan por cámara y por distancia y cada trozo elige su nivel de detalle. */
-  private addTrees(lt: LoadedTile, trees: [number, number, number][]) {
+  private addTrees(lt: LoadedTile, trees: [number, number, number, number?][]) {
     const [a, b] = lt.key.split('_').map(Number);
     const x0 = a * TILE, z0 = b * TILE, NC = 3, SZ = TILE / NC;
-    const groups: [number, number, number][][] = Array.from({ length: NC * NC }, () => []);
+    const groups: [number, number, number, number?][][] = Array.from({ length: NC * NC }, () => []);
     const cl = (v: number) => (v < 0 ? 0 : v >= NC ? NC - 1 : v);
     for (const t of trees) groups[cl(Math.floor((t[1] - z0) / SZ)) * NC + cl(Math.floor((t[0] - x0) / SZ))].push(t);
     groups.forEach((g, k) => { if (g.length) this.addTreesGroup(lt, g, x0 + ((k % NC) + 0.5) * SZ, z0 + (Math.floor(k / NC) + 0.5) * SZ, SZ * 0.72); });
@@ -1133,7 +1133,7 @@ export class WorldScene {
     });
   }
 
-  private addTreesGroup(lt: LoadedTile, trees: [number, number, number][], cx: number, cz: number, r: number) {
+  private addTreesGroup(lt: LoadedTile, trees: [number, number, number, number?][], cx: number, cz: number, r: number) {
     const palms = trees.filter((t) => t[2] === 1);
     const broad = trees.filter((t) => t[2] === 0);
     const m = new THREE.Matrix4();
@@ -1155,7 +1155,15 @@ export class WorldScene {
     const bt = mk(trunkGeo, trunkMat, broad.length, true);
     const bc = mk(this.leafCrownGeometry(), leafMat, broad.length, true);
     (lt.lod ??= []).push({ ims: [bt, bc], hi: [trunkGeo, this.leafCrownGeometry()], lo: [trunkGeoLo, this.leafCrownGeometryLo()], near: true, cx, cz, r });
-    broad.forEach(([x, z], i) => {
+    broad.forEach(([x, z, , crownD], i) => {
+      if (crownD) {                                                                                               // árbol monumental (ficus de la estación): copa ancha y achatada, tronco grueso
+        const yb = heightAt(x, z), S = crownD / 5, H = Math.max(9, crownD * 0.75);
+        m.compose(new THREE.Vector3(x, yb + (H * 0.34) / 2, z), q, new THREE.Vector3(S * 0.28, (H * 0.34) / 2.6, S * 0.28)); bt.setMatrixAt(i, m);
+        const rq0 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ((i * 53) % 100) / 100 * 6.28);
+        m.compose(new THREE.Vector3(x, yb + H * 0.62, z), rq0, new THREE.Vector3(S, S * 0.62, S)); bc.setMatrixAt(i, m);
+        bc.setColorAt(i, new THREE.Color(0.62, 0.8, 0.58));
+        return;
+      }
       const sc = 0.8 + ((i * 37) % 10) / 25;
       const y = heightAt(x, z);
       const sp = (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1, spc = sp < 0 ? sp + 1 : sp;               // especie según la posición: ciprés/ficus alto y estrecho, ficus ancho, naranjo bajo o árbol común
@@ -1182,7 +1190,7 @@ export class WorldScene {
     const dir = new THREE.Vector3();
     const tint = new THREE.Color();
     const planting = (
-      list: [number, number, number][],
+      list: [number, number, number, number?][],
       trunkIM: THREE.InstancedMesh, crownIM: THREE.InstancedMesh, bulbIM: THREE.InstancedMesh, skirtIM: THREE.InstancedMesh | null,
       hMin: number, hMax: number, radius: number, crownScale: number
     ) => {
