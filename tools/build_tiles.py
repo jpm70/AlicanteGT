@@ -1157,6 +1157,13 @@ def build_tile(args):
             if e["id"] == LM_STATION: ytop = float(np.percentile(rh, 25)) + h
             if e["id"] == LM_MALL: ytop = float(np.percentile(rh, 75)) + h                                                   # edificio grande en ladera: la cota de cubierta sigue el lado bajo (no un muro de 30 m)
             emit_ring(ext, poly.exterior.is_ccw, st, levels_f, col, ytop)
+            if st in (9, 10) and h >= 30 and not is_lm:                                                                           # torre alta de la Playa de San Juan: remate azul (cuerpo de escalera, cornisa y mástil)
+                _rc = poly.minimum_rotated_rectangle; _q = list(_rc.exterior.coords)[:4]; _e1 = (_q[1][0] - _q[0][0], _q[1][1] - _q[0][1]); _e2 = (_q[2][0] - _q[1][0], _q[2][1] - _q[1][1])
+                _la, _lb = math.hypot(*_e1), math.hypot(*_e2); _an = -math.atan2(_e1[1], _e1[0]); _cc = _rc.centroid; blue = hexrgb(0x1f56a8); bluel = hexrgb(0x4a86d0)
+                lm_parts.append(box_at(_cc.x, _cc.y, ytop, ytop + 0.7, _la + 0.8, _lb + 0.8, _an, bluel))
+                lm_parts.append(box_at(_cc.x, _cc.y, ytop + 0.7, ytop + 4.2, max(2.0, _la * 0.55), max(2.0, _lb * 0.55), _an, blue))
+                lm_parts.append(box_at(_cc.x, _cc.y, ytop + 4.2, ytop + 4.6, max(2.0, _la * 0.55) + 0.6, max(2.0, _lb * 0.55) + 0.6, _an, bluel))
+                lm_parts.append(box_at(_cc.x, _cc.y, ytop + 4.6, ytop + 9.0, 0.15, 0.15, _an, blue))
             if not is_lm and h >= 5.0: facade_details(ext, poly.exterior.is_ccw, levels_f, seed + pi)
             for hole in poly.interiors:
                 emit_ring(list(hole.coords), not hole.is_ccw, st, levels_f, col, ytop)
@@ -1526,6 +1533,16 @@ def build_tile(args):
                             for b_ in (-2.0, 2.0): bparts.append(box_at(pcx + fx_ * a_ + nx2 * b_, pcz + fz_ * a_ + nz2 * b_, pg_, pg_ + 2.7, 0.25, 0.25, ang_, wood))   # postes
                         for b_ in (-2.0, 2.0): bparts.append(box_at(pcx + nx2 * b_, pcz + nz2 * b_, pg_ + 2.7, pg_ + 2.9, 6.6, 0.22, ang_, wood))                  # vigas
                         for t2_ in range(-5, 6): bparts.append(box_at(pcx + fx_ * t2_ * 0.55, pcz + fz_ * t2_ * 0.55, pg_ + 2.9, pg_ + 3.0, 4.6, 0.14, angn, wood))  # listones
+                if key_ % 23 == 11:                                                                                                                # quiosco de la playa con mural pintado (olas, sol y palmeras)
+                    kcx, kcz = cx_ + nx2 * sd * (wr_ / 2 + 11.5), cz_ + nz2 * sd * (wr_ / 2 + 11.5); kg_ = float(hf(kcx, kcz))
+                    if kg_ > 0.3 and (roads_t.is_empty or roads_t.distance(Point(kcx, kcz)) > 3.0):
+                        bparts.append(box_at(kcx, kcz, kg_, kg_ + 0.25, 4.6, 3.0, ang_, hexrgb(0x8a8f96)))
+                        bparts.append(box_at(kcx, kcz, kg_ + 0.25, kg_ + 2.9, 4.2, 2.6, ang_, hexrgb(0xf2ece0)))
+                        bparts.append(box_at(kcx, kcz, kg_ + 2.9, kg_ + 3.15, 5.0, 3.4, ang_, hexrgb(0x2f6fb5)))
+                        for sg_k in (-1, 1):                                                                                                       # mural en las dos caras largas: franjas de mar, sol y palmera
+                            mx_, mz_ = kcx + nx2 * sg_k * 1.33, kcz + nz2 * sg_k * 1.33
+                            for mi_, (ma_, mc_, my0, my1, mw_) in enumerate(((0.0, 0x1b7fc4, 0.4, 1.0, 3.9), (0.0, 0x39b4d8, 1.0, 1.6, 3.9), (0.0, 0xf6c445, 1.6, 2.5, 1.2), (-1.4, 0xf08a3c, 1.6, 2.5, 0.9), (1.3, 0x2e9b4d, 1.0, 2.6, 0.5))):
+                                bparts.append(box_at(mx_ + fx_ * ma_, mz_ + fz_ * ma_, kg_ + 0.25 + my0, kg_ + 0.25 + my1, mw_, 0.06, ang_, hexrgb(mc_)))
                 if key_ % 14 == 7:                                                                                                                 # terraza de bar: mesas, sillas naranjas y rojas, sombrilla y gente sentada
                     tcx, tcz = cx_ + nx2 * sd * (wr_ / 2 + 8.0), cz_ + nz2 * sd * (wr_ / 2 + 8.0)
                     for ti_, ta_ in enumerate((-2.6, 0.0, 2.6)):
