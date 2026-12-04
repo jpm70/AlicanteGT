@@ -70,16 +70,77 @@ function goods(c: Ctx, x: number, y: number, w: number, h: number, kind: 'ropa' 
     for (let i = 0; i < 9; i++) { c.fillStyle = i % 3 ? '#cfd3da' : '#222730'; c.fillRect(x + 8 + i * ((w - 16) / 9), y + h * 0.66, (w - 16) / 9 - 4, h * 0.14); }   // móviles y cajas
     c.fillStyle = '#ffd34d'; c.fillRect(x + 6, y + 4, w - 12, 3);                              // tira de luz
   } else {
-    c.fillStyle = '#efe9d8'; c.fillRect(x, y, w, h);
-    for (let row = 0; row < 3; row++) {                                                        // estanterías de productos
-      const sy = y + 10 + row * (h * 0.27);
-      c.fillStyle = '#9a8f78'; c.fillRect(x, sy + h * 0.2, w, 3);
-      for (let i = 0; i < Math.floor(w / 11); i++) { c.fillStyle = pick(); c.fillRect(x + 3 + i * 11, sy + h * 0.2 - 12 - r() * 6, 8, 12 + r() * 6); }
+    // tienda de alimentación: trastienda cálida, tres baldas con productos de silueta reconocible y fruta en cajas abajo
+    const bg = c.createLinearGradient(x, y, x, y + h); bg.addColorStop(0, '#f4ecd6'); bg.addColorStop(1, '#d9ccab');
+    c.fillStyle = bg; c.fillRect(x, y, w, h);
+    c.fillStyle = 'rgba(255,255,255,0.55)'; c.fillRect(x, y, w, 5);                            // luz de techo
+    const ink = (col: string, a: number) => { c.fillStyle = col; c.globalAlpha = a; };
+    const rr = (px: number, py: number, pw: number, ph: number, rad: number) => { c.beginPath(); c.moveTo(px + rad, py); c.arcTo(px + pw, py, px + pw, py + ph, rad); c.arcTo(px + pw, py + ph, px, py + ph, rad); c.arcTo(px, py + ph, px, py, rad); c.arcTo(px, py, px + pw, py, rad); c.closePath(); c.fill(); };
+    const bottle = (px: number, by: number, bh: number, col: string, lab: string) => {          // botella: cuerpo, hombros, cuello, tapón y etiqueta
+      c.fillStyle = col; rr(px, by - bh, 11, bh * 0.66, 3); c.fillRect(px + 3.5, by - bh - 9, 4, 11);
+      c.fillStyle = '#2b2b30'; c.fillRect(px + 3, by - bh - 11, 5, 3);
+      c.fillStyle = lab; c.fillRect(px + 1, by - bh * 0.46, 9, bh * 0.22);
+      c.fillStyle = 'rgba(255,255,255,0.45)'; c.fillRect(px + 2, by - bh * 0.62, 2, bh * 0.4);
+    };
+    const can = (px: number, by: number, col: string) => {                                       // lata: cilindro con banda blanca y tapa metálica
+      c.fillStyle = col; c.fillRect(px, by - 17, 12, 17);
+      c.fillStyle = '#e9eaec'; c.fillRect(px, by - 11, 12, 5);
+      c.fillStyle = '#b9bcc2'; c.fillRect(px, by - 18, 12, 2); c.fillRect(px, by - 2, 12, 2);
+      c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(px + 2, by - 16, 2, 14);
+    };
+    const box = (px: number, by: number, bw: number, bh: number, col: string) => {                // caja (cereales, galletas): lateral oscuro, ventana y logo
+      c.fillStyle = col; c.fillRect(px, by - bh, bw, bh);
+      c.fillStyle = 'rgba(0,0,0,0.22)'; c.fillRect(px + bw - 4, by - bh, 4, bh);
+      c.fillStyle = '#fff6df'; c.fillRect(px + 3, by - bh * 0.72, bw - 10, bh * 0.34);
+      c.fillStyle = col; c.beginPath(); c.arc(px + bw * 0.42, by - bh * 0.55, Math.min(bw, bh) * 0.11, 0, Math.PI * 2); c.fill();
+    };
+    const jar = (px: number, by: number, col: string) => {                                       // tarro con tapa y etiqueta
+      c.fillStyle = col; rr(px, by - 15, 12, 15, 3);
+      c.fillStyle = '#c9a14a'; c.fillRect(px - 0.5, by - 19, 13, 5);
+      c.fillStyle = '#fff6df'; c.fillRect(px + 1.5, by - 11, 9, 6);
+    };
+    const bag = (px: number, by: number, col: string) => {                                       // bolsa (harina, arroz, pasta)
+      c.fillStyle = col; c.beginPath(); c.moveTo(px, by); c.lineTo(px + 1, by - 22); c.lineTo(px + 7, by - 24); c.lineTo(px + 13, by - 22); c.lineTo(px + 14, by); c.closePath(); c.fill();
+      c.fillStyle = '#fff6df'; c.fillRect(px + 3, by - 15, 8, 8);
+    };
+    const shelves = [y + h * 0.27, y + h * 0.5, y + h * 0.72];
+    const cols = ['#b84a3a', '#2d4f8c', '#e4c04a', '#3a7d5a', '#8a3a6a', '#e08a2b'];
+    shelves.forEach((by, row) => {
+      c.fillStyle = '#8e7a58'; c.fillRect(x, by, w, 4);                                            // balda
+      c.fillStyle = 'rgba(0,0,0,0.18)'; c.fillRect(x, by + 4, w, 3);                               // sombra bajo la balda
+      let px = x + 5;
+      while (px < x + w - 22) {
+        const k = Math.floor(r() * 4), n = 2 + Math.floor(r() * 3), col = cols[Math.floor(r() * cols.length)];
+        for (let q = 0; q < n && px < x + w - 18; q++) {
+          if (row === 0) { bottle(px, by, 24 + Math.floor(r() * 5), k % 2 ? '#5b7a2e' : '#7a1f2b', '#f1e6c8'); px += 14; }
+          else if (row === 1) { if (k < 2) { can(px, by, col); px += 14; } else { jar(px, by, col); px += 15; } }
+          else { if (k < 2) { box(px, by, 17, 26, col); px += 19; } else { bag(px, by, col); px += 17; } }
+        }
+        px += 5;
+      }
+    });
+    c.fillStyle = '#7a5a36'; c.fillRect(x, y + h * 0.78, w, h * 0.22);                         // cajas de fruta
+    c.fillStyle = '#5e4326'; for (let i = 0; i < 4; i++) c.fillRect(x + i * (w / 3.2) + 2, y + h * 0.78, 3, h * 0.22);
+    const fruit = ['#cf3a2e', '#ee8a1e', '#d6c63a', '#6aa84f', '#cf3a2e'];
+    for (let i = 0; i < Math.floor(w / 15); i++) {
+      const fx = x + 8 + i * 15, fy = y + h * 0.83, fc = fruit[(i * 3 + Math.floor(r() * 2)) % fruit.length];
+      c.fillStyle = fc; c.beginPath(); c.arc(fx, fy, 6.2, 0, Math.PI * 2); c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.55)'; c.beginPath(); c.arc(fx - 2, fy - 2, 1.8, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#3d6b2a'; c.fillRect(fx - 0.5, fy - 8, 1.5, 3);
     }
-    c.fillStyle = '#7a5a36'; c.fillRect(x, y + h * 0.82, w, h * 0.18);                         // cajas de fruta
-    for (let i = 0; i < Math.floor(w / 18); i++) { c.fillStyle = i % 2 ? '#e8892b' : '#6aa84f'; c.beginPath(); c.arc(x + 9 + i * 18, y + h * 0.86, 6, 0, Math.PI * 2); c.fill(); }
-    c.fillStyle = '#fff'; for (let i = 0; i < 5; i++) c.fillRect(x + 8 + i * (w / 5.3), y + h * 0.74, 12, 5);      // carteles de precio
+    c.fillStyle = '#e8c840'; for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(x + w * (0.2 + 0.3 * i), y + h * 0.93, 9, Math.PI * 1.1, Math.PI * 1.9); c.lineTo(x + w * (0.2 + 0.3 * i), y + h * 0.93); c.fill(); }   // plátanos
+    for (let i = 0; i < 5; i++) {                                                                  // carteles de precio: etiqueta amarilla con cifra roja
+      const tx = x + 10 + i * (w / 5.1), ty = y + h * 0.7 + (i % 2) * 3;
+      c.fillStyle = '#ffd84a'; c.fillRect(tx, ty, 15, 9); c.fillStyle = '#c0261c'; c.fillRect(tx + 2, ty + 2, 5, 5); c.fillRect(tx + 9, ty + 3, 4, 3);
+    }
+    c.globalAlpha = 1; ink('#000', 1);
   }
+  // reflejo de cristal sobre cualquier mercancía: haz diagonal claro y velo superior
+  const gl = c.createLinearGradient(x, y, x, y + h * 0.5); gl.addColorStop(0, 'rgba(255,255,255,0.18)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = gl; c.fillRect(x, y, w, h * 0.5);
+  c.fillStyle = 'rgba(255,255,255,0.10)';
+  c.beginPath(); c.moveTo(x + w * 0.12, y); c.lineTo(x + w * 0.3, y); c.lineTo(x + w * 0.1, y + h); c.lineTo(x - w * 0.08, y + h); c.closePath(); c.fill();
+  c.beginPath(); c.moveTo(x + w * 0.42, y); c.lineTo(x + w * 0.5, y); c.lineTo(x + w * 0.3, y + h); c.lineTo(x + w * 0.22, y + h); c.closePath(); c.fill();
   c.restore();
 }
 
