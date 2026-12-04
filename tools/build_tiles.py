@@ -1461,6 +1461,7 @@ def build_tile(args):
                     def _quad(off, w_, col):
                         a1 = (cx_ - fx_ * ln_ / 2 + nx2 * (off - w_ / 2), cz_ - fz_ * ln_ / 2 + nz2 * (off - w_ / 2)); a2 = (cx_ + fx_ * ln_ / 2 + nx2 * (off - w_ / 2), cz_ + fz_ * ln_ / 2 + nz2 * (off - w_ / 2))
                         b2 = (cx_ + fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ + fz_ * ln_ / 2 + nz2 * (off + w_ / 2)); b1 = (cx_ - fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ - fz_ * ln_ / 2 + nz2 * (off + w_ / 2))
+                        if not roads_t.is_empty and roads_t.intersects(Polygon([a1, a2, b2, b1]).buffer(-0.35)): return                      # el paseo no cruza calles laterales ni rotondas: el baldosín no se pinta sobre el asfalto
                         det.quad([(a1[0], float(hf(*a1)) + 0.1, a1[1]), (a2[0], float(hf(*a2)) + 0.1, a2[1]), (b2[0], float(hf(*b2)) + 0.1, b2[1]), (b1[0], float(hf(*b1)) + 0.1, b1[1])], (0.0, 1.0, 0.0), col)
                     _quad(0.0, wd, [212, 198, 176, 255])                                                                                       # paseo de baldosa
                     if wd >= 7.0:
