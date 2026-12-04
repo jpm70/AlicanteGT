@@ -44,10 +44,10 @@ const SPEED: Record<string, number> = { trunk: 15, primary: 13, secondary: 11.5,
 const MAX_AGENTS = 56;
 const TARGET_AGENTS = 16;
 /** Capacidad de cada variante en circulación. */
-const CAP: Record<VariantId, number> = { sedan: 40, hatch: 40, suv: 40, van: 16, taxi: 16, bus: 8, police: 0, ambulance: 0, fire: 0, minivan: 14, pickup: 10, box: 10, moto: 24 };
+const CAP: Record<VariantId, number> = { sedan: 40, hatch: 40, suv: 40, van: 16, taxi: 16, bus: 8, police: 0, ambulance: 0, fire: 0, minivan: 14, pickup: 10, box: 10, moto: 24, tow: 0 };
 /** Vehículos de emergencia aparcados junto a comisarías, bomberos y hospitales: [x, z, yaw, tipo (0 policía, 1 ambulancia, 2 bomberos, 3 autobús de estación)]. */
 export type SpecialRec = number[];
-const SPECIAL: { v: VariantId; hex: number }[] = [{ v: 'police', hex: 0xf4f4f6 }, { v: 'ambulance', hex: 0xf4f4f0 }, { v: 'fire', hex: 0xc41e1e }, { v: 'bus', hex: 0xf3f3f1 }];
+const SPECIAL: { v: VariantId; hex: number }[] = [{ v: 'police', hex: 0xf4f4f6 }, { v: 'ambulance', hex: 0xf4f4f0 }, { v: 'fire', hex: 0xc41e1e }, { v: 'bus', hex: 0xf3f3f1 }, { v: 'tow', hex: 0xe6b020 }];
 
 /** Coches aparcados: solo se dibujan los que están cerca (el resto de los miles del mapa no cuesta nada). */
 const POOL_R = 150;
@@ -215,11 +215,12 @@ export class Traffic {
     }
     const spSets: CarSet[] = [];
     for (let t = 0; t < SPECIAL.length; t++) {
-      const list = special.filter((r) => r[3] === t);
+      const kindOf = (r: SpecialRec) => (r[3] === 0 && Math.abs(Math.round(r[0] * 7 + r[1] * 3)) % 3 === 0 ? 4 : r[3]);          // de cada tres coches de policía aparcados, uno se sustituye por una grúa municipal
+      const list = special.filter((r) => kindOf(r) === t);
       if (!list.length) continue;
       const set = this.lib.makeSet(SPECIAL[t].v, list.length, true);
       list.forEach(([x, z, yaw], j) => {
-        this.pose(this.tmpM, x, z, Math.sin(yaw), Math.cos(yaw), t >= 2 ? 4 : 1.8);
+        this.pose(this.tmpM, x, z, Math.sin(yaw), Math.cos(yaw), t === 4 ? 2.6 : t >= 2 ? 4 : 1.8);
         set.set(j, this.tmpM, this.tmpC.setHex(SPECIAL[t].hex));
         set.setPlate(j, PLATE0 + (Math.round(x) * 3 + j) % PLATES);
       });

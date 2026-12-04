@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-import { buildSignCells, CELL_AMB, CELL_BADGE, CELL_BOM, CELL_BOMC, CELL_CHECK, CELL_GOIR, CELL_LIFE, CELL_LOGO, CELL_POL, CELL_STAR, CELL_SVA, CELL_WHEEL, createSignAtlas, SIGN_COLS, type CellSpec } from './busSigns';
-export type VariantId = 'sedan' | 'hatch' | 'suv' | 'van' | 'taxi' | 'bus' | 'police' | 'ambulance' | 'fire' | 'minivan' | 'pickup' | 'box' | 'moto';
-export const VARIANT_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'police', 'ambulance', 'fire', 'minivan', 'pickup', 'box', 'moto'];
+import { buildSignCells, CELL_AMB, CELL_BADGE, CELL_BOM, CELL_BOMC, CELL_GRUA, CELL_TAXI, CELL_CHECK, CELL_GOIR, CELL_LIFE, CELL_LOGO, CELL_POL, CELL_STAR, CELL_SVA, CELL_WHEEL, createSignAtlas, SIGN_COLS, type CellSpec } from './busSigns';
+export type VariantId = 'sedan' | 'hatch' | 'suv' | 'van' | 'taxi' | 'bus' | 'police' | 'ambulance' | 'fire' | 'minivan' | 'pickup' | 'box' | 'moto' | 'tow';
+export const VARIANT_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'police', 'ambulance', 'fire', 'minivan', 'pickup', 'box', 'moto', 'tow'];
 /** Variantes que circulan (las de emergencia solo se aparcan junto a sus edificios). */
 export const MOVING_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'minivan', 'pickup', 'box', 'moto'];
 /** Largo aproximado (m) de cada variante: separaciones al seguir y colisiones. */
-export const VARIANT_LEN: Record<VariantId, number> = { sedan: 4.3, hatch: 4.0, suv: 4.55, van: 5.1, taxi: 4.3, bus: 17.8, police: 4.3, ambulance: 5.1, fire: 9.2, minivan: 4.7, pickup: 5.3, box: 5.7, moto: 2.0 };
+export const VARIANT_LEN: Record<VariantId, number> = { sedan: 4.3, hatch: 4.0, suv: 4.55, van: 5.1, taxi: 4.3, bus: 17.8, police: 4.3, ambulance: 5.1, fire: 9.2, minivan: 4.7, pickup: 5.3, box: 5.7, moto: 2.0, tow: 5.3 };
 
 /** Superelipse (esquinas redondeadas) de n puntos con semiejes a, b y exponente e. */
 function squircle(n: number, a: number, b: number, e: number): [number, number][] {
@@ -136,11 +136,11 @@ interface Spec {
   /** barra de luces en el techo, franja lateral de color y escalera (emergencias) */
   lightBar?: boolean; stripe?: number[]; ladder?: boolean;
   /** librea con rótulos y franjas de la Policía Local de Alicante o de ambulancia (SVA) */
-  livery?: 'police' | 'ambulance' | 'fire';
+  livery?: 'police' | 'ambulance' | 'fire' | 'taxi' | 'tow';
 }
 
 const SPECS: Record<VariantId, Spec> = {
-  police: null as unknown as Spec, ambulance: null as unknown as Spec, fire: null as unknown as Spec, moto: null as unknown as Spec,
+  tow: null as unknown as Spec, police: null as unknown as Spec, ambulance: null as unknown as Spec, fire: null as unknown as Spec, moto: null as unknown as Spec,
   // monovolumen (tipo Renault Espace / Citroën Berlingo): techo alto y cabina larga
   minivan: {
     st: [[-2.35, 0.7, 0.46, 1.0], [-2.25, 0.86, 0.38, 1.18], [-1.9, 0.94, 0.34, 1.24], [-0.8, 0.96, 0.32, 1.2], [0.5, 0.96, 0.32, 1.12], [1.4, 0.93, 0.34, 1.0], [2.0, 0.86, 0.38, 0.88], [2.35, 0.74, 0.44, 0.78]],
@@ -182,7 +182,7 @@ const SPECS: Record<VariantId, Spec> = {
   taxi: {
     st: [[-2.15, 0.62, 0.42, 0.8], [-2.05, 0.78, 0.34, 0.93], [-1.75, 0.87, 0.3, 0.99], [-1.0, 0.9, 0.27, 0.99], [0.0, 0.91, 0.27, 0.96], [0.9, 0.9, 0.27, 0.94], [1.5, 0.87, 0.28, 0.88], [1.95, 0.8, 0.32, 0.77], [2.15, 0.66, 0.4, 0.64]],
     cab: [[0.94, -1.78, 0.98, 0.79], [1.1, -1.66, 0.72, 0.75], [1.28, -1.5, 0.42, 0.7], [1.42, -1.32, 0.18, 0.63], [1.45, -1.28, 0.12, 0.6]],
-    wheelZ: [-1.38, 1.36], wheelR: 0.33, track: 0.84, hwMid: 0.91, doors: [0.35, -0.55], front: 2.15, rear: -2.15, headY: 0.72, tailY: 0.84, plateY: 0.62, mirrorZ: 0.82, mirrorY: 1.0, roofSign: true,
+    wheelZ: [-1.38, 1.36], wheelR: 0.33, track: 0.84, hwMid: 0.91, doors: [0.35, -0.55], front: 2.15, rear: -2.15, headY: 0.72, tailY: 0.84, plateY: 0.62, mirrorZ: 0.82, mirrorY: 1.0, roofSign: true, livery: 'taxi',
   },
   // autobús urbano articulado (Mercedes Citaro G de Masatusa/SubÚs): 17,8 m, tres ejes, fuelle entre los dos cuerpos
   bus: {
@@ -193,6 +193,7 @@ const SPECS: Record<VariantId, Spec> = {
 };
 
 SPECS.police = { ...SPECS.sedan, lightBar: true, livery: 'police' };
+SPECS.tow = { ...SPECS.pickup, lightBar: true, livery: 'tow' };
 SPECS.ambulance = { ...SPECS.van, lightBar: true, livery: 'ambulance' };
 SPECS.fire = {
   st: [[-4.6, 1.2, 0.5, 2.9], [-4.4, 1.25, 0.4, 3.1], [-3.0, 1.25, 0.4, 3.15], [3.0, 1.25, 0.4, 3.15], [3.8, 1.2, 0.45, 2.9], [4.5, 1.0, 0.5, 2.3]],
@@ -294,6 +295,13 @@ function buildCarPlates(sp: Spec): THREE.BufferGeometry {
     }
     P.push(atlasPlane(0.92, 0.23, 0.25, 0.75, CELL_AMB, (g) => g.rotateY(Math.PI).translate(0, 1.7, sp.rear - 0.03)));                // rótulo en la puerta trasera
     for (const sx of [-1, 1]) P.push(atlasPlane(0.5, 0.5, 0.4375, 0.5625, CELL_LIFE, (g) => g.rotateY(Math.PI).translate(sx * 0.42, 1.3, sp.rear - 0.035)));
+  }
+  else if (sp.livery === 'taxi') {                                                                   // taxi: rótulo verde en las puertas
+    const hw = sp.hwMid + 0.026;
+    for (const sx of [1, -1]) P.push(atlasPlane(0.9, 0.225, 0.25, 0.75, CELL_TAXI, (g) => g.rotateY(sx * Math.PI / 2).translate(sx * hw, 0.62, -0.1)));
+  } else if (sp.livery === 'tow') {                                                                  // grúa municipal: rótulo en la puerta de la cabina
+    const hw = sp.hwMid + 0.026;
+    for (const sx of [1, -1]) P.push(atlasPlane(0.95, 0.24, 0.25, 0.75, CELL_GRUA, (g) => g.rotateY(sx * Math.PI / 2).translate(sx * hw, 0.7, 0.45)));
   }
   else if (sp.livery === 'fire') {                                                                   // bomberos: BOMBEROS grande en el costado del cuerpo, consorcio en la cabina y rótulo trasero
     const hw = sp.hwMid + 0.026;
@@ -471,6 +479,17 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     trim.push(colorVerts(flatBox(hwB * 2 - 0.2, 0.03, zB - zA - 0.1, 0, top + 0.02, zc), [0.03, 0.03, 0.035]));
     trim.push(colorVerts(flatBox(0.9, 0.05, 0.03, 0, top + 0.18, zA - 0.045), [0.03, 0.03, 0.035]));         // manilla del portón
   }
+  if (id === 'tow') {                                                                                   // grúa: plataforma plana con barandilla, cabrestante y franjas negras y amarillas en la trasera
+    const zA = sp.rear + 0.05, zB = sp.cab[0][1] - 0.1, zc = (zA + zB) / 2, top = bodyTop(zc), hwB = bodyX(zc, top - 0.1);
+    trim.push(colorVerts(flatBox(hwB * 2 - 0.06, 0.1, zB - zA, 0, top + 0.1, zc), [0.2, 0.2, 0.22]));       // plataforma
+    for (const sx of [-1, 1]) trim.push(colorVerts(flatBox(0.06, 0.12, zB - zA, sx * (hwB - 0.05), top + 0.2, zc), [0.9, 0.62, 0.05]));   // largueros
+    trim.push(colorVerts(flatBox(hwB * 2 - 0.2, 0.5, 0.08, 0, top + 0.4, zB - 0.05), [0.14, 0.14, 0.16]));   // cabecero
+    trim.push(colorVerts(flatBox(0.34, 0.2, 0.24, 0, top + 0.25, zB - 0.3), [0.5, 0.5, 0.52]));             // cabrestante
+    for (let k = 0; k < 6; k++) trim.push(colorVerts(flatBox(0.22, 0.14, 0.02, -0.6 + k * 0.24, top + 0.1, zA - 0.012), k % 2 ? [0.9, 0.62, 0.05] : [0.04, 0.04, 0.05]));
+  }
+  if (sp.livery === 'taxi') {                                                                           // taxi: banda verde baja en los costados
+    for (const sx of [-1, 1]) trim.push(colorVerts(flatBox(0.02, 0.07, 3.6, sx * (sp.hwMid + 0.01), 0.47, 0), [0.12, 0.54, 0.23]));
+  }
   if (sp.roofSign) {                                                                                   // luz de techo del taxi: caja luminosa con «TAXI» y el número de tarifa (letras de trazos en las caras delantera y trasera)
     const sz = (cabL[1] + cabL[2]) / 2, sy = roofR[0][1] + 0.12, W = 0.72, H = 0.15, D = 0.24;
     for (const sx of [-1, 1]) trim.push(colorVerts(flatBox(0.04, 0.05, 0.12, sx * 0.24, roofR[0][1] + 0.035, sz), [0.05, 0.05, 0.06]));   // patas
@@ -579,6 +598,10 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     for (const sx of [-1, 1]) lights.push(colorVerts(flatBox(0.74, 0.1, 0.28, sx * 0.4, ry + 0.07, 0.5), [0.1, 0.25, 1.0]));
     for (const sx of [-1, 1]) lights.push(colorVerts(flatBox(0.3, 0.1, 0.2, sx * 0.55, 1.86, sp.rear + 0.2), sx > 0 ? [1.0, 0.55, 0.05] : [0.1, 0.25, 1.0]));
     for (const sx of [-1, 1]) lights.push(colorVerts(flatBox(0.2, 0.08, 0.06, sx * 0.5, 0.62, sp.front + 0.02), [0.1, 0.25, 1.0]));          // destellos del frontal
+  } else if (sp.lightBar && sp.livery === 'tow') {                                                       // grúa: barra ámbar sobre la cabina
+    const ry = roofR[0][1] + 0.1, rz = (cabL[1] + cabL[2]) / 2;
+    trim.push(colorVerts(flatBox(0.9, 0.06, 0.3, 0, ry, rz), [0.05, 0.05, 0.06]));
+    for (const sx of [-1, 1]) lights.push(colorVerts(flatBox(0.4, 0.1, 0.26, sx * 0.24, ry + 0.07, rz), [1.0, 0.6, 0.05]));
   } else if (sp.lightBar) {                                                                              // barra de luces: azul y rojo
     const ry = roofR[0][1] + 0.12, rz = id === 'fire' ? 3.5 : sp.van ? 1.5 : (cabL[1] + cabL[2]) / 2;
     trim.push(colorVerts(flatBox(0.9, 0.07, 0.3, 0, ry, rz), [0.12, 0.12, 0.14]));
