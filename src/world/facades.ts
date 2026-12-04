@@ -8,7 +8,7 @@ import * as THREE from 'three';
  *  - mask: ventanas (blanco) para el brillo nocturno.
  * Estilos: 0 ensanche clásico · 1 moderno · 2 casco antiguo · 3 bloque residencial.
  */
-export const FACADE_STYLES = 9;       // 0-3 base · 4 = ensanche con panadería · 5 = bloque con librería · 6 = moderno con farmacia · 7 = bloque con zapatería · 8 = ensanche con cafetería
+export const FACADE_STYLES = 11;       // 0-3 base · 4 = ensanche con panadería · 5 = bloque con librería · 6 = moderno con farmacia · 7 = bloque con zapatería · 8 = ensanche con cafetería · 9 = bloque de playa con terrazas acristaladas · 10 = torre de playa crema con paños azul marino
 const CELL = 256;
 
 function rng(seed: number) {
@@ -314,7 +314,7 @@ function frame(c: Ctx, x: number, y: number, w: number, h: number, t: number, co
 function drawCell(style0: number, ground: boolean, c: Ctx, m: Ctx, ox: number, oy: number, r: () => number) {
   const SHOPS: Record<number, ['pan' | 'libros' | 'farmacia' | 'zapateria' | 'cafeteria', number]> = { 4: ['pan', 0], 5: ['libros', 3], 6: ['farmacia', 1], 7: ['zapateria', 3], 8: ['cafeteria', 0] };
   const shop = SHOPS[style0]?.[0] ?? null;
-  const style = SHOPS[style0]?.[1] ?? style0;                              // los estilos 4-8 reutilizan la planta tipo de 0, 1 o 3; solo cambia el local de la planta baja
+  const style = SHOPS[style0]?.[1] ?? (style0 >= 9 && ground ? 1 : style0);                              // los estilos 4-8 reutilizan la planta tipo de 0, 1 o 3; solo cambia el local de la planta baja
   c.save();
   m.save();
   c.translate(ox, oy);
@@ -429,6 +429,20 @@ function drawCell(style0: number, ground: boolean, c: Ctx, m: Ctx, ox: number, o
       c.fillRect(0, 232, CELL, 24);
       glass(c, m, 196, 90, 40, 70);
     }
+  } else if (style === 9 || style === 10) {
+    // bloque de playa (San Juan): forjados corridos, ventanal de aluminio y terraza con barandilla de cristal
+    c.fillStyle = style === 9 ? '#f2eee6' : '#f6f2e8';
+    c.fillRect(0, 0, CELL, CELL);
+    if (style === 10) { c.fillStyle = '#243a6a'; c.fillRect(0, 0, 30, CELL); c.fillRect(CELL - 30, 0, 30, CELL); }
+    c.fillStyle = '#ddd7cb';                                                // canto del forjado
+    c.fillRect(0, 226, CELL, 30);
+    c.fillStyle = '#c9c2b3'; c.fillRect(0, 226, CELL, 4);
+    glass(c, m, style === 10 ? 46 : 24, 44, style === 10 ? 164 : 208, 140);
+    c.fillStyle = '#b8bcc0';                                                // carpintería de aluminio
+    const gx = style === 10 ? 46 : 24, gw = style === 10 ? 164 : 208;
+    c.fillRect(gx, 44, gw, 5); c.fillRect(gx, 180, gw, 4); c.fillRect(gx + gw / 2 - 2, 44, 4, 140);
+    c.fillStyle = 'rgba(190,225,235,0.42)'; c.fillRect(0, 188, CELL, 38);    // barandilla de cristal
+    c.fillStyle = '#6d7378'; c.fillRect(0, 186, CELL, 3);
   } else {
     // bloque residencial: balcón corrido y ventana
     if (!ground) {
@@ -483,6 +497,7 @@ const RAISED: Record<string, [number, number, number, number, number][]> = {
 };
 RAISED['4u'] = RAISED['0u']; RAISED['4g'] = RAISED['0g']; RAISED['5u'] = RAISED['3u']; RAISED['5g'] = RAISED['3g'];
 RAISED['6u'] = RAISED['1u']; RAISED['6g'] = RAISED['1g']; RAISED['7u'] = RAISED['3u']; RAISED['7g'] = RAISED['3g']; RAISED['8u'] = RAISED['0u']; RAISED['8g'] = RAISED['0g'];
+RAISED['9u'] = RAISED['1u']; RAISED['9g'] = RAISED['1g']; RAISED['10u'] = RAISED['1u']; RAISED['10g'] = RAISED['1g'];
 
 /** Mapa de alturas (blanco = sobresale, negro = hundido): ventanas rehundidas, marcos y molduras en relieve. Se usa para inclinar la normal en el shader. */
 function buildHeightMap(mc: HTMLCanvasElement): THREE.CanvasTexture {

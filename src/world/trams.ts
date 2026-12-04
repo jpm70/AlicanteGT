@@ -182,6 +182,16 @@ export class Trams {
               for (const v of [[ax, ga, az], [bx, gb, bz], [bx, y, bz], [ax, prev.y, az]]) { pos.push(v[0], v[1], v[2]); col.push(cc.r, cc.g, cc.b); }
               idx.push(base, base + 1, base + 2, base, base + 2, base + 3, base, base + 2, base + 1, base, base + 3, base + 2);
               strip(prev.x, prev.z, x, z, nx, nz, 0.3, prev.y + 0.015, y + 0.015, 0xb9b6ad, KERB_HW * sd);
+              if (!this.stops.some(([sx2, sz2]) => Math.hypot(sx2 - x, sz2 - z) < 24)) {                  // valla metálica: dos barandas y un montante cada ~3 m (menos junto a las paradas)
+                const gc = new THREE.Color(0x9aa0a6);
+                const vq = (h0: number, h1: number, ax2: number, az2: number, bx2: number, bz2: number, ya: number, yb: number) => {
+                  const b0 = pos.length / 3;
+                  for (const v of [[ax2, ya + h0, az2], [bx2, yb + h0, bz2], [bx2, yb + h1, bz2], [ax2, ya + h1, az2]]) { pos.push(v[0], v[1], v[2]); col.push(gc.r, gc.g, gc.b); }
+                  idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3, b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
+                };
+                vq(0.95, 1.01, ax, az, bx, bz, prev.y, y); vq(0.5, 0.55, ax, az, bx, bz, prev.y, y);
+                if (Math.floor(s / STEP) % 1 === 0) vq(0.0, 1.0, bx - tx * 0.04, bz - tz * 0.04, bx + tx * 0.04, bz + tz * 0.04, y, y);
+              }
             }
           }
           strip(prev.x, prev.z, x, z, nx, nz, 2.9, prev.y, y, 0x58544f);
