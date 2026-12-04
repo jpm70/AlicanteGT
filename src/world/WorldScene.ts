@@ -914,7 +914,7 @@ export class WorldScene {
           diffuseColor.rgb *= 0.9 + 0.13 * g1 + 0.07 * g2;
           float pn = vn(vOXZ / 9.0) * 0.65 + vn(vOXZ / 3.1) * 0.35;
           float pud = smoothstep(0.50, 0.60, pn);                                          // charcos: manchas de unos metros repartidas por la calzada
-          diffuseColor.rgb *= mix(1.0, 0.6, uWet * (0.3 + 0.7 * pud));                     // el asfalto mojado se oscurece
+          diffuseColor.rgb *= mix(1.0, 0.5, uWet * (0.3 + 0.7 * pud));                     // el asfalto mojado se oscurece
           {
             float dd = length(vViewPosition);
             float nearF = 1.0 - smoothstep(14.0, 48.0, dd);
@@ -949,11 +949,11 @@ export class WorldScene {
       if (kind === 1) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-            roughnessFactor = clamp(mix(roughnessFactor, mix(0.55, 0.05, pud), uWet), 0.04, 1.0);`)
+            roughnessFactor = clamp(mix(roughnessFactor, mix(0.6, 0.3, pud), uWet), 0.04, 1.0);   // charco satinado, no espejo: el espejo reflejaba el cielo del día como una mancha blanca`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
             { float fr = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
               vec3 refl = uSkyRefl * 2.2 + vec3(0.045, 0.028, 0.014);                                 // reflejo del cielo + resplandor anaranjado de la ciudad
-              totalEmissiveRadiance += uWet * pud * (0.03 + 0.97 * fr) * refl * 1.2; }`);
+              totalEmissiveRadiance += uWet * pud * (0.02 + 0.5 * fr) * refl * 0.3; }`);   // charco: reflejo tenue y azulado del cielo sobre asfalto oscuro (antes saturaba a blanco, como nieve)
       }
     };
     return mat;

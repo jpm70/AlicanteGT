@@ -29,6 +29,7 @@ import { EngineAudioSynth } from './game/engineAudio';
 import { getSkyBackdropCss } from './game/sky';
 import { WorldScene } from './world/WorldScene';
 import { toLatLng, toLocal, WORLD } from './world/geo';
+import { buildRadarProps, loadRadars, RadarWatcher } from './game/radars';
 import type {
   AtmosphereMode,
   CameraPreset,
@@ -311,6 +312,8 @@ export default function App() {
   const repairRef = useRef<{ t: number; d0: number; z0: number[]; r0: number } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+  const [flashKey, setFlashKey] = useState(0);
+  const radarRef = useRef<RadarWatcher | null>(null);
   const showToast = useCallback((m: string) => {
     setToast(m); window.clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
@@ -607,6 +610,7 @@ export default function App() {
         // si el punto de salida cae dentro de un edificio, lo saca
         world.collision?.resolve(carStateRef.current);
         tileHealthRef.current = { status: 'ready', text: 'Mundo 3D OK' };
+        loadRadars(import.meta.env.BASE_URL).then((rs) => { if (disposed) return; radarRef.current = new RadarWatcher(rs); world.scene.add(buildRadarProps(rs)); });   // con el relieve ya cargado (cota del poste)
         setMapReady(true);
       })
       .catch((err) => {
@@ -667,6 +671,11 @@ export default function App() {
         audioRef.current?.siren(world.police.nearest);
         audioRef.current?.setTunnel(world.tunnelK);
         { const l = toLocal(state.lat, state.lng); audioRef.current?.ambience(dt, l.x, l.z, world.isRaining); }
+        {                                                   // radares fijos: aviso previo y flash + multa al pasar rápido
+          const l = toLocal(state.lat, state.lng), ev = radarRef.current?.update(l.x, l.z, state.speedKmh, state.headingDeg, performance.now() / 1000);
+          if (ev?.kind === 'warn') showToast(`📷 Radar en 200 m · límite ${ev.limit} km/h`);
+          else if (ev?.kind === 'flash') { setFlashKey((k) => k + 1); addMoney(-100); showToast(`📸 ¡Radar! ${ev.speed} km/h en zona de ${ev.limit} · multa −100 €`); }
+        }
         const rp = repairRef.current;
         if (rp) {                                           // reparación en curso: baja el daño linealmente; si el coche arranca, se cancela
           if (Math.abs(state.speedKmh) > 10) { repairRef.current = null; showToast('Reparación cancelada'); }
@@ -941,6 +950,7 @@ export default function App() {
           {'★'.repeat(stars)}<span className="text-slate-600">{'★'.repeat(3 - stars)}</span> <span className="ml-1 text-xs font-medium tracking-normal text-red-300">POLICÍA</span>
         </div>
       )}
+      {flashKey > 0 && <div key={flashKey} aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 bg-white" style={{ animation: 'radarFlash 0.7s ease-out forwards' }} />}
       {toast && (
         <div role="status" className="pointer-events-none fixed left-1/2 top-16 z-40 -translate-x-1/2 rounded-lg border border-white/20 bg-[#0b1220]/85 px-4 py-2 text-sm font-medium text-slate-100 shadow-lg backdrop-blur">{toast}</div>
       )}

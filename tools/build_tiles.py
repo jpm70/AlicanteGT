@@ -836,6 +836,11 @@ def build_tile(args):
     bld_u = unary_union(bl) if bl else Polygon()
     if not roads.is_empty and not bld_u.is_empty:
         roads = roads.difference(bld_u.buffer(1.6))
+    SHOP_ST = {"bakery": 4, "pastry": 4, "confectionery": 4, "cafe": 8, "ice_cream": 8, "books": 5, "stationery": 5, "pharmacy": 6, "shoes": 7}
+    _shop_pts = [(Point(q_["x"], q_["z"]), q_.get("sub", "")) for q_ in G["POIS"] if x0 - 20 <= q_["x"] < x1 + 20 and z0 - 20 <= q_["z"] < z1 + 20 and q_.get("cat") in ("food", "market", "health", "fashion", "serv", "money") and q_.get("sub", "") not in ("fuel", "atm", "school", "pitch", "car", "motorcycle", "car_repair", "car_rental")]
+    _shop_tree = STRtree([q_[0] for q_ in _shop_pts]) if _shop_pts else None
+    _bl_tree = STRtree(bl) if bl else None
+    if _bl_tree is None: _shop_pts = []
     walk = unary_union(walk_geoms).difference(roads) if walk_geoms else Polygon()
     sidew = unary_union([g.buffer(1.8) for g in road_geoms]).difference(roads) if road_geoms else Polygon()
     if not bld_u.is_empty:
@@ -1147,6 +1152,20 @@ def build_tile(args):
                     if (seed >> 7) % 3 == 0: st = 5
                     elif (seed >> 7) % 3 == 1 and (seed >> 11) % 2 == 0: st = 7
                 elif st == 1 and (seed >> 7) % 4 == 0: st = 6
+            if not is_lm and not _chir and e["id"] not in HOSP_GEN and e["id"] not in LM_COL and _shop_pts:                                  # el local de la planta baja es del tipo de negocio que lleva el rótulo (OSM): pastelería, librería, farmacia, zapatería, cafetería
+                _kinds = []
+                for _i in _shop_tree.query(poly.buffer(16.0)):
+                    _pp = _shop_pts[_i]; _dd = poly.distance(_pp[0])
+                    if _dd > 16.0: continue
+                    _nb = _bl_tree.nearest(_pp[0])
+                    if poly.distance(_pp[0]) > bl[_nb].distance(_pp[0]) + 0.05: continue                                                         # el rótulo va en el edificio más cercano al POI
+                    _kinds.append((_dd, _pp[1]))
+                if _kinds:
+                    _kinds.sort(); _want = None
+                    for _dd, _sb in _kinds:
+                        if _sb in SHOP_ST: _want = SHOP_ST[_sb]; break
+                    _base = {4: 0, 8: 0, 5: 3, 7: 3, 6: 1}.get(st, st)
+                    st = _want if _want is not None else _base
             if not is_lm and not _chir and e["id"] not in HOSP_GEN and e["id"] not in LM_COL and h >= 12 and 5200 <= _c.x <= 7000 and -4600 <= _c.y <= -2800:   # Playa de San Juan: bloques de apartamentos de terrazas acristaladas (salmón, ladrillo o crema con paños azules)
                 _v = (seed >> 9) % 8
                 if _v < 4: st = 9; col = hexrgb((0xdba47a, 0xe3b48c, 0xc98a62, 0xb9683f)[_v]); rcol = hexrgb(0xa8a39a)
@@ -1226,10 +1245,12 @@ def build_tile(args):
         lm_obst.append({"id": -5, "h": 3, "p": [[round(STATUE_C[0] + 1.8 * math.cos(a_ * math.pi / 4), 2), round(STATUE_C[1] + 1.8 * math.sin(a_ * math.pi / 4), 2)] for a_ in range(9)]})
         for tz_off_ in (-6.5, 6.5):                                                                                        # dos maceteros escalonados de flores a los lados de la estatua
             tcx_, tcz_ = STATUE_C[0], STATUE_C[1] + tz_off_
-            if not roads.is_empty and roads.buffer(2.0).contains(Point(tcx_, tcz_)):                                       # el macetero no puede quedar sobre la calzada: se acerca a la estatua hasta salir de ella
+            if not roads.is_empty and roads.buffer(2.0).intersects(Point(tcx_, tcz_).buffer(1.6)):                         # el macetero (radio ~1,6 m) no puede pisar la calzada: se acerca a la estatua hasta salir de ella; si no hay sitio, se omite
+                _okk = False
                 for k_ in range(1, 9):
                     cx2_, cz2_ = STATUE_C[0] + (tcx_ - STATUE_C[0]) * (1 - k_ / 9.0), STATUE_C[1] + (tcz_ - STATUE_C[1]) * (1 - k_ / 9.0)
-                    if not roads.buffer(2.0).contains(Point(cx2_, cz2_)): tcx_, tcz_ = cx2_, cz2_; break
+                    if not roads.buffer(2.0).intersects(Point(cx2_, cz2_).buffer(1.6)): tcx_, tcz_ = cx2_, cz2_; _okk = True; break
+                if not _okk: continue
             lm_parts += topiary_parts(tcx_, tcz_, float(hf(tcx_, tcz_)))
             lm_obst.append({"id": -5, "h": 3, "p": [[round(tcx_ + 1.2 * math.cos(a_ * math.pi / 4), 2), round(tcz_ + 1.2 * math.sin(a_ * math.pi / 4), 2)] for a_ in range(9)]})
     if True:                                                                                                            # arbolado de parques y jardines (no sobre edificios ni sobre otros árboles)
@@ -1257,8 +1278,12 @@ def build_tile(args):
         _keep = [i_ for i_, p_ in enumerate(parked) if not _tz.contains(Point(p_[0], p_[1]))]
         parked = [parked[i_] for i_ in _keep]
         park_obst = [o_ for o_ in park_obst if not _tz.contains(Point(sum(q_[0] for q_ in o_["p"]) / len(o_["p"]), sum(q_[1] for q_ in o_["p"]) / len(o_["p"])))]
+    # ningún árbol sobre la calzada (palmeras de la Explanada / de parques que se salen al asfalto, p. ej. Calle Jovellanos)
+    if not roads_t.is_empty:
+        shapely.prepare(roads_t)
+        trees = [t_ for t_ in trees if not roads_t.contains(Point(t_[0], t_[1]))]
     # --- muros de contención de piedra seca (Av. Jaume II, lateral del castillo): del lado de la ladera, a ~1,7 m del bordillo ---
-    STONE = ([198, 170, 122, 255], [170, 144, 102, 255], [214, 188, 142, 255], [150, 128, 92, 255], [184, 158, 114, 255], [222, 198, 154, 255], [160, 138, 100, 255])
+    STONE =([198, 170, 122, 255], [170, 144, 102, 255], [214, 188, 142, 255], [150, 128, 92, 255], [184, 158, 114, 255], [222, 198, 154, 255], [160, 138, 100, 255])
     wall_roads = [r_ for r_ in road_lines if any(k_ in (r_.get("nm") or "") for k_ in WALL_STREETS)]
     for r in wall_roads:
         pw = r["p"]; off = r["w"] / 2 + 1.7
@@ -1628,15 +1653,21 @@ def build_tile(args):
 
     # --- puntos de interés con modelo propio: gasolineras (marquesina, surtidores, tótem, tienda) y hospitales (cruz y helipuerto en la azotea) ---
     poi_obst = []
-    BRAND_COL = {"bp": [0, 150, 60], "repsol": [255, 120, 0], "cepsa": [220, 30, 40], "moeve": [220, 30, 40], "shell": [250, 200, 0], "galp": [255, 110, 0],
-                 "petroprix": [0, 90, 170], "ballenoil": [0, 110, 180], "plenoil": [240, 200, 0], "avia": [230, 20, 30], "disa": [0, 90, 160], "tamoil": [0, 70, 150],
-                 "q8": [0, 70, 160], "carrefour": [20, 80, 170], "eroski": [220, 30, 40], "esclatoil": [0, 110, 180]}
+    # marca -> (color principal, color secundario): colores corporativos reales (Repsol naranja/rojo/amarillo, Cepsa rojo, Moeve verde azulado, BP verde/amarillo, Shell amarillo/rojo...)
+    BRAND_COL = {"bp": ([0, 150, 60], [255, 214, 0]), "repsol": ([255, 120, 0], [200, 20, 40]), "cepsa": ([220, 30, 40], [255, 255, 255]), "moeve": ([0, 112, 112], [120, 200, 60]),
+                 "shell": ([250, 200, 0], [220, 30, 40]), "galp": ([255, 110, 0], [20, 30, 90]), "petroprix": ([0, 90, 170], [255, 214, 0]), "ballenoil": ([0, 110, 180], [255, 214, 0]),
+                 "plenoil": ([240, 200, 0], [220, 30, 40]), "plenergy": ([0, 160, 120], [20, 40, 100]), "avia": ([230, 20, 30], [255, 255, 255]), "disa": ([0, 90, 160], [230, 30, 40]),
+                 "tamoil": ([0, 70, 150], [230, 30, 40]), "q8": ([0, 70, 160], [255, 214, 0]), "carrefour": ([20, 80, 170], [230, 30, 40]), "eroski": ([220, 30, 40], [255, 255, 255]),
+                 "esclatoil": ([0, 110, 180], [255, 255, 255]), "alcampo": ([220, 30, 40], [0, 130, 60]), "gm oil": ([0, 70, 160], [255, 214, 0]), "platinum": ([30, 30, 36], [230, 190, 60]),
+                 "campsa": ([220, 30, 40], [255, 214, 0])}
 
-    def brand_col(lm):
+    def brand_cols(lm):
         t = (lm.get("brand", "") + " " + lm.get("name", "")).lower()
         for k_, v_ in BRAND_COL.items():
             if k_ in t: return v_
-        return [30, 100, 170]
+        return ([30, 100, 170], [255, 255, 255])
+
+    def brand_col(lm): return brand_cols(lm)[0]
 
     def rect_obst(cx, cz, ux, uz, sx, sz, h):
         vx, vz = -uz, ux
@@ -1668,9 +1699,10 @@ def build_tile(args):
                     if d_ < bd: bd, ux, uz = d_, dx_ / math.sqrt(l2), dz_ / math.sqrt(l2)
             can_l, can_w = 14.0, 8.0
         vx, vz = -uz, ux; ang = -math.atan2(uz, ux)
-        y0 = float(hf(cx, cz)); col = brand_col(lm) + [255]
+        y0 = float(hf(cx, cz)); _c1, _c2 = brand_cols(lm); col = _c1 + [255]; col2 = _c2 + [255]
         det.add_parts([box_at(cx, cz, y0 + 4.75, y0 + 5.2, can_l, can_w, ang, [238, 238, 234, 255])])           # cubierta
         det.add_parts([box_at(cx, cz, y0 + 4.45, y0 + 4.75, can_l + 0.2, can_w + 0.2, ang, col)])             # franja de color de la marca
+        det.add_parts([box_at(cx, cz, y0 + 4.3, y0 + 4.45, can_l + 0.25, can_w + 0.25, ang, col2)])            # filete del color secundario
         for a_ in (-1, 1):
             for b_ in (-1, 1):
                 det.add_parts([box_at(cx + ux * a_ * (can_l / 2 - 0.8) + vx * b_ * (can_w / 2 - 0.8), cz + uz * a_ * (can_l / 2 - 0.8) + vz * b_ * (can_w / 2 - 0.8), y0, y0 + 4.5, 0.45, 0.45, ang, [205, 205, 200, 255])])
@@ -1684,8 +1716,11 @@ def build_tile(args):
                 det.add_parts([box_at(px, pz, y0 + 1.2, y0 + 1.55, 0.62, 0.44, ang, [30, 34, 40, 255])])
         mx, mz = cx + ux * (can_l / 2 + 3.2) * (1 if (lm["id"] % 2) else -1), cz + uz * (can_l / 2 + 3.2) * (1 if (lm["id"] % 2) else -1)   # tótem de precios
         det.add_parts([box_at(mx, mz, y0, y0 + 7.0, 0.3, 0.3, ang, [70, 72, 78, 255])])
-        det.add_parts([box_at(mx, mz, y0 + 4.6, y0 + 7.4, 0.35, 2.2, ang, col)])
-        det.add_parts([box_at(mx, mz, y0 + 4.9, y0 + 5.7, 0.4, 1.9, ang, [250, 250, 246, 255])])
+        det.add_parts([box_at(mx, mz, y0 + 4.6, y0 + 7.4, 0.35, 2.2, ang, col)])                                # tótem: cabecera con el color de la marca (y su logotipo en el rótulo de la fachada)
+        det.add_parts([box_at(mx, mz, y0 + 6.1, y0 + 7.3, 0.4, 2.0, ang, col2)])                                # cuadro de logotipo en el color secundario
+        det.add_parts([box_at(mx, mz, y0 + 6.45, y0 + 6.95, 0.44, 1.2, ang, col)])
+        det.add_parts([box_at(mx, mz, y0 + 4.9, y0 + 5.9, 0.4, 1.9, ang, [250, 250, 246, 255])])
+        for _k in range(3): det.add_parts([box_at(mx, mz, y0 + 5.0 + _k * 0.3, y0 + 5.2 + _k * 0.3, 0.46, 1.5, ang, [20, 20, 24, 255])])   # filas de precios
         if big and pol.area >= 260:                                                                             # tienda
             kx, kz = cx + vx * (can_w / 2 + 3.4), cz + vz * (can_w / 2 + 3.4)
             det.add_parts([box_at(kx, kz, y0, y0 + 3.2, 6.5, 4.0, ang, [236, 232, 222, 255])])
