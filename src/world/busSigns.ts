@@ -6,8 +6,10 @@ const DOT_W = 192, DOT_H = 16;                 // resolución de la matriz de pu
 
 /** Celdas fijas del atlas (los planos del autobús las usan por índice): 0/1 fuera de servicio (rótulo y referencia vacía), 2/3 «ALICANTE», 4 logotipo, 5 accesibilidad, 6 estrella. */
 export const CELL_OUT = 0, CELL_CITY = 2, CELL_LOGO = 4, CELL_WHEEL = 5, CELL_STAR = 6;
+/** Decales de emergencias: 7 «POLICÍA LOCAL», 8 «GOIR», 9 escudo, 10 tira de ajedrezado, 11 «AMBULANCIA», 12 «S.V.A.», 13 estrella de la vida. */
+export const CELL_POL = 7, CELL_GOIR = 8, CELL_BADGE = 9, CELL_CHECK = 10, CELL_AMB = 11, CELL_SVA = 12, CELL_LIFE = 13;
 /** 32 matrículas distintas a continuación; después, dos celdas por línea (rótulo completo + solo el número). */
-export const PLATE0 = 7, PLATES = 32, ROUTES0 = PLATE0 + PLATES;
+export const PLATE0 = 14, PLATES = 32, ROUTES0 = PLATE0 + PLATES;
 export const SIGN_COLS = COLS;
 
 /** Destino a mostrar: el de OSM (`to`) o, si falta, el último tramo del nombre de la ruta («03: Ciudad de Asís ⇄ Colonia Requena»). */
@@ -25,7 +27,7 @@ export function signTextOf(r: BusRoute): string {
   return `${refOf(r)} ${destinationOf(r)}`.trim().toUpperCase();
 }
 
-export type CellSpec = { k: 'led'; t: string } | { k: 'plate'; t: string } | { k: 'logo' } | { k: 'wheel' } | { k: 'star' };
+export type CellSpec = { k: 'led'; t: string } | { k: 'plate'; t: string } | { k: 'logo' } | { k: 'wheel' } | { k: 'star' } | { k: 'decal'; id: 'pol' | 'goir' | 'badge' | 'check' | 'amb' | 'sva' | 'life' };
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -40,7 +42,8 @@ function plateText(r: () => number): string {
 
 /** Celdas del atlas y la celda de cada ruta (la del rótulo completo; el número solo está en la siguiente). */
 export function buildSignCells(routes: BusRoute[]): { cells: CellSpec[]; cellOf: number[] } {
-  const cells: CellSpec[] = [{ k: 'led', t: 'FUERA DE SERVICIO' }, { k: 'led', t: '' }, { k: 'led', t: 'ALICANTE' }, { k: 'led', t: '' }, { k: 'logo' }, { k: 'wheel' }, { k: 'star' }];
+  const cells: CellSpec[] = [{ k: 'led', t: 'FUERA DE SERVICIO' }, { k: 'led', t: '' }, { k: 'led', t: 'ALICANTE' }, { k: 'led', t: '' }, { k: 'logo' }, { k: 'wheel' }, { k: 'star' },
+    { k: 'decal', id: 'pol' }, { k: 'decal', id: 'goir' }, { k: 'decal', id: 'badge' }, { k: 'decal', id: 'check' }, { k: 'decal', id: 'amb' }, { k: 'decal', id: 'sva' }, { k: 'decal', id: 'life' }];
   const r = rng(99);
   for (let i = 0; i < PLATES; i++) cells.push({ k: 'plate', t: plateText(r) });
   const idx = new Map<string, number>();
@@ -92,6 +95,45 @@ export function createSignAtlas(cells: CellSpec[]): { texture: THREE.CanvasTextu
     const cx = ox + CELL_W / 2;
     if (cell.k === 'led') { led(cell.t, ox, oy); return; }
     c.fillStyle = '#ffffff'; c.fillRect(ox, oy, CELL_W, CELL_H);
+    if (cell.k === 'decal') {                                           // decales de coches de emergencia (franja central de la celda, o cuadrado de 64 px)
+      const NAVY = '#142a6e', sx0 = cx - 128;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      if (cell.id === 'pol') {
+        c.fillStyle = NAVY; c.fillRect(sx0, oy, 256, CELL_H);
+        c.fillStyle = '#ffffff'; c.font = 'bold 30px "Arial Narrow", Arial, sans-serif'; c.fillText('POLICÍA LOCAL', cx, oy + 23);
+        c.fillStyle = '#ffd21a'; c.font = 'bold 22px "Arial Narrow", Arial, sans-serif'; c.fillText('ALICANTE', cx, oy + 49);
+      } else if (cell.id === 'goir') {
+        c.fillStyle = '#ffffff'; c.fillRect(sx0, oy, 256, CELL_H);
+        c.fillStyle = NAVY; c.font = 'bold 48px "Arial Narrow", Arial, sans-serif'; c.fillText('GOIR', cx, oy + 34);
+      } else if (cell.id === 'badge') {                                 // escudo: anillo dorado, centro azul y blasón claro
+        const x = cx, y = oy + 32;
+        c.fillStyle = '#ffffff'; c.fillRect(cx - 32, oy, 64, CELL_H);
+        c.fillStyle = '#d4a21a'; c.beginPath(); c.arc(x, y, 30, 0, Math.PI * 2); c.fill();
+        c.fillStyle = NAVY; c.beginPath(); c.arc(x, y, 23, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#ece4cc'; c.beginPath(); c.moveTo(x - 11, y - 11); c.lineTo(x + 11, y - 11); c.lineTo(x + 11, y + 2); c.quadraticCurveTo(x, y + 18, x - 11, y + 2); c.closePath(); c.fill();
+        c.fillStyle = '#b8201c'; c.fillRect(x - 3, y - 8, 6, 14); c.fillRect(x - 8, y - 3, 16, 5);
+      } else if (cell.id === 'check') {                                 // ajedrezado azul y blanco: 38 columnas x 2 filas
+        const cols = 38, cw = 256 / cols;
+        for (let q = 0; q < cols; q++) for (let w = 0; w < 2; w++) { c.fillStyle = (q + w) % 2 ? '#ffffff' : NAVY; c.fillRect(sx0 + q * cw, oy + w * 32, cw + 0.6, 32); }
+      } else if (cell.id === 'amb') {
+        c.fillStyle = '#c4161c'; c.fillRect(sx0, oy, 256, CELL_H);
+        c.fillStyle = '#ffffff'; c.font = 'bold 40px "Arial Narrow", Arial, sans-serif'; c.fillText('AMBULANCIA', cx, oy + 34);
+      } else if (cell.id === 'sva') {
+        c.fillStyle = '#ffffff'; c.fillRect(sx0, oy, 256, CELL_H);
+        c.fillStyle = '#1b4fa0'; c.font = 'italic bold 52px Arial, sans-serif'; c.fillText('S.V.A.', cx, oy + 34);
+      } else {                                                          // estrella de la vida: seis brazos azules y vara blanca
+        const x = cx, y = oy + 32;
+        c.fillStyle = '#ffffff'; c.fillRect(cx - 32, oy, 64, CELL_H);
+        c.save(); c.translate(x, y); c.fillStyle = '#1b4fa0';
+        for (let k = 0; k < 3; k++) { c.save(); c.rotate((k * Math.PI) / 3); c.fillRect(-4.6, -29, 9.2, 58); c.restore(); }
+        c.strokeStyle = '#ffffff'; c.lineWidth = 3.2; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(0, -23); c.lineTo(0, 23); c.stroke();
+        c.lineWidth = 2.4; c.beginPath(); c.moveTo(-7, -10); c.quadraticCurveTo(7, -6, -7, 0); c.quadraticCurveTo(7, 5, -7, 11); c.stroke();
+        c.restore();
+      }
+      c.textAlign = 'start'; c.textBaseline = 'alphabetic';
+      return;
+    }
     if (cell.k === 'plate') {                                           // matrícula blanca con banda azul europea
       const x = cx - 128, w = 256;
       c.fillStyle = '#1a1a1a'; roundRect(x, oy + 2, w, CELL_H - 4, 7); c.fill();

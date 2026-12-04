@@ -995,7 +995,7 @@ def build_tile(args):
     # --- edificios ---
     wv, wf, wc, wu = [], [], [], []; rv, rf, rc = [], [], []
     ao_v, ao_f, ao_c = [], [], []
-    nwv = [0]; collid = []; lm_parts = [];  castle_parts = []; lm_obst = []; styles = [0] * 6; chiri = []; beach_taken = []; beach_people = []
+    nwv = [0]; collid = []; lm_parts = [];  castle_parts = []; lm_obst = []; styles = [0] * 9; chiri = []; beach_taken = []; beach_people = []
 
     def emit_ring(coords, ccw_outward, st, levels_f, col, ytop, ybase=None):
         ring = list(coords); rh_ = hf([c[0] for c in ring], [c[1] for c in ring]); s_acc = 0.0
@@ -1140,8 +1140,13 @@ def build_tile(args):
             if e["id"] == LM_MELIA: rcol = hexrgb(0xb9b5ab)
             if _chir: col = hexrgb((0xf3ead6, 0xe9d8b4, 0xf1f1ec)[seed % 3]); rcol = hexrgb(0x9c7a52); st = 2; chiri.append((poly.centroid.x, poly.centroid.y))
             if not is_lm and not _chir and e["id"] not in HOSP_GEN and e["id"] not in LM_COL:                                            # locales de planta baja con más variedad: panadería (ensanche) y librería (bloques)
-                if st == 0 and (seed >> 7) % 4 == 0: st = 4
-                elif st == 3 and (seed >> 7) % 3 == 0: st = 5
+                if st == 0:
+                    if (seed >> 7) % 4 == 0: st = 4
+                    elif (seed >> 7) % 4 == 1 and (seed >> 11) % 2 == 0: st = 8
+                elif st == 3:
+                    if (seed >> 7) % 3 == 0: st = 5
+                    elif (seed >> 7) % 3 == 1 and (seed >> 11) % 2 == 0: st = 7
+                elif st == 1 and (seed >> 7) % 4 == 0: st = 6
             styles[st] += 1
             ext = list(poly.exterior.coords)
             rh = hf([c[0] for c in ext], [c[1] for c in ext]); ytop = float(rh.max()) + h
