@@ -153,6 +153,7 @@ def smooth_axis(h, k):
     return np.convolve(hp, ker, mode="valid")
 
 
+VJ_WAYS = {19786042, 86308823, 113569382, 1270624494, 1270624495, 1270624496}
 profiles = []                                          # (ancho, px, pz, h) de cada vía
 for wid, (w, pts) in ways.items():
     P = np.array(pts); seg = np.hypot(*np.diff(P, axis=0).T); cum = np.concatenate([[0], np.cumsum(seg)]); L = cum[-1]
@@ -160,6 +161,12 @@ for wid, (w, pts) in ways.items():
     n = max(2, int(L / 4.0) + 1); s = np.linspace(0, L, n)
     px = np.interp(s, cum, P[:, 0]); pz = np.interp(s, cum, P[:, 1])
     _raw = sample(px, pz, HR); h = smooth_axis(_raw - bld_corr(px, pz, _raw), 15)  # suavizado a lo largo del eje (±60 m): quita las ondas del DEM (edificios y arbolado) y deja pendientes suaves
+    if wid in VJ_WAYS:                                   # Av. de la Vila Joiosa (cantera): el MDE de 25 m deja rampas del 10-18 %; se suaviza solo donde el eje supera el 7 % (la calle real ronda el 5-7 %)
+        for _it in range(40):
+            g_ = np.abs(np.gradient(h, 4.0)); bad = g_ > 0.07
+            if not bad.any(): break
+            m_ = np.convolve(bad.astype(float), np.ones(13), mode="same") > 0
+            h = np.where(m_, smooth_axis(h, 5), h)
     profiles.append([w, px, pz, h])
 
 # --- calzadas paralelas y cruces a una misma cota ---

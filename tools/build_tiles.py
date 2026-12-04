@@ -2433,7 +2433,7 @@ def special_building(kind, poly, hf, road_lines):
             if r_["k"] not in ("primary", "secondary", "tertiary", "residential", "unclassified"): continue
             for m_ in range(len(r_["p"]) - 1):
                 d_ = _seg_dist(cx, cz, r_["p"][m_], r_["p"][m_ + 1])
-                if best is None or d_ < best[0]: best = (d_, r_["p"][m_], r_["p"][m_ + 1])
+                if best is None or d_ < best[0]: best = (d_, r_["p"][m_], r_["p"][m_ + 1], r_["w"])
         ox, oz = 1.0, 0.0
         if best is not None:
             a_, b_ = best[1], best[2]; vx_, vz_ = b_[0] - a_[0], b_[1] - a_[1]
@@ -2444,6 +2444,9 @@ def special_building(kind, poly, hf, road_lines):
             dB_ = min((Point(cx, cz).distance(g_) for g_ in getattr(ray_, "geoms", [ray_]) if not g_.is_empty), default=R)
             if R * 1.02 > dB_ - 0.3:
                 sh_ = R * 1.02 - (dB_ - 0.3); cx, cz = cx - ox * sh_, cz - oz * sh_; y = float(hf(cx, cz))
+            _d2 = min(_seg_dist(cx, cz, best[1], best[2]), 1e9)                                                      # y la espalda de la cascara tampoco puede pisar el asfalto: borde de calzada a >= R + 0,5 m del centro
+            if _d2 - best[3] / 2 < R + 0.5:
+                sh_ = (R + 0.5) - (_d2 - best[3] / 2); cx, cz = cx + ox * sh_, cz + oz * sh_; y = float(hf(cx, cz))
         m = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
         F = np.asarray(m.faces); Vv = np.asarray(m.vertices); cen = Vv[F].mean(axis=1)
         keep = (cen[:, 1] > 0.0) & (cen[:, 0] * ox + cen[:, 2] * oz <= 0.02)
