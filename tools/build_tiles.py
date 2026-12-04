@@ -348,7 +348,7 @@ BOULEVARDS = ("Rambla de M", "Gran Via", "Gran Vía")      # bulevares con arbol
 
 def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
     """Arbolado de calle cada ~15 m a ambos lados de las vías principales, solo sobre acera y lejos de edificios."""
-    out = []; taken = [(a, b) for a, b, _ in existing]
+    out = []; taken = [(a, b) for a, b, *_ in existing]
     shapely.prepare(walk_t)
     cell = {}
     for a, b in taken: cell.setdefault((int(a // 8), int(b // 8)), []).append((a, b))
@@ -623,7 +623,7 @@ def street_lamps(road_lines, walk_t, trees, bshapes, bidx, existing, x0, z0, x1,
     """Farolas de calle (OSM casi no las tiene mapeadas): cada ~30 m sobre la acera, alternando lados en calles estrechas y a ambos lados en las anchas.
     Lejos de fachadas, árboles y otras farolas. Devuelve [[x, z, 0, yaw]]."""
     out = []
-    taken = [(a, b) for a, b, *_ in existing] + [(a, b) for a, b, _ in trees]
+    taken = [(a, b) for a, b, *_ in existing] + [(a, b) for a, b, *_ in trees]
     cell = {}
     for a, b in taken: cell.setdefault((int(a // 10), int(b // 10)), []).append((a, b))
     def free(x, z, d2):
@@ -841,7 +841,9 @@ def build_tile(args):
     if not bld_u.is_empty:
         sidew = sidew.difference(bld_u)
     mosaic = unary_union(mosaic_geoms).buffer(25).buffer(-25).difference(roads) if mosaic_geoms else Polygon()   # cierra el hueco del edificio quitado
-    walk = unary_union([walk, sidew] + plaza_geoms).difference(mosaic)
+    plaza_u = unary_union(plaza_geoms).difference(roads) if plaza_geoms else Polygon()                      # la calzada manda: una plaza OSM solapada con una calle dejaba piedra clara (acera, +0,12 m) sobre el asfalto
+    if plaza_geoms and not roads.is_empty: print("plaza sobre calzada", tx, tz, round(unary_union(plaza_geoms).intersection(roads).area), "m2", flush=True)
+    walk = unary_union([walk, sidew, plaza_u]).difference(mosaic)
     dk = build_decks(deck_ways, hf, (x0, z0, x1, z1), roads)
     hole_eff = dk["hole"]
     if dk["hole"] is not None:
@@ -919,7 +921,11 @@ def build_tile(args):
         if not (x0 <= x < x1 and z0 <= z < z1): continue
         t = e.get("tags", {})
         if t.get("natural") == "tree":
-            trees.append([round(x, 2), round(z, 2), tree_kind(t, x, z)])
+            tr_ = [round(x, 2), round(z, 2), tree_kind(t, x, z)]
+            try: cd_ = float(str(t.get("diameter_crown", "")).split()[0].replace(",", "."))
+            except Exception: cd_ = 0.0
+            if cd_ >= 10: tr_.append(round(min(cd_, 32.0), 1))                     # árbol monumental (ficus de la estación…): diámetro de copa en m, el cliente lo dibuja a escala
+            trees.append(tr_)
         else:
             is_sig = t.get("highway") == "traffic_signals"
             for (fx_, fz_, yaw_) in furniture_positions(x, z, is_sig, road_lines, roads_pad):
@@ -1581,7 +1587,7 @@ def build_tile(args):
     DRIVE_K = ("primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "trunk", "primary_link", "secondary_link", "tertiary_link")
     roads_out = [[r["id"], r["k"], (0 if not r["ow"] else 2 if r["rv"] else 1), round(r["w"], 1), [[round(x_, 1), round(z_, 1)] for x_, z_ in r["p"]]]
                  for r in road_lines if r["k"] in DRIVE_K and len(r["p"]) >= 2]
-    tree_obst = [{"id": 0, "h": 4, "p": [[round(x + 0.4 * math.cos(a * math.pi / 4), 2), round(z + 0.4 * math.sin(a * math.pi / 4), 2)] for a in range(9)]} for x, z, _ in trees]
+    tree_obst = [{"id": 0, "h": 4, "p": [[round(x + (1.0 if len(_) > 1 else 0.4) * math.cos(a * math.pi / 4), 2), round(z + (1.0 if len(_) > 1 else 0.4) * math.sin(a * math.pi / 4), 2)] for a in range(9)]} for x, z, *_ in trees]
 
     # --- puntos de interés con modelo propio: gasolineras (marquesina, surtidores, tótem, tienda) y hospitales (cruz y helipuerto en la azotea) ---
     poi_obst = []
