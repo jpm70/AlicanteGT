@@ -1215,6 +1215,10 @@ def build_tile(args):
         lm_obst.append({"id": -5, "h": 3, "p": [[round(STATUE_C[0] + 1.8 * math.cos(a_ * math.pi / 4), 2), round(STATUE_C[1] + 1.8 * math.sin(a_ * math.pi / 4), 2)] for a_ in range(9)]})
         for tz_off_ in (-6.5, 6.5):                                                                                        # dos maceteros escalonados de flores a los lados de la estatua
             tcx_, tcz_ = STATUE_C[0], STATUE_C[1] + tz_off_
+            if not roads.is_empty and roads.buffer(2.0).contains(Point(tcx_, tcz_)):                                       # el macetero no puede quedar sobre la calzada: se acerca a la estatua hasta salir de ella
+                for k_ in range(1, 9):
+                    cx2_, cz2_ = STATUE_C[0] + (tcx_ - STATUE_C[0]) * (1 - k_ / 9.0), STATUE_C[1] + (tcz_ - STATUE_C[1]) * (1 - k_ / 9.0)
+                    if not roads.buffer(2.0).contains(Point(cx2_, cz2_)): tcx_, tcz_ = cx2_, cz2_; break
             lm_parts += topiary_parts(tcx_, tcz_, float(hf(tcx_, tcz_)))
             lm_obst.append({"id": -5, "h": 3, "p": [[round(tcx_ + 1.2 * math.cos(a_ * math.pi / 4), 2), round(tcz_ + 1.2 * math.sin(a_ * math.pi / 4), 2)] for a_ in range(9)]})
     if True:                                                                                                            # arbolado de parques y jardines (no sobre edificios ni sobre otros árboles)
@@ -1488,11 +1492,13 @@ def build_tile(args):
             m0x, m0z = (ax_ + bx_) / 2, (az_ + bz_) / 2
             sd = 1 if float(hf(m0x + nx2 * 90, m0z + nz2 * 90)) <= float(hf(m0x - nx2 * 90, m0z - nz2 * 90)) else -1                                  # lado de la playa: el que baja hacia el mar
             nb = max(1, int(L_ // 6)); ln_ = L_ / nb; ang_ = -math.atan2(fz_, fx_)
+            def _onroad(px_, pz_, r_=0.4): return (not roads_t.is_empty) and roads_t.distance(Point(px_, pz_)) < r_                                   # punto sobre una calzada (p. ej. una calle que desemboca en la avenida)
             for k_ in range(nb):
                 t_ = (k_ + 0.5) / nb; cx_, cz_ = ax_ + (bx_ - ax_) * t_, az_ + (bz_ - az_) * t_
                 if not (x0 <= cx_ < x1 and z0 <= cz_ < z1): continue
                 gy_ = float(hf(cx_, cz_)); key_ = k_ + i_ * 7
                 def _strip(off, w_, col, dy=0.22):
+                    if off != 0.0 and (_onroad(cx_ + nx2 * off, cz_ + nz2 * off) or _onroad(cx_ + nx2 * off + fx_ * ln_ * 0.45, cz_ + nz2 * off + fz_ * ln_ * 0.45) or _onroad(cx_ + nx2 * off - fx_ * ln_ * 0.45, cz_ + nz2 * off - fz_ * ln_ * 0.45)): return   # las baldosas no cruzan las calles laterales
                     a1 = (cx_ - fx_ * ln_ / 2 + nx2 * (off - w_ / 2), cz_ - fz_ * ln_ / 2 + nz2 * (off - w_ / 2)); a2 = (cx_ + fx_ * ln_ / 2 + nx2 * (off - w_ / 2), cz_ + fz_ * ln_ / 2 + nz2 * (off - w_ / 2))
                     b2 = (cx_ + fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ + fz_ * ln_ / 2 + nz2 * (off + w_ / 2)); b1 = (cx_ - fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ - fz_ * ln_ / 2 + nz2 * (off + w_ / 2))
                     det.quad([(a1[0], float(hf(*a1)) + dy, a1[1]), (a2[0], float(hf(*a2)) + dy, a2[1]), (b2[0], float(hf(*b2)) + dy, b2[1]), (b1[0], float(hf(*b1)) + dy, b1[1])], (0.0, 1.0, 0.0), col)
@@ -1504,7 +1510,7 @@ def build_tile(args):
                     trees.append([round(cx_ + nx2 * sd * (wr_ / 2 + 4.2), 2), round(cz_ + nz2 * sd * (wr_ / 2 + 4.2), 2), 1])                              # palmera
                 for sg_ in (-1, 1):
                     bxp, bzp = cx_ + nx2 * sg_ * (wr_ / 2 + 0.8), cz_ + nz2 * sg_ * (wr_ / 2 + 0.8)
-                    bparts.append(box_at(bxp, bzp, gy_, gy_ + 0.9, 0.22, 0.22, ang_, hexrgb(0x2b2d30)))                                                # bolardo
+                    if not _onroad(bxp, bzp, 0.6): bparts.append(box_at(bxp, bzp, gy_, gy_ + 0.9, 0.22, 0.22, ang_, hexrgb(0x2b2d30)))                  # bolardo
                 if key_ % 6 == 3:
                     bx3, bz3 = cx_ + nx2 * sd * (wr_ / 2 + 7.4), cz_ + nz2 * sd * (wr_ / 2 + 7.4)
                     bparts.append(box_at(bx3, bz3, gy_ + 0.4, gy_ + 0.55, 1.9, 0.5, ang_, hexrgb(0x6b4a30)))                                          # banco de madera
@@ -1539,6 +1545,7 @@ def build_tile(args):
                         bparts.append(box_at(lcx - nx2 * sd * 1.17, lcz - nz2 * sd * 1.17, lg_ + 2.2, lg_ + 3.0, 1.4, 0.06, ang_, hexrgb(0x2d5da8)))   # ventana hacia el mar
                 if key_ % 4 != 3:
                     wxp, wzp = cx_ - nx2 * sd * (wr_ / 2 + 3.4), cz_ - nz2 * sd * (wr_ / 2 + 3.4)
+                    if _onroad(wxp, wzp, 2.0) or _onroad(wxp + fx_ * ln_ * 0.5, wzp + fz_ * ln_ * 0.5, 2.0) or _onroad(wxp - fx_ * ln_ * 0.5, wzp - fz_ * ln_ * 0.5, 2.0): continue     # el vallado no corta calles laterales
                     if bidx is None or not any(bshapes[q_].distance(Point(wxp, wzp)) < 0.6 for q_ in bidx.query(Point(wxp, wzp).buffer(0.6))):
                         bparts.append(box_at(wxp, wzp, gy_, gy_ + 1.15, ln_ + 0.05, 0.25, ang_, hexrgb(0xf1ece0)))                                      # vallado bajo de bloque calado
     if bparts: det.add_parts(bparts)
@@ -2410,6 +2417,11 @@ def special_building(kind, poly, hf, road_lines):
             a_, b_ = best[1], best[2]; vx_, vz_ = b_[0] - a_[0], b_[1] - a_[1]
             t_ = max(0.0, min(1.0, ((cx - a_[0]) * vx_ + (cz - a_[1]) * vz_) / ((vx_ * vx_ + vz_ * vz_) or 1.0)))
             ox, oz = cx - (a_[0] + vx_ * t_), cz - (a_[1] + vz_ * t_); nl = math.hypot(ox, oz) or 1.0; ox, oz = ox / nl, oz / nl
+        if best is not None:                                                                                      # la concha no puede invadir la calzada: si su espalda sobrepasa la huella del edificio por el lado de la calle, se desplaza hacia el paseo
+            ray_ = LineString([(cx, cz), (cx + ox * 200.0, cz + oz * 200.0)]).intersection(poly.exterior)
+            dB_ = min((Point(cx, cz).distance(g_) for g_ in getattr(ray_, "geoms", [ray_]) if not g_.is_empty), default=R)
+            if R * 1.02 > dB_ - 0.3:
+                sh_ = R * 1.02 - (dB_ - 0.3); cx, cz = cx - ox * sh_, cz - oz * sh_; y = float(hf(cx, cz))
         m = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
         F = np.asarray(m.faces); Vv = np.asarray(m.vertices); cen = Vv[F].mean(axis=1)
         keep = (cen[:, 1] > 0.0) & (cen[:, 0] * ox + cen[:, 2] * oz <= 0.02)
