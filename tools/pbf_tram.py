@@ -80,6 +80,12 @@ for i in range(len(ways)):
     if LineString(sp).length >= 40:
         chains.append({"p": [[round(x, 1), round(z, 1)] for x, z in sp], "t": sf})
 
+# correcciones manuales: tramos que OSM marca en superficie pero cruzan por debajo de una calzada (centro x, z y radio en m)
+for ch in chains:
+    for i in range(len(ch["t"])):
+        mx, mz = (ch["p"][i][0] + ch["p"][i + 1][0]) / 2, (ch["p"][i][1] + ch["p"][i + 1][1]) / 2
+        if ch["t"][i] == 0 and ((mx - 1048) ** 2 + (mz + 799) ** 2) ** 0.5 < 55: ch["t"][i] = 1
+
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 json.dump({"chains": chains, "stops": stops}, open(OUT, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 tot = sum(LineString(c["p"]).length for c in chains)

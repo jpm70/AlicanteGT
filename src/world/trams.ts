@@ -7,7 +7,8 @@ import type { CarState } from '../types/game';
 export interface TramData { chains: { p: [number, number][]; t: number[] }[]; stops: [number, number, string][] }
 
 interface Chain { p: [number, number][]; t: number[]; cum: number[]; len: number; stops: number[]; runs: [number, number][] }
-const BR_H = 5.4, BR_RAMP = 42;      // altura del viaducto (m) y longitud de las rampas de acceso
+const BR_H = 5.4, BR_RAMP = 42, PLAT = 0.5;      // PLAT: la plataforma del tranvía en superficie va ~0,5 m por encima de la calzada, con bordillo de hormigón (Av. de Oviedo)
+const KERB_HW = 1.6;      // altura del viaducto (m) y longitud de las rampas de acceso
 interface Tram { chain: Chain; s: number; dir: 1 | -1; v: number; hold: number; lastStop: number }
 
 const CAR_LEN = 12.4, GAP = 0.5, CARS = 3, MAX_TRAMS = 5;
@@ -150,7 +151,7 @@ export class Trams {
         const { x, z, tx, tz, tun } = this.sample(c, Math.min(s, c.len));
         const ev = this.elev(c, Math.min(s, c.len));
         const nx = -tz, nz = tx, y = heightAt(x, z) + 0.09 + ev;
-        if (prev && !tun && !prevTun && ev > 0.25) {                                                      // losa del viaducto: calzada, laterales, subtablero y pretiles
+        if (prev && !tun && !prevTun && ev > PLAT + 0.3) {                                                      // losa del viaducto: calzada, laterales, subtablero y pretiles
           const hw = 2.5, CONC = 0xa8a59d, CONC_D = 0x7f7c75;
           const q = (a: number[], b: number[], c2: number[], d2: number[], hex: number) => {
             const cc = new THREE.Color(hex), base = pos.length / 3;
@@ -174,6 +175,15 @@ export class Trams {
           }
         }
         if (prev && !tun && !prevTun) {
+          if (ev <= PLAT + 0.3) {                                                                          // plataforma en superficie: bordillo de hormigón a cada lado y banda superior
+            for (const sd of [-1, 1]) {
+              const ax = prev.x + prev.nx * KERB_HW * sd, az = prev.z + prev.nz * KERB_HW * sd, bx = x + nx * KERB_HW * sd, bz = z + nz * KERB_HW * sd;
+              const ga = heightAt(ax, az) - 0.05, gb = heightAt(bx, bz) - 0.05, base = pos.length / 3, cc = new THREE.Color(0xa7a49c);
+              for (const v of [[ax, ga, az], [bx, gb, bz], [bx, y, bz], [ax, prev.y, az]]) { pos.push(v[0], v[1], v[2]); col.push(cc.r, cc.g, cc.b); }
+              idx.push(base, base + 1, base + 2, base, base + 2, base + 3, base, base + 2, base + 1, base, base + 3, base + 2);
+              strip(prev.x, prev.z, x, z, nx, nz, 0.3, prev.y + 0.015, y + 0.015, 0xb9b6ad, KERB_HW * sd);
+            }
+          }
           strip(prev.x, prev.z, x, z, nx, nz, 2.9, prev.y, y, 0x58544f);
           for (const k of [0.3, 1.0, 1.7, 2.4]) {                                                          // traviesas de hormigón
             const ux = prev.x + (x - prev.x) * (k / 3), uz = prev.z + (z - prev.z) * (k / 3), uy = prev.y + (y - prev.y) * (k / 3);
@@ -190,7 +200,7 @@ export class Trams {
       if (!c0) continue;
       const { x, z, tx, tz, tun } = this.sample(c0.c, c0.s);
       if (tun) continue;
-      const nx = -tz, nz = tx, y = heightAt(x, z) + 0.2;
+      const nx = -tz, nz = tx, y = heightAt(x, z) + PLAT + 0.15;
       for (const side of [-1, 1]) {
         const cx = x + nx * side * 3.1, cz = z + nz * side * 3.1;
         strip(cx - tx * 14, cz - tz * 14, cx + tx * 14, cz + tz * 14, nx, nz, 2.4, y, y, 0xa9a69d);
@@ -226,7 +236,7 @@ export class Trams {
 
   /** Elevación del carril sobre el terreno (m): 0 en superficie; en un viaducto sube con rampas suaves a ambos lados. */
   private elev(c: Chain, s: number): number {
-    let h = 0;
+    let h = PLAT;
     for (const [a, b] of c.runs) {
       const d = s < a ? a - s : s > b ? s - b : 0;
       if (d < BR_RAMP) { const t = 1 - d / BR_RAMP; h = Math.max(h, BR_H * t * t * (3 - 2 * t)); }
