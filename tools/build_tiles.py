@@ -995,7 +995,7 @@ def build_tile(args):
     # --- edificios ---
     wv, wf, wc, wu = [], [], [], []; rv, rf, rc = [], [], []
     ao_v, ao_f, ao_c = [], [], []
-    nwv = [0]; collid = []; lm_parts = [];  castle_parts = []; lm_obst = []; styles = [0] * 9; chiri = []; beach_taken = []; beach_people = []
+    nwv = [0]; collid = []; lm_parts = [];  castle_parts = []; lm_obst = []; styles = [0] * 11; chiri = []; beach_taken = []; beach_people = []
 
     def emit_ring(coords, ccw_outward, st, levels_f, col, ytop, ybase=None):
         ring = list(coords); rh_ = hf([c[0] for c in ring], [c[1] for c in ring]); s_acc = 0.0
@@ -1147,6 +1147,10 @@ def build_tile(args):
                     if (seed >> 7) % 3 == 0: st = 5
                     elif (seed >> 7) % 3 == 1 and (seed >> 11) % 2 == 0: st = 7
                 elif st == 1 and (seed >> 7) % 4 == 0: st = 6
+            if not is_lm and not _chir and e["id"] not in HOSP_GEN and e["id"] not in LM_COL and h >= 12 and 5200 <= _c.x <= 7000 and -4600 <= _c.y <= -2800:   # Playa de San Juan: bloques de apartamentos de terrazas acristaladas (salmón, ladrillo o crema con paños azules)
+                _v = (seed >> 9) % 8
+                if _v < 4: st = 9; col = hexrgb((0xdba47a, 0xe3b48c, 0xc98a62, 0xb9683f)[_v]); rcol = hexrgb(0xa8a39a)
+                elif _v < 6: st = 10; col = hexrgb((0xf1e8cf, 0xe9dcbc)[_v - 4]); rcol = hexrgb(0xa8a39a)
             styles[st] += 1
             ext = list(poly.exterior.coords)
             rh = hf([c[0] for c in ext], [c[1] for c in ext]); ytop = float(rh.max()) + h
