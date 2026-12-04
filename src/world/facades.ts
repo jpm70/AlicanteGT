@@ -8,7 +8,7 @@ import * as THREE from 'three';
  *  - mask: ventanas (blanco) para el brillo nocturno.
  * Estilos: 0 ensanche clásico · 1 moderno · 2 casco antiguo · 3 bloque residencial.
  */
-export const FACADE_STYLES = 4;
+export const FACADE_STYLES = 6;       // 0-3 base · 4 = ensanche con panadería · 5 = bloque con librería
 const CELL = 256;
 
 function rng(seed: number) {
@@ -39,25 +39,45 @@ function glass(c: Ctx, m: Ctx, x: number, y: number, w: number, h: number) {
 }
 
 /** Mercancía dentro de un escaparate (se dibuja tras el cristal y se recorta a su rectángulo): 'ropa' con maniquíes, 'tech' con pantallas y móviles, 'super' con estanterías y cajas de fruta. */
-function goods(c: Ctx, x: number, y: number, w: number, h: number, kind: 'ropa' | 'tech' | 'super', r: () => number) {
+function goods(c: Ctx, x: number, y: number, w: number, h: number, kind: 'ropa' | 'tech' | 'super' | 'pan' | 'libros', r: () => number) {
   c.save();
   c.beginPath(); c.rect(x, y, w, h); c.clip();
   const pal = ['#b84a3a', '#2d4f8c', '#e4c04a', '#3a7d5a', '#d9d4c8', '#8a3a6a', '#e08a2b', '#2b2b30'];
   const pick = () => pal[Math.floor(r() * pal.length)];
   if (kind === 'ropa') {
-    const bg = c.createLinearGradient(x, y, x, y + h); bg.addColorStop(0, '#e6d8bd'); bg.addColorStop(1, '#a58f6e');
-    c.fillStyle = bg; c.fillRect(x, y, w, h);
-    c.fillStyle = '#7a6448'; c.fillRect(x, y + h * 0.86, w, h * 0.14);                         // suelo
-    c.fillStyle = '#6b5a44'; c.fillRect(x, y + h * 0.2, w, 3);                                 // barra de perchas
-    for (let i = 0; i < Math.floor(w / 9); i++) { c.fillStyle = pick(); c.fillRect(x + 4 + i * 9, y + h * 0.2 + 3, 6, h * 0.16); }      // prendas colgadas
-    for (let i = 0; i < 3; i++) {                                                              // maniquíes
-      const cx = x + w * (0.2 + 0.3 * i), top = y + h * 0.42;
-      c.fillStyle = '#ece3d2'; c.beginPath(); c.arc(cx, top, 7, 0, Math.PI * 2); c.fill();
-      c.fillStyle = pick(); c.beginPath(); c.moveTo(cx - 14, top + 10); c.lineTo(cx + 14, top + 10); c.lineTo(cx + 10, top + 44); c.lineTo(cx - 10, top + 44); c.closePath(); c.fill();
-      c.fillStyle = pick(); c.fillRect(cx - 11, top + 44, 22, h * 0.86 - top - 60);
-      c.fillStyle = '#4a4a4f'; c.fillRect(cx - 1.5, y + h * 0.86 - 16, 3, 16);
-    }
-    for (let i = 0; i < 4; i++) { c.fillStyle = pick(); c.fillRect(x + 6 + i * 11, y + h * 0.78, 9, 8); }  // montones de ropa doblada
+    // boutique: pared clara con friso, suelo de madera con perspectiva, focos, perchero con abrigos y tres maniquíes vestidos distinto
+    const wall = c.createLinearGradient(x, y, x, y + h * 0.84); wall.addColorStop(0, '#f1e7d2'); wall.addColorStop(1, '#d8c7a4');
+    c.fillStyle = wall; c.fillRect(x, y, w, h * 0.84);
+    c.fillStyle = '#a07a52'; c.fillRect(x, y + h * 0.84, w, h * 0.16);                           // suelo de madera
+    c.fillStyle = 'rgba(70,40,15,0.35)'; for (let i = 1; i < 7; i++) c.fillRect(x + i * (w / 7), y + h * 0.84, 1.4, h * 0.16);
+    c.fillStyle = '#c9b48d'; c.fillRect(x, y + h * 0.82, w, 4);                                  // rodapié
+    const spot = c.createRadialGradient(x + w * 0.5, y, 4, x + w * 0.5, y + h * 0.45, w * 0.7); spot.addColorStop(0, 'rgba(255,244,210,0.55)'); spot.addColorStop(1, 'rgba(255,244,210,0)');
+    c.fillStyle = spot; c.fillRect(x, y, w, h * 0.84);                                           // foco de techo
+    c.fillStyle = '#5a4a38'; c.fillRect(x + 6, y + h * 0.2, w * 0.26, 3);                        // perchero de pared con abrigos
+    const coat = ['#6b2f2f', '#2f3f5c', '#4a4a3a', '#8a6a3a'];
+    for (let i = 0; i < 4; i++) { c.fillStyle = coat[i]; c.beginPath(); c.moveTo(x + 9 + i * 12, y + h * 0.2 + 3); c.lineTo(x + 19 + i * 12, y + h * 0.2 + 3); c.lineTo(x + 20 + i * 12, y + h * 0.5); c.lineTo(x + 8 + i * 12, y + h * 0.5); c.closePath(); c.fill(); }
+    const fig = (cx: number, top: number, kind2: 'vestido' | 'chaqueta' | 'camisa', c1: string, c2: string) => {
+      const base = y + h * 0.84, nh = 8;
+      c.fillStyle = '#3a3a40'; c.fillRect(cx - 1.4, top + 52, 2.8, base - (top + 52) - 2);        // pie de exposición
+      c.fillStyle = '#2e2e33'; c.beginPath(); c.ellipse(cx, base - 1, 13, 3.2, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#ece3d2'; c.beginPath(); c.ellipse(cx, top, 6, 7.5, 0, 0, Math.PI * 2); c.fill();   // cabeza
+      c.fillRect(cx - 2.2, top + 6, 4.4, nh);                                                       // cuello
+      c.fillStyle = c1;
+      if (kind2 === 'vestido') {
+        c.beginPath(); c.moveTo(cx - 10, top + nh + 4); c.lineTo(cx + 10, top + nh + 4); c.lineTo(cx + 7, top + 30); c.lineTo(cx + 17, top + 66); c.lineTo(cx - 17, top + 66); c.lineTo(cx - 7, top + 30); c.closePath(); c.fill();
+        c.fillStyle = c2; c.fillRect(cx - 8, top + 30, 16, 3);                                      // cinturón
+      } else {
+        c.beginPath(); c.moveTo(cx - 12, top + nh + 3); c.lineTo(cx + 12, top + nh + 3); c.lineTo(cx + 11, top + 36); c.lineTo(cx - 11, top + 36); c.closePath(); c.fill();   // torso
+        c.fillRect(cx - 18, top + nh + 5, 7, 26); c.fillRect(cx + 11, top + nh + 5, 7, 26);       // mangas
+        if (kind2 === 'chaqueta') { c.fillStyle = '#f4efe4'; c.fillRect(cx - 3, top + nh + 3, 6, 28); c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(cx - 0.5, top + nh + 3, 1, 33); }
+        c.fillStyle = c2; c.fillRect(cx - 10, top + 36, 9.5, base - (top + 36) - 6); c.fillRect(cx + 0.5, top + 36, 9.5, base - (top + 36) - 6);   // pantalón: dos piernas
+      }
+    };
+    fig(x + w * 0.27, y + h * 0.22, 'vestido', ['#c0392b', '#2d4f8c', '#e4c04a'][Math.floor(r() * 3)], '#2b2b30');
+    fig(x + w * 0.52, y + h * 0.2, 'chaqueta', '#2f3f5c', '#d9d4c8');
+    fig(x + w * 0.77, y + h * 0.22, 'camisa', '#e8e2d4', '#3a4a6a');
+    c.fillStyle = '#c0261c'; c.fillRect(x + w - 40, y + 6, 34, 14); c.fillStyle = '#fff'; c.fillRect(x + w - 36, y + 9, 26, 3); c.fillRect(x + w - 36, y + 14, 14, 3);   // cartel de rebajas
+    for (let i = 0; i < 5; i++) { c.fillStyle = ['#b84a3a', '#2d4f8c', '#e4c04a', '#3a7d5a', '#d9d4c8'][i]; c.fillRect(x + 8 + i * 9, y + h * 0.84 - 10 - (i % 2) * 3, 8, 10 + (i % 2) * 3); }   // montón de jerséis doblados
   } else if (kind === 'tech') {
     c.fillStyle = '#12161d'; c.fillRect(x, y, w, h);
     c.fillStyle = '#2a2f3a'; c.fillRect(x, y + h * 0.82, w, h * 0.18);                         // mostrador
@@ -69,6 +89,70 @@ function goods(c: Ctx, x: number, y: number, w: number, h: number, kind: 'ropa' 
     }
     for (let i = 0; i < 9; i++) { c.fillStyle = i % 3 ? '#cfd3da' : '#222730'; c.fillRect(x + 8 + i * ((w - 16) / 9), y + h * 0.66, (w - 16) / 9 - 4, h * 0.14); }   // móviles y cajas
     c.fillStyle = '#ffd34d'; c.fillRect(x + 6, y + 4, w - 12, 3);                              // tira de luz
+  } else if (kind === 'pan') {
+    // panadería: fondo cálido, estantes con hogazas y baguettes en cestas, vitrina de pasteles y bollería
+    const bg = c.createLinearGradient(x, y, x, y + h); bg.addColorStop(0, '#f7ead0'); bg.addColorStop(1, '#e2c98f');
+    c.fillStyle = bg; c.fillRect(x, y, w, h);
+    c.fillStyle = 'rgba(120,70,30,0.12)'; for (let i = 0; i < 14; i++) c.fillRect(x + i * (w / 13), y, 1.2, h * 0.6);         // azulejo de pared
+    c.fillStyle = '#7a5530'; c.fillRect(x, y + h * 0.36, w, 4); c.fillRect(x, y + h * 0.58, w, 4);                            // baldas de madera
+    const loaf = (cx: number, cy: number, rx: number, ry: number) => {
+      const g = c.createLinearGradient(cx, cy - ry, cx, cy + ry); g.addColorStop(0, '#e6b25a'); g.addColorStop(1, '#a8651f');
+      c.fillStyle = g; c.beginPath(); c.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#f3d79a'; c.lineWidth = 1.6; for (let k = -1; k <= 1; k++) { c.beginPath(); c.moveTo(cx + k * rx * 0.5 - 2, cy - ry * 0.6); c.lineTo(cx + k * rx * 0.5 + 2, cy + ry * 0.5); c.stroke(); }
+    };
+    const baguette = (cx: number, cy: number, len: number, ang: number) => {
+      c.save(); c.translate(cx, cy); c.rotate(ang);
+      const g = c.createLinearGradient(0, -4, 0, 4); g.addColorStop(0, '#edc06a'); g.addColorStop(1, '#a8651f');
+      c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, len / 2, 4.2, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#f6dca0'; c.lineWidth = 1.4; for (let k = -2; k <= 2; k++) { c.beginPath(); c.moveTo(k * len / 6 - 2, -2.6); c.lineTo(k * len / 6 + 2, 2.6); c.stroke(); }
+      c.restore();
+    };
+    const basket = (bx: number, by: number, bw: number) => { c.fillStyle = '#9a6a35'; c.beginPath(); c.moveTo(bx, by); c.lineTo(bx + bw, by); c.lineTo(bx + bw - 5, by + 15); c.lineTo(bx + 5, by + 15); c.closePath(); c.fill(); c.strokeStyle = 'rgba(60,30,10,0.45)'; c.lineWidth = 1; for (let i = 1; i < 4; i++) { c.beginPath(); c.moveTo(bx + i * bw / 4, by); c.lineTo(bx + i * bw / 4 - 2, by + 15); c.stroke(); } };
+    basket(x + 8, y + h * 0.36 - 15, 58); for (let i = 0; i < 5; i++) baguette(x + 18 + i * 9, y + h * 0.36 - 22, 34, -1.15 + i * 0.1);     // cesta de baguettes
+    for (let i = 0; i < 4; i++) loaf(x + 84 + i * 26, y + h * 0.36 - 9, 12, 8.5);                                                  // hogazas redondas
+    basket(x + w - 62, y + h * 0.36 - 15, 54); for (let i = 0; i < 3; i++) loaf(x + w - 52 + i * 17, y + h * 0.36 - 20, 8, 6);
+    for (let i = 0; i < 6; i++) {                                                                                                  // croissants
+      const cx = x + 14 + i * 24, cy = y + h * 0.58 - 8;
+      c.fillStyle = '#d99a3e'; c.beginPath(); c.arc(cx, cy, 9, Math.PI * 1.05, Math.PI * 1.95); c.lineTo(cx + 9, cy); c.lineTo(cx - 9, cy); c.fill();
+      c.strokeStyle = '#8f5a1a'; c.lineWidth = 1; for (let k = -1; k <= 1; k++) { c.beginPath(); c.moveTo(cx + k * 4, cy - 8); c.lineTo(cx + k * 4, cy); c.stroke(); }
+    }
+    for (let i = 0; i < 3; i++) {                                                                                                  // tartas sobre peana
+      const cx = x + 30 + i * (w / 3.1), cy = y + h * 0.82;
+      c.fillStyle = '#e8e2d4'; c.fillRect(cx - 14, cy + 4, 28, 3); c.fillRect(cx - 2, cy, 4, 6);
+      c.fillStyle = ['#7a3a22', '#e9b6c4', '#f3e6b0'][i]; c.fillRect(cx - 14, cy - 12, 28, 12);
+      c.fillStyle = '#fff6df'; c.fillRect(cx - 14, cy - 6, 28, 2.5);
+      c.fillStyle = '#c0261c'; c.beginPath(); c.arc(cx, cy - 15, 3, 0, Math.PI * 2); c.fill();                                       // guinda
+    }
+    c.fillStyle = '#6b4a28'; c.fillRect(x, y + h * 0.9, w, h * 0.1);                                                              // mostrador
+    for (let i = 0; i < 4; i++) { c.fillStyle = '#fff'; c.fillRect(x + 10 + i * (w / 4.1), y + h * 0.52, 14, 7); c.fillStyle = '#b84a3a'; c.fillRect(x + 13 + i * (w / 4.1), y + h * 0.52 + 2, 7, 3); }   // etiquetas
+  } else if (kind === 'libros') {
+    // librería: estanterías de lomos de colores, pila de libros con portadas y atril con libro abierto
+    const bg = c.createLinearGradient(x, y, x, y + h); bg.addColorStop(0, '#5a3d28'); bg.addColorStop(1, '#3b2718');
+    c.fillStyle = bg; c.fillRect(x, y, w, h);
+    const spineCols = ['#b84a3a', '#2d4f8c', '#e4c04a', '#3a7d5a', '#8a3a6a', '#e08a2b', '#d9d4c8', '#2b2b30', '#6a8aa0'];
+    const rows = [y + h * 0.28, y + h * 0.52, y + h * 0.76];
+    rows.forEach((by, row) => {
+      let px = x + 4;
+      while (px < x + w - 40 + (row === 2 ? 0 : 34)) {
+        const sw = 4 + Math.floor(r() * 4), sh2 = 16 + Math.floor(r() * 10), col = spineCols[Math.floor(r() * spineCols.length)], lean = r() < 0.07;
+        c.save(); if (lean) { c.translate(px + sw, by); c.rotate(-0.25); c.translate(-(px + sw), -by); }
+        c.fillStyle = col; c.fillRect(px, by - sh2, sw, sh2);
+        c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillRect(px, by - sh2 * 0.78, sw, 2); c.fillRect(px, by - sh2 * 0.3, sw, 1.6);   // franjas del lomo
+        c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(px + sw - 1, by - sh2, 1, sh2);
+        c.restore(); px += sw + 0.6;
+      }
+      c.fillStyle = '#2a190d'; c.fillRect(x, by, w, 4);                                               // balda
+    });
+    c.fillStyle = '#3a2616'; c.fillRect(x + w - 40, y + 8, 34, h * 0.68);                             // hueco para el atril
+    c.fillStyle = '#7a5a3a'; c.fillRect(x + w - 33, y + h * 0.5, 20, 3); c.fillRect(x + w - 25, y + h * 0.5, 4, h * 0.2);   // atril
+    c.fillStyle = '#f4efe2'; c.beginPath(); c.moveTo(x + w - 35, y + h * 0.5); c.lineTo(x + w - 23, y + h * 0.45); c.lineTo(x + w - 11, y + h * 0.5); c.lineTo(x + w - 11, y + h * 0.5 - 22); c.lineTo(x + w - 23, y + h * 0.45 - 24); c.lineTo(x + w - 35, y + h * 0.5 - 22); c.closePath(); c.fill();   // libro abierto
+    c.strokeStyle = '#a9a08a'; c.lineWidth = 1; for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(x + w - 32, y + h * 0.5 - 17 + i * 4); c.lineTo(x + w - 25, y + h * 0.5 - 19 + i * 4); c.moveTo(x + w - 21, y + h * 0.5 - 19 + i * 4); c.lineTo(x + w - 14, y + h * 0.5 - 17 + i * 4); c.stroke(); }
+    c.fillStyle = '#7a5a36'; c.fillRect(x, y + h * 0.82, w, h * 0.18);                                // mesa de novedades
+    for (let i = 0; i < 6; i++) {                                                                      // libros apilados con portada
+      const bx = x + 10 + i * (w / 6.3), by = y + h * 0.82;
+      for (let q = 0; q < 3; q++) { c.fillStyle = spineCols[(i * 2 + q) % spineCols.length]; c.fillRect(bx, by - 5 - q * 6, 24 - q * 2, 6); c.fillStyle = '#f4efe2'; c.fillRect(bx + 1, by - 3.5 - q * 6, 22 - q * 2, 1.6); }
+    }
+    c.fillStyle = 'rgba(255,214,120,0.18)'; c.beginPath(); c.moveTo(x + w * 0.25, y); c.lineTo(x + w * 0.45, y); c.lineTo(x + w * 0.62, y + h * 0.8); c.lineTo(x + w * 0.1, y + h * 0.8); c.closePath(); c.fill();   // luz de lámpara
   } else {
     // tienda de alimentación: trastienda cálida, tres baldas con productos de silueta reconocible y fruta en cajas abajo
     const bg = c.createLinearGradient(x, y, x, y + h); bg.addColorStop(0, '#f4ecd6'); bg.addColorStop(1, '#d9ccab');
@@ -150,7 +234,9 @@ function frame(c: Ctx, x: number, y: number, w: number, h: number, t: number, co
   c.strokeRect(x, y, w, h);
 }
 
-function drawCell(style: number, ground: boolean, c: Ctx, m: Ctx, ox: number, oy: number, r: () => number) {
+function drawCell(style0: number, ground: boolean, c: Ctx, m: Ctx, ox: number, oy: number, r: () => number) {
+  const shop: 'pan' | 'libros' | null = style0 === 4 ? 'pan' : style0 === 5 ? 'libros' : null;
+  const style = style0 === 4 ? 0 : style0 === 5 ? 3 : style0;          // 4 y 5 reutilizan la planta tipo de 0 y 3; solo cambia el local de la planta baja
   c.save();
   m.save();
   c.translate(ox, oy);
@@ -186,14 +272,16 @@ function drawCell(style: number, ground: boolean, c: Ctx, m: Ctx, ox: number, oy
       c.fillStyle = '#cfc8b8';
       c.fillRect(0, 226, CELL, 30); // zócalo
       glass(c, m, 40, 60, 176, 160);
-      goods(c, 40, 60, 176, 160, 'ropa', r);
+      goods(c, 40, 60, 176, 160, shop ?? 'ropa', r);
       frame(c, 40, 60, 176, 160, 7, '#3a3a40');
-      c.fillStyle = '#b84a3a';
+      const awnA = shop === 'pan' ? '#c8782a' : '#b84a3a';
+      c.fillStyle = awnA;
       c.fillRect(24, 28, 208, 30); // toldo
       for (let i = 0; i < 9; i++) {
-        c.fillStyle = i % 2 ? '#f1e7d4' : '#b84a3a';
+        c.fillStyle = i % 2 ? '#f1e7d4' : awnA;
         c.fillRect(24 + i * 23, 28, 23, 30);
       }
+      if (shop === 'pan') { c.fillStyle = '#4a2a10'; c.fillRect(70, 34, 116, 18); c.fillStyle = '#f6e3b4'; c.font = 'bold 14px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('PANADERÍA', 128, 43.5); c.textAlign = 'start'; c.textBaseline = 'alphabetic'; }
       m.fillStyle = '#0f0';                                      // rótulo/toldo: se enciende de noche (verde de la máscara; las ventanas son blancas)
       m.fillRect(24, 28, 208, 30);
     }
@@ -274,12 +362,13 @@ function drawCell(style: number, ground: boolean, c: Ctx, m: Ctx, ox: number, oy
       c.fillRect(126, 40, 4, 114);
     } else {
       glass(c, m, 30, 70, 196, 150);
-      goods(c, 30, 70, 196, 150, 'super', r);
+      goods(c, 30, 70, 196, 150, shop ?? 'super', r);
       frame(c, 30, 70, 196, 150, 6, '#55585e');
       c.fillStyle = '#d6d3cb';
       c.fillRect(0, 232, CELL, 24);
-      c.fillStyle = '#e8e4da';                                    // panel del rótulo
+      c.fillStyle = shop === 'libros' ? '#244a36' : '#e8e4da';    // panel del rótulo
       c.fillRect(40, 26, 176, 32);
+      if (shop === 'libros') { c.fillStyle = '#f2e6bd'; c.font = 'bold 18px serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('LIBRERÍA', 128, 43); c.textAlign = 'start'; c.textBaseline = 'alphabetic'; }
       c.fillStyle = '#9d9a90';
       c.fillRect(40, 26, 176, 3); c.fillRect(40, 55, 176, 3);
       m.fillStyle = '#0f0';
@@ -307,6 +396,7 @@ const RAISED: Record<string, [number, number, number, number, number][]> = {
   '3u': [[0, 160, 256, 68, 215], [40, 30, 176, 10, 190], [40, 154, 176, 6, 195]],
   '3g': [[0, 232, 256, 24, 195], [22, 62, 212, 10, 195]],
 };
+RAISED['4u'] = RAISED['0u']; RAISED['4g'] = RAISED['0g']; RAISED['5u'] = RAISED['3u']; RAISED['5g'] = RAISED['3g'];
 
 /** Mapa de alturas (blanco = sobresale, negro = hundido): ventanas rehundidas, marcos y molduras en relieve. Se usa para inclinar la normal en el shader. */
 function buildHeightMap(mc: HTMLCanvasElement): THREE.CanvasTexture {
