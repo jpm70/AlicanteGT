@@ -22,3 +22,5 @@
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   font-variant-numeric: tabular-nums;
 }
+
+@keyframes radarFlash { 0% { opacity: 0.95; } 15% { opacity: 0.9; } 100% { opacity: 0; } }

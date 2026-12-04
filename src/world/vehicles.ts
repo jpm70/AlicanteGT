@@ -248,24 +248,40 @@ function buildBusPlanes(sp: Spec): THREE.BufferGeometry {
 
 /** Scooter con piloto (eje largo +Z, ruedas pequeñas, escudo delantero, asiento, casco y chaqueta): la moto típica de las calles de Alicante. Mallas aparte como el resto de variantes. */
 function buildMoto(): VariantGeo {
-  const dark = [0.03, 0.03, 0.035], jeans = [0.03, 0.05, 0.12], jacket = [0.045, 0.05, 0.07], helmet = [0.55, 0.05, 0.04], metal = [0.35, 0.36, 0.38];
-  const paint = [flatBox(0.34, 0.5, 0.14, 0, 0.62, 0.5), flatBox(0.34, 0.34, 0.7, 0, 0.5, -0.45), flatBox(0.38, 0.08, 0.56, 0, 0.27, 0.1)];
+  const dark = [0.03, 0.03, 0.035], jeans = [0.05, 0.08, 0.17], jacket = [0.07, 0.075, 0.1], helmet = [0.82, 0.82, 0.8], metal = [0.5, 0.52, 0.55], skin = [0.62, 0.45, 0.35];
+  // carrocería (se tiñe con el color de la moto): escudo delantero, plataforma y flancos, cola, guardabarros y baúl trasero
+  const paint = [
+    ellipsoid(0.19, 0.36, 0.1, 0, 0.74, 0.5), ellipsoid(0.2, 0.17, 0.42, 0, 0.44, 0.02), ellipsoid(0.19, 0.2, 0.42, 0, 0.62, -0.5),
+    flatBox(0.15, 0.035, 0.42, 0, 0.55, 0.72), flatBox(0.15, 0.035, 0.34, 0, 0.5, -0.68),
+    flatBox(0.38, 0.3, 0.4, 0, 1.0, -0.82), flatBox(0.34, 0.04, 0.38, 0, 1.17, -0.82),                                   // baúl (top case)
+  ];
   const trim = [
-    cyl(0.28, 0.12, 0, 0.28, 0.68, 12), cyl(0.28, 0.14, 0, 0.28, -0.7, 12),
-    flatBox(0.08, 0.55, 0.08, 0, 0.55, 0.62), flatBox(0.3, 0.1, 0.55, 0, 0.72, -0.32), flatBox(0.62, 0.05, 0.06, 0, 1.03, 0.42), flatBox(0.08, 0.1, 0.5, 0.19, 0.32, -0.5),
-  ].map((g, i) => colorVerts(g, i === 5 ? metal : dark));
+    tire(0.26, 0.11, 0, 0.26, 0.7, 14), tire(0.26, 0.13, 0, 0.26, -0.68, 14),                                            // ruedas con neumático
+    cyl(0.1, 0.14, 0, 0.26, 0.7, 8), cyl(0.1, 0.16, 0, 0.26, -0.68, 8),                                                  // llantas
+    flatBox(0.06, 0.55, 0.06, 0.07, 0.55, 0.64), flatBox(0.06, 0.55, 0.06, -0.07, 0.55, 0.64),                           // horquilla
+    flatBox(0.36, 0.09, 0.62, 0, 0.8, -0.36), flatBox(0.34, 0.04, 0.5, 0, 0.3, 0.05),                                    // asiento y suelo
+    flatBox(0.66, 0.045, 0.05, 0, 1.06, 0.44), flatBox(0.18, 0.14, 0.14, 0, 1.12, 0.44),                                 // manillar y cuadro de instrumentos
+    flatBox(0.07, 0.07, 0.28, -0.2, 0.74, -0.7),                                                                          // amortiguador
+    flatBox(0.08, 0.06, 0.04, -0.32, 1.12, 0.48), flatBox(0.08, 0.06, 0.04, 0.32, 1.12, 0.48),                           // retrovisores
+  ].map((g) => colorVerts(g, dark));
+  trim.push(colorVerts(flatBox(0.09, 0.09, 0.5, 0.2, 0.34, -0.58), metal));                                                 // escape
+  trim.push(colorVerts(ellipsoid(0.09, 0.09, 0.2, 0.19, 0.34, -0.8), metal));
   for (const sx of [-1, 1]) {
-    trim.push(colorVerts(flatBox(0.13, 0.55, 0.2, sx * 0.12, 0.92, -0.02), jeans));                                   // piernas
-    trim.push(colorVerts(flatBox(0.09, 0.09, 0.55, sx * 0.23, 1.22, 0.1), jacket));                                   // brazos al manillar
+    trim.push(colorVerts(flatBox(0.14, 0.18, 0.5, sx * 0.13, 0.98, -0.12), jeans));                                       // muslos
+    trim.push(colorVerts(flatBox(0.12, 0.5, 0.15, sx * 0.14, 0.6, 0.18), jeans));                                         // piernas hacia el escudo
+    trim.push(colorVerts(flatBox(0.1, 0.07, 0.24, sx * 0.14, 0.34, 0.22), dark));                                         // zapatillas
+    trim.push(colorVerts(flatBox(0.09, 0.09, 0.5, sx * 0.22, 1.25, 0.14), jacket));                                       // brazos
+    trim.push(colorVerts(ellipsoid(0.05, 0.05, 0.06, sx * 0.25, 1.1, 0.42), dark));                                       // guantes
   }
-  trim.push(colorVerts(flatBox(0.38, 0.58, 0.24, 0, 1.3, -0.3), jacket));                                            // torso
-  trim.push(colorVerts(flatBox(0.22, 0.24, 0.26, 0, 1.76, -0.27), helmet));                                          // casco
-  trim.push(colorVerts(flatBox(0.2, 0.09, 0.05, 0, 1.76, -0.14), dark));                                             // visera
-  const glass = [flatBox(0.3, 0.22, 0.03, 0, 1.12, 0.38)];
-  const lights = [colorVerts(flatBox(0.16, 0.1, 0.06, 0, 0.82, 0.6), [0.95, 0.95, 0.85])];
-  const tail = [colorVerts(flatBox(0.18, 0.07, 0.06, 0, 0.58, -0.82), [0.85, 0.06, 0.06])];
-  const sigL = [colorVerts(flatBox(0.07, 0.05, 0.05, -0.2, 0.84, 0.58), [1, 0.62, 0.08]), colorVerts(flatBox(0.07, 0.05, 0.05, -0.14, 0.56, -0.8), [1, 0.62, 0.08])];
-  const sigR = [colorVerts(flatBox(0.07, 0.05, 0.05, 0.2, 0.84, 0.58), [1, 0.62, 0.08]), colorVerts(flatBox(0.07, 0.05, 0.05, 0.14, 0.56, -0.8), [1, 0.62, 0.08])];
+  trim.push(colorVerts(ellipsoid(0.2, 0.3, 0.14, 0, 1.38, -0.3), jacket));                                                // torso inclinado
+  trim.push(colorVerts(ellipsoid(0.055, 0.06, 0.055, 0, 1.69, -0.24), skin));                                              // cuello
+  trim.push(colorVerts(ellipsoid(0.15, 0.16, 0.18, 0, 1.82, -0.25), helmet));                                              // casco integral
+  trim.push(colorVerts(ellipsoid(0.13, 0.055, 0.1, 0, 1.8, -0.1), dark));                                                // visera
+  const glass = [flatBox(0.3, 0.2, 0.03, 0, 1.2, 0.42)];                                                                  // parabrisas
+  const lights = [colorVerts(ellipsoid(0.07, 0.06, 0.04, 0, 0.9, 0.6), [0.95, 0.95, 0.85])];
+  const tail = [colorVerts(flatBox(0.2, 0.06, 0.05, 0, 0.7, -0.93), [0.85, 0.06, 0.06]), colorVerts(flatBox(0.2, 0.05, 0.05, 0, 1.0, -1.02), [0.85, 0.06, 0.06])];
+  const sigL = [colorVerts(flatBox(0.07, 0.05, 0.05, -0.2, 0.9, 0.56), [1, 0.62, 0.08]), colorVerts(flatBox(0.07, 0.05, 0.05, -0.17, 0.66, -0.9), [1, 0.62, 0.08])];
+  const sigR = [colorVerts(flatBox(0.07, 0.05, 0.05, 0.2, 0.9, 0.56), [1, 0.62, 0.08]), colorVerts(flatBox(0.07, 0.05, 0.05, 0.17, 0.66, -0.9), [1, 0.62, 0.08])];
   return {
     paint: mergeGeometries(paint, false)!, trim: mergeGeometries(trim, false)!, glass: mergeGeometries(glass, false)!,
     lights: mergeGeometries(lights, false)!, tail: mergeGeometries(tail, false)!, sigL: mergeGeometries(sigL, false)!, sigR: mergeGeometries(sigR, false)!,
