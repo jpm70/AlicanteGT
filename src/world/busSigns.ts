@@ -7,9 +7,9 @@ const DOT_W = 192, DOT_H = 16;                 // resolución de la matriz de pu
 /** Celdas fijas del atlas (los planos del autobús las usan por índice): 0/1 fuera de servicio (rótulo y referencia vacía), 2/3 «ALICANTE», 4 logotipo, 5 accesibilidad, 6 estrella. */
 export const CELL_OUT = 0, CELL_CITY = 2, CELL_LOGO = 4, CELL_WHEEL = 5, CELL_STAR = 6;
 /** Decales de emergencias: 7 «POLICÍA LOCAL», 8 «GOIR», 9 escudo, 10 tira de ajedrezado, 11 «AMBULANCIA», 12 «S.V.A.», 13 estrella de la vida. */
-export const CELL_POL = 7, CELL_GOIR = 8, CELL_BADGE = 9, CELL_CHECK = 10, CELL_AMB = 11, CELL_SVA = 12, CELL_LIFE = 13;
+export const CELL_POL = 7, CELL_GOIR = 8, CELL_BADGE = 9, CELL_CHECK = 10, CELL_AMB = 11, CELL_SVA = 12, CELL_LIFE = 13, CELL_BOM = 14, CELL_BOMC = 15;
 /** 32 matrículas distintas a continuación; después, dos celdas por línea (rótulo completo + solo el número). */
-export const PLATE0 = 14, PLATES = 32, ROUTES0 = PLATE0 + PLATES;
+export const PLATE0 = 16, PLATES = 32, ROUTES0 = PLATE0 + PLATES;
 export const SIGN_COLS = COLS;
 
 /** Destino a mostrar: el de OSM (`to`) o, si falta, el último tramo del nombre de la ruta («03: Ciudad de Asís ⇄ Colonia Requena»). */
@@ -27,7 +27,7 @@ export function signTextOf(r: BusRoute): string {
   return `${refOf(r)} ${destinationOf(r)}`.trim().toUpperCase();
 }
 
-export type CellSpec = { k: 'led'; t: string } | { k: 'plate'; t: string } | { k: 'logo' } | { k: 'wheel' } | { k: 'star' } | { k: 'decal'; id: 'pol' | 'goir' | 'badge' | 'check' | 'amb' | 'sva' | 'life' };
+export type CellSpec = { k: 'led'; t: string } | { k: 'plate'; t: string } | { k: 'logo' } | { k: 'wheel' } | { k: 'star' } | { k: 'decal'; id: 'pol' | 'goir' | 'badge' | 'check' | 'amb' | 'sva' | 'life' | 'bom' | 'bomc' };
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -43,7 +43,7 @@ function plateText(r: () => number): string {
 /** Celdas del atlas y la celda de cada ruta (la del rótulo completo; el número solo está en la siguiente). */
 export function buildSignCells(routes: BusRoute[]): { cells: CellSpec[]; cellOf: number[] } {
   const cells: CellSpec[] = [{ k: 'led', t: 'FUERA DE SERVICIO' }, { k: 'led', t: '' }, { k: 'led', t: 'ALICANTE' }, { k: 'led', t: '' }, { k: 'logo' }, { k: 'wheel' }, { k: 'star' },
-    { k: 'decal', id: 'pol' }, { k: 'decal', id: 'goir' }, { k: 'decal', id: 'badge' }, { k: 'decal', id: 'check' }, { k: 'decal', id: 'amb' }, { k: 'decal', id: 'sva' }, { k: 'decal', id: 'life' }];
+    { k: 'decal', id: 'pol' }, { k: 'decal', id: 'goir' }, { k: 'decal', id: 'badge' }, { k: 'decal', id: 'check' }, { k: 'decal', id: 'amb' }, { k: 'decal', id: 'sva' }, { k: 'decal', id: 'life' }, { k: 'decal', id: 'bom' }, { k: 'decal', id: 'bomc' }];
   const r = rng(99);
   for (let i = 0; i < PLATES; i++) cells.push({ k: 'plate', t: plateText(r) });
   const idx = new Map<string, number>();
@@ -118,6 +118,13 @@ export function createSignAtlas(cells: CellSpec[]): { texture: THREE.CanvasTextu
       } else if (cell.id === 'amb') {
         c.fillStyle = '#c4161c'; c.fillRect(sx0, oy, 256, CELL_H);
         c.fillStyle = '#ffffff'; c.font = 'bold 40px "Arial Narrow", Arial, sans-serif'; c.fillText('AMBULANCIA', cx, oy + 34);
+      } else if (cell.id === 'bom') {
+        c.fillStyle = '#b01a1a'; c.fillRect(sx0, oy, 256, CELL_H);
+        c.fillStyle = '#ffffff'; c.font = 'bold 46px "Arial Narrow", Arial, sans-serif'; c.fillText('BOMBEROS', cx, oy + 35);
+      } else if (cell.id === 'bomc') {
+        c.fillStyle = '#b01a1a'; c.fillRect(sx0, oy, 256, CELL_H);
+        c.fillStyle = '#ffd21a'; c.font = 'bold 24px "Arial Narrow", Arial, sans-serif'; c.fillText('CONSORCIO PROVINCIAL', cx, oy + 20);
+        c.fillStyle = '#ffffff'; c.font = 'bold 28px "Arial Narrow", Arial, sans-serif'; c.fillText('ALICANTE', cx, oy + 47);
       } else if (cell.id === 'sva') {
         c.fillStyle = '#ffffff'; c.fillRect(sx0, oy, 256, CELL_H);
         c.fillStyle = '#1b4fa0'; c.font = 'italic bold 52px Arial, sans-serif'; c.fillText('S.V.A.', cx, oy + 34);
