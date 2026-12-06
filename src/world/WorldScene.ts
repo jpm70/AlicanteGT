@@ -501,7 +501,7 @@ export class WorldScene {
         info.ortho > 0 ? new THREE.TextureLoader().loadAsync(`${this.base}world/tiles/${key}.jpg`).catch(() => null) : Promise.resolve(null),
         (info.signs ?? 0) > 0 ? new THREE.TextureLoader().loadAsync(`${this.base}world/tiles/${key}_signs.jpg`).catch(() => null) : Promise.resolve(null),
       ]);
-      if (this.tiles.has(key)) return;
+      if (this.tiles.has(key)) { ortho?.dispose(); signTex?.dispose(); return; }                 // otra carga ganó la carrera: no dejes las texturas sin liberar
       const tTile = this.prof ? performance.now() : 0;
       const lt: LoadedTile = { key, group: new THREE.Group(), textures: [], materials: [] };
       if (signTex) {
@@ -818,6 +818,7 @@ export class WorldScene {
     lt.group.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
+      if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();    // libera también el buffer de matrices de instancias (árboles, farolas): geometry.dispose() no lo hace
     });
     lt.textures.forEach((t) => t.dispose());
     lt.materials.forEach((m) => m.dispose());
@@ -1707,14 +1708,24 @@ export class WorldScene {
     }
   }
 
+  /** Obstáculos móviles para el tráfico (peatones en calzada + ciclistas), en un array reutilizado: antes se creaba uno nuevo (concat) en cada fotograma. */
+  private obstBuf: { x: number; z: number }[] = [];
+  private obstacles(): { x: number; z: number }[] {
+    const b = this.obstBuf; b.length = 0;
+    for (const o of this.peds.onRoad()) b.push(o);
+    for (const o of this.cyclists.positions()) b.push(o);
+    return b;
+  }
+
   render(state: CarState, dt: number) {
     this.renderer.info.reset();
     this.revealStep();
-    { const pl = toLocal(state.lat, state.lng); this.carX = pl.x; this.carZ = pl.z; if ((this.lodTick++ & 7) === 0) this.updateLod(pl.x, pl.z); }
+    const p = toLocal(state.lat, state.lng);
+    this.carX = p.x; this.carZ = p.z;
+    if ((this.lodTick++ & 7) === 0) this.updateLod(p.x, p.z);
     this.wallUniforms.uTime.value += dt;
     WIND.uTime.value += dt;
     if (this.prof) { const nw = performance.now(); if (this.lastRender) this.prof.maxGap = Math.max(this.prof.maxGap ?? 0, nw - this.lastRender); this.lastRender = nw; }
-    const p = toLocal(state.lat, state.lng);
     const t_stream = this.prof ? performance.now() : 0;
     if (this.manifest) this.streamTiles(p.x, p.z);
     if (this.prof) this.mark('stream', t_stream);
@@ -1819,7 +1830,7 @@ export class WorldScene {
     this.signals.update(dt);
     if (this.prof) this.mark('signals', t_signals);
     const t_traffic = this.prof ? performance.now() : 0;
-    this.traffic.update(dt, p.x, p.z, hd, state.speedMps, this.mode === 'night' ? 0.5 : 1, this.peds.onRoad().concat(this.cyclists.positions()));
+    this.traffic.update(dt, p.x, p.z, hd, state.speedMps, this.mode === 'night' ? 0.5 : 1, this.obstacles());
     if (this.prof) this.mark('traffic', t_traffic);
     const t_cyclists = this.prof ? performance.now() : 0;
     this.cyclists.update(dt, p.x, p.z, hd, Math.abs(state.speedMps), this.mode === 'night' ? 0.3 : this.mode === 'sunset' ? 0.8 : 1);
@@ -1853,6 +1864,7 @@ export class WorldScene {
   }
 
   dispose() {
+    for (const k of [...this.tiles.keys()]) this.unloadTile(k);                          // libera geometrías, texturas y buffers de todas las teselas
     this.setDestination(null);
     this.ro.disconnect();
     this.rig.dispose();
