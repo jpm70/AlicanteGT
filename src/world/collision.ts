@@ -11,6 +11,13 @@ interface Prepared {
   minX: number; maxX: number; minZ: number; maxZ: number;
 }
 
+/** Frena la velocidad según la fuerza del choque. Sin esto, empujar contra una pared dejaba una velocidad «fantasma» (~5 m/s) con el coche parado: cuentakilómetros y motor falsos y la marcha atrás tenía que frenarla primero. */
+export function speedAfterImpact(v: number, impact: number): number {
+  if (impact <= 0) return v;
+  const out = v * (1 - Math.min(0.9, impact * 0.9));
+  return impact >= 0.3 && Math.abs(out) < 1.5 ? 0 : out;
+}
+
 const CELL = 40;
 const CAR_R = 1.0;
 const CIRCLE_OFFSETS = [-1.7, 0, 1.7]; // metros a lo largo del coche (trasero, centro, morro)
@@ -202,8 +209,7 @@ export class CollisionWorld {
     if (cx !== l.x || cz !== l.z) {
       const ll = toLatLng(cx, cz);
       state.lat = ll.lat; state.lng = ll.lng;
-      const v = state.speedMps;
-      if (Math.abs(v) > 1) state.speedMps = v * (1 - Math.min(0.9, impact * 0.9));
+      state.speedMps = speedAfterImpact(state.speedMps, impact);
     }
     return impact;
   }
