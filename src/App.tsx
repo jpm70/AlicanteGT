@@ -3,6 +3,7 @@ import { DriverCockpitOverlay } from './components/DriverCockpitOverlay';
 import { RacingHud } from './components/RacingHud';
 import { PerfHud } from './game/perfHud';
 import { tryLandscape } from './components/TouchControls';
+import { AutoQuality } from './game/autoQuality';
 import { addCrashDamage, startRepair, stepRepair, type Repair } from './game/damage';
 import { PlacesPanel, type Place } from './components/PlacesPanel';
 import { MiniMap } from './components/MiniMap';
@@ -628,13 +629,9 @@ export default function App() {
     perfRef.current = perf;
     perf.setGpu(world.gpuName());
     const qParam = new URLSearchParams(window.location.search).get('q');                 // ?q=0..4 fija la calidad y desactiva la automática
-    let autoQ = qParam === null;
-    const frameMs: number[] = [];
-    let lastQChange = performance.now();
-    let lastUp = 0;
-    let upBackoff = 30000;
+    const autoQ = new AutoQuality(qParam === null, performance.now());
     qualityRef.current = {
-      cycle: () => { autoQ = false; const nq = ((worldRef.current?.quality ?? 0) + 1) % 7; worldRef.current?.setQuality(nq); perf.setNote(`calidad ${nq} (manual)`); },
+      cycle: () => { autoQ.enabled = false; const nq = ((worldRef.current?.quality ?? 0) + 1) % 7; worldRef.current?.setQuality(nq); perf.setNote(`calidad ${nq} (manual)`); },
     };
     if (qParam !== null) { const q0 = Math.max(0, Math.min(6, Number(qParam) || 0)); world.setQuality(q0); perf.setNote(`calidad ${q0} (fija)`); }
     else { const qs = world.suggestQuality(); if (qs > 0) { world.setQuality(qs); perf.setNote(`calidad ${qs} (inicial según equipo; sube sola si hay margen)`); } }
@@ -685,7 +682,8 @@ export default function App() {
           else if (r === 'done') { repairRef.current = null; showToast('Coche reparado y limpio ✔'); }
         }
         const lat0 = state.lat, lng0 = state.lng, vPre = Math.abs(state.speedMps);          // velocidad ANTES del choque: la colisión la frena y el golpe se mide con la de antes
-        const impact = Math.max(world.collision?.resolve(state) ?? 0, world.traffic.collide(state), world.trams.collide(state));
+        const v0 = state.speedMps;
+        const impact = Math.max(world.collision?.resolve(state) ?? 0, world.traffic.collide(state, v0), world.trams.collide(state));
         const hard = impact > 0.25 && vPre > 4;
         if (hard) {
           const force = impact * Math.min(vPre / 25, 1);
@@ -728,20 +726,10 @@ export default function App() {
 
       world.render(state, dt);
       perf.frame(now, rawMs, world.perfInfo());
-      // calidad adaptativa: si los fotogramas van lentos (media recortada > 32 ms durante unos segundos y sin cargar teselas), baja un nivel
-      if (autoQ && ph !== 'menu' && !document.hidden) {
-        frameMs.push(rawMs); if (frameMs.length > 90) frameMs.shift();
-        const veryBad = frameMs.length >= 30 && frameMs.reduce((a, b) => a + b, 0) / frameMs.length > 55;   // equipo muy justo: no esperes tanto
-        if ((frameMs.length >= 90 || veryBad) && !world.isStreaming() && now - lastQChange > (veryBad ? 2000 : 4000)) {
-          const sorted = [...frameMs].sort((a, b) => a - b);
-          const avg = sorted[Math.floor(sorted.length * 0.6)];   // percentil 60: ignora los picos de carga de teselas, solo cuenta la lentitud sostenida
-          if (avg > 38 && world.quality < 6) {
-            world.setQuality(world.quality + (avg > 55 ? 2 : 1)); perf.setNote(`calidad ${world.quality} (auto ↓: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; frameMs.length = 0;
-            if (now - lastUp < 12000) upBackoff = Math.min(240000, upBackoff * 2);          // si al subir volvió a ir lento, espera más antes de intentarlo otra vez
-          } else if (avg < 24 && world.quality > 0 && frameMs.length >= 90 && now - lastQChange > upBackoff) {
-            world.setQuality(world.quality - 1); perf.setNote(`calidad ${world.quality} (auto ↑: ${avg.toFixed(0)} ms/fotograma)`); lastQChange = now; lastUp = now; frameMs.length = 0;   // si hay margen, recupera calidad
-          }
-        }
+      // calidad adaptativa: si los fotogramas van lentos de forma sostenida y sin cargar teselas, baja un nivel (y sube si hay margen)
+      if (ph !== 'menu' && !document.hidden) {
+        const ch = autoQ.update(rawMs, now, world.quality, world.isStreaming());
+        if (ch) { world.setQuality(ch.quality); perf.setNote(ch.note); }
       }
 
       // HUD de React a ~20 Hz
