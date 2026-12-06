@@ -86,6 +86,42 @@ for ch in chains:
         mx, mz = (ch["p"][i][0] + ch["p"][i + 1][0]) / 2, (ch["p"][i][1] + ch["p"][i + 1][1]) / 2
         if ch["t"][i] == 0 and ((mx - 1048) ** 2 + (mz + 799) ** 2) ** 0.5 < 55: ch["t"][i] = 1
 
+# puentes de calzada cortos (< 30 m): build_tiles.py no los levanta (la calzada queda a nivel), así que el tranvía los cruzaría por encima.
+# Se marca como túnel el tramo bajo el puente (el tranvía desaparece bajo la calzada y reaparece al otro lado, como en la realidad).
+import glob
+from shapely.geometry import Point
+ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
+short = {}
+for f in glob.glob("tools/data/osm_t/*_highway.json"):
+    for e in json.load(open(f)):
+        t = e.get("tags", {})
+        if t.get("highway") not in ROADS or t.get("bridge") in (None, "", "no") or e["id"] in short: continue
+        pts = [xz(p["lat"], p["lon"]) for p in e["geometry"]]
+        if len(pts) >= 2 and LineString(pts).length < 30.0: short[e["id"]] = LineString(pts)
+nsplit = 0
+for ch in chains:
+    for br in short.values():
+        i = 0
+        while i < len(ch["t"]):
+            a, b = ch["p"][i], ch["p"][i + 1]
+            seg = LineString([a, b])
+            if ch["t"][i] == 0 and seg.length > 1.0 and seg.distance(br) < 0.3:
+                c = seg.intersection(br)
+                if c.is_empty: i += 1; continue
+                cp = c.centroid; s = seg.project(cp); L = seg.length
+                h = max(10.0, br.length / 2 + 1.5)                       # semilongitud del tramo oculto bajo el puente
+                s0, s1 = max(0.0, s - h), min(L, s + h)
+                d = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+                pa = [round(a[0] + d[0] * s0, 1), round(a[1] + d[1] * s0, 1)]; pb = [round(a[0] + d[0] * s1, 1), round(a[1] + d[1] * s1, 1)]
+                new_p, new_t = [], []
+                if s0 > 0.5: new_p.append(pa); new_t += [0, 1]
+                else: new_t += [1]
+                if s1 < L - 0.5: new_p.append(pb); new_t += [0]
+                ch["p"][i + 1:i + 1] = new_p; ch["t"][i:i + 1] = new_t
+                nsplit += 1; i += len(new_t)
+            else: i += 1
+print("cruces bajo puentes cortos marcados como túnel:", nsplit)
+
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 json.dump({"chains": chains, "stops": stops}, open(OUT, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 tot = sum(LineString(c["p"]).length for c in chains)
