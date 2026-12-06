@@ -40,16 +40,19 @@ for o in fp:
     if o.is_area():
         if o.from_way(): continue                      # las vías cerradas se tratan abajo como vías
         tags = {t.k: t.v for t in o.tags}
-        if not any(tags.get(k) in GREEN_REL for k in ("natural", "leisure", "landuse")): continue
+        is_bld = "building" in tags and tags.get("building") != "no"
+        if not is_bld and not any(tags.get(k) in GREEN_REL for k in ("natural", "leisure", "landuse")): continue
+        kind = "building" if is_bld else "nat"
         try:
-            for outer in o.outer_rings():
+            for k, outer in enumerate(o.outer_rings()):
                 geom = [{"lat": n.lat, "lon": n.lon} for n in outer]
                 holes = [[{"lat": n.lat, "lon": n.lon} for n in inn] for inn in o.inner_rings(outer)]
                 s = min(p["lat"] for p in geom); n_ = max(p["lat"] for p in geom); w = min(p["lon"] for p in geom); e = max(p["lon"] for p in geom)
                 if n_ < BOX[0] or s > BOX[2] or e < BOX[1] or w > BOX[3]: continue
                 el = {"type": "way", "id": 10**12 + o.orig_id() * 8 + nrel % 8, "tags": tags, "geometry": geom, "holes": holes}
                 nrel += 1
-                for t in tiles_hit(s, w, n_, e): out[(t, "nat")].append(el)
+                if is_bld: el["id"] = o.orig_id() * 10 + k % 10      # id estable: relación·10 + nº de anillo (LM_DIPUT = 9e9 + 12096210)
+                for t in tiles_hit(s, w, n_, e): out[(t, kind)].append(el)
         except Exception: continue
         continue
     if o.is_node():
