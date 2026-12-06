@@ -604,8 +604,9 @@ export class Traffic {
     void playerSpeed;
   }
 
-  /** Choque del coche del jugador con los que circulan: lo empuja fuera, le quita velocidad y frena al otro. Devuelve el impacto [0..1]. */
-  collide(state: CarState): number {
+  /** Choque del coche del jugador con los que circulan: lo empuja fuera, le quita velocidad y frena al otro. Devuelve el impacto [0..1].
+   `speed`: velocidad del jugador ANTES de otras colisiones del mismo fotograma (si un muro ya la frenó, el golpe al coche no debe medirse con la velocidad rebajada). */
+  collide(state: CarState, speed = state.speedMps): number {
     if (!this.enabled || !this.agents.length) return 0;
     const l = toLocal(state.lat, state.lng);
     const h = (state.headingDeg * Math.PI) / 180;
@@ -624,9 +625,9 @@ export class Traffic {
           const push = (min - d) * 0.6;
           cx += (dx / d) * push; cz += (dz / d) * push;
           // solo es un golpe si el jugador avanza hacia ese coche; si se aleja (marcha atrás, o el otro se va), solo se le separa
-          const toward = state.speedMps * (pfx * (-dx / d) + pfz * (-dz / d));
+          const toward = speed * (pfx * (-dx / d) + pfz * (-dz / d));
           if (toward > 0.3) {
-            impact = Math.max(impact, Math.min(1, Math.abs(state.speedMps - a.v) / 18));
+            impact = Math.max(impact, Math.min(1, Math.abs(speed - a.v) / 18));
             a.v *= 0.4; a.hold = Math.max(a.hold, 0.8);
           }
         }

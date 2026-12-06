@@ -3,6 +3,7 @@ import { createInitialCarState, stepCarPhysics } from './carPhysics';
 import { speedAfterImpact } from '../world/collision';
 import type { ControlInput } from '../types/game';
 import { addCrashDamage, startRepair, stepRepair } from './damage';
+import { AutoQuality } from './autoQuality';
 
 const NONE: ControlInput = { throttle: false, brake: false, left: false, right: false, handbrake: false };
 const run = (input: ControlInput, seconds: number, s = createInitialCarState()) => {
@@ -71,5 +72,31 @@ describe('daño y reparación', () => {
     expect(s.damage).toBe(0); expect(s.dirt).toBe(0);
     const s2 = createInitialCarState(); s2.speedKmh = 30;
     expect(stepRepair(startRepair(s2), s2, 0.1)).toBe('cancelled');
+  });
+});
+
+describe('calidad adaptativa', () => {
+  const feed = (aq: AutoQuality, ms: number, frames: number, q: number, t0 = 10000) => {
+    let ch = null, t = t0;
+    for (let i = 0; i < frames; i++) { t += ms; ch = aq.update(ms, t, q, false) ?? ch; }
+    return ch;
+  };
+  test('con fotogramas lentos y sostenidos baja la calidad', () => {
+    const ch = feed(new AutoQuality(true, 0), 45, 100, 2);
+    expect(ch?.quality).toBe(3);
+  });
+  test('con un equipo muy justo baja de golpe dos niveles', () => {
+    expect(feed(new AutoQuality(true, 0), 70, 40, 2)?.quality).toBe(4);
+  });
+  test('con fotogramas rápidos no toca nada hasta pasado el tiempo de espera', () => {
+    expect(feed(new AutoQuality(true, 0), 8, 100, 3, 0)).toBeNull();
+  });
+  test('desactivada no cambia nada', () => {
+    expect(feed(new AutoQuality(false, 0), 80, 200, 2)).toBeNull();
+  });
+  test('si hay teselas cargando no baja', () => {
+    const aq = new AutoQuality(true, 0); let r = null;
+    for (let i = 0; i < 120; i++) r = aq.update(60, 10000 + i * 60, 2, true) ?? r;
+    expect(r).toBeNull();
   });
 });
