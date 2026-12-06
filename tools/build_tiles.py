@@ -1270,6 +1270,12 @@ def build_tile(args):
         lamps += street_lamps(road_lines, walk_t, trees, bshapes, bidx, lamps, x0, z0, x1, z1)
         parked, park_obst = parked_cars(road_lines, roads_t, bshapes, bidx, x0, z0, x1, z1)
     # nada sobre la huella de un túnel (árboles, farolas, coches aparcados y sus colisionadores): si no, salen palmeras dentro de la trinchera y el coche choca con troncos invisibles
+    # y tampoco bajo ni dentro de la huella de un puente o rampa (tablero elevado / bajada al túnel): el tronco atravesaba la calzada de arriba y se juntaban árboles de la vía de abajo con la de arriba
+    _dfp = [LineString(d_["pts"]).buffer(d_["w"] / 2 + 1.6) for d_ in deck_ways if len(d_["pts"]) >= 2]
+    if _dfp:
+        _dfu = unary_union(_dfp); shapely.prepare(_dfu)
+        trees = [t_ for t_ in trees if not _dfu.contains(Point(t_[0], t_[1]))]
+        lamps = [l_ for l_ in lamps if not _dfu.contains(Point(l_[0], l_[1]))]
     _tz = dk.get("tunnel_zone")
     if _tz is not None and not _tz.is_empty:
         shapely.prepare(_tz)
@@ -1457,6 +1463,39 @@ def build_tile(args):
                         _jbox(rx_, rz_, fx_, fz_, gr_ + 0.92, gr_ + 1.0, ln_ + 0.02, 0.07, 0x1a4f9e)                                        # barandilla azul: pasamanos, travesaño y poste
                         _jbox(rx_, rz_, fx_, fz_, gr_ + 0.45, gr_ + 0.5, ln_ + 0.02, 0.05, 0x1a4f9e)
                         if k_ % 2 == 0: _jbox(rx_, rz_, fx_, fz_, gr_, gr_ + 1.0, 0.07, 0.07, 0x1a4f9e)
+    # vallado del tranvía en superficie (resto de la red): barandilla metálica a ambos lados de la plataforma, con colisión para que el coche no entre en la vía.
+    # No se pone sobre la calzada (cruces a nivel), ni dentro de edificios, ni entre dos vías paralelas.
+    if os.path.exists("public/world/tram.json"):
+        _tj = json.load(open("public/world/tram.json", encoding="utf-8"))["chains"]
+        _tsegs = []
+        for ch in _tj:
+            for i in range(len(ch["t"])):
+                if ch["t"][i]: continue
+                (ax_, az_), (bx_, bz_) = ch["p"][i], ch["p"][i + 1]
+                if max(ax_, bx_) < x0 - 6 or min(ax_, bx_) > x1 + 6 or max(az_, bz_) < z0 - 6 or min(az_, bz_) > z1 + 6: continue
+                _tsegs.append((ch, i))
+        if _tsegs:
+            _tl = [LineString([ch["p"][i], ch["p"][i + 1]]) for ch, i in _tsegs]
+            _ttree = STRtree(_tl)
+            for si_, (ch, i) in enumerate(_tsegs):
+                ax_, az_ = ch["p"][i]; bx_, bz_ = ch["p"][i + 1]; L_ = math.hypot(bx_ - ax_, bz_ - az_)
+                if L_ < 1.0 or (430 < ax_ < 790 and -710 < az_ < -350): continue                                   # el Postiguet ya tiene su barrera propia
+                fx_, fz_ = (bx_ - ax_) / L_, (bz_ - az_) / L_; nx_, nz_ = -fz_, fx_
+                nb = max(1, int(L_ // 3.0)); ln_ = L_ / nb
+                for k_ in range(nb):
+                    t_ = (k_ + 0.5) / nb; mx_, mz_ = ax_ + (bx_ - ax_) * t_, az_ + (bz_ - az_) * t_
+                    for s_ in (-1.0, 1.0):
+                        qx_, qz_ = mx_ + nx_ * s_ * 2.5, mz_ + nz_ * s_ * 2.5
+                        if not (x0 <= qx_ < x1 and z0 <= qz_ < z1): continue
+                        pt_ = Point(qx_, qz_)
+                        if not roads_t.is_empty and roads_t.distance(pt_) < 0.8: continue
+                        if any(j_ != si_ and _tl[j_].distance(pt_) < 2.3 for j_ in _ttree.query(pt_.buffer(2.3))): continue
+                        if bidx is not None and any(bshapes[k2_].distance(pt_) < 1.2 for k2_ in bidx.query(pt_.buffer(1.2))): continue
+                        gq_ = float(hf(qx_, qz_))
+                        _jbox(qx_, qz_, fx_, fz_, gq_ + 0.88, gq_ + 0.95, ln_ + 0.02, 0.06, 0x7d838a)                  # pasamanos
+                        _jbox(qx_, qz_, fx_, fz_, gq_ + 0.45, gq_ + 0.5, ln_ + 0.02, 0.05, 0x7d838a)                    # travesaño
+                        _jbox(qx_, qz_, fx_, fz_, gq_, gq_ + 0.95, 0.07, 0.07, 0x5c6168)                                 # poste
+                        _jobst(qx_, qz_, fx_, fz_, ln_, 0.25, 1.0)
     if jparts: det.add_parts(jparts)
     # --- bulevares con paseo central (Av. del Doctor Gadea, Av. de Federico Soto): entre las dos calzadas, paseo de baldosa con carril bici rojo a los lados, setos, dos filas de palmeras, bancos y farolas ---
     blv = [r_ for r_ in road_lines if r_["ow"] and any(k_ in (r_.get("nm") or "") for k_ in ("Doctor Gadea", "Federico Soto", "General Marv")) and r_["k"] in ("tertiary", "secondary", "primary", "residential")]
@@ -1633,6 +1672,15 @@ def build_tile(args):
             lm_parts.append(box_at(px, pz, ge_ + 0.1, ge_ + 1.2, 0.5, 0.12, -a_ + math.pi / 2, foam_))
         for k in range(3):                                                                                                                   # escultura de acero (asterisco)
             lm_parts.append(box_at(ex_, ez_, ge_ + 4.4, ge_ + 4.7, 6.4, 0.3, k * math.pi / 3, steel_))
+        # la escultura es la fuente: surtidor central y un chorro que cae desde cada punta de la estrella hasta el agua
+        lm_parts.append(cyl_at(ex_, ez_, ge_ + 4.7, ge_ + 7.4, 0.16, foam_, 8))
+        lm_parts.append(cyl_at(ex_, ez_, ge_ + 7.4, ge_ + 7.47, 0.8, foam_, 12))
+        for k in range(6):
+            a_ = k * math.pi / 3
+            tx_, tz_ = ex_ + math.cos(a_) * 3.2, ez_ + math.sin(a_) * 3.2
+            lm_parts.append(cyl_at(tx_, tz_, ge_ + 2.3, ge_ + 4.4, 0.07, foam_, 6))                                                          # chorro que cae
+            lm_parts.append(cyl_at(tx_, tz_, ge_ + 2.3, ge_ + 2.38, 0.55, foam_, 10))                                                        # salpicadura sobre el agua
+            lm_parts.append(cyl_at(tx_, tz_, ge_ + 4.4, ge_ + 5.2, 0.07, foam_, 6))                                                          # chorro que sale hacia arriba
         lm_parts.append(box_at(ex_, ez_, ge_ + 2.3, ge_ + 4.6, 0.35, 0.35, 0.0, steel_))
         lm_obst.append({"id": -5, "h": 3, "p": [[round(ex_ + (RI + 1.0) * math.cos(a_ * math.pi / 12), 2), round(ez_ + (RI + 1.0) * math.sin(a_ * math.pi / 12), 2)] for a_ in range(25)]})
     # --- mobiliario urbano y terrazas (bancos, papeleras, contenedores, marquesinas…; mesas, sillas y sombrillas con gente sentada) ---
@@ -2772,6 +2820,16 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
             sx_, sz_ = e[3][0] + e[6] * 0.9, e[3][1] + e[7] * 0.9
             lm_parts.append(box_at(sx_, sz_, g_e + 4.8, g_e + 6.6, 0.3, min(e[0] - 1.0, 11.0), ang_e + math.pi / 2, adif))                        # cartel verde de Adif
             lm_parts.append(box_at(sx_ + e[6] * 0.2, sz_ + e[7] * 0.2, g_e + 5.3, g_e + 6.1, 0.15, min(e[0] - 4.0, 6.0), ang_e + math.pi / 2, white))
+            font = {"A": ("010", "101", "111", "101", "101"), "D": ("110", "101", "101", "101", "110"), "I": ("111", "010", "010", "010", "111"), "F": ("111", "100", "110", "100", "100")}
+            px_ = 0.11                                                                                                                              # lado de cada «píxel» del rótulo
+            tot = 4 * 3 * px_ + 3 * px_                                                                                                              # 4 letras de 3 px + 3 huecos
+            for li_, ch_ in enumerate("ADIF"):
+                for ri_, row_ in enumerate(font[ch_]):
+                    for ci_, c_ in enumerate(row_):
+                        if c_ != "1": continue
+                        t_ = -tot / 2 + (li_ * 4 + ci_ + 0.5) * px_
+                        yb_ = g_e + 5.3 + 0.15 + (4 - ri_) * px_
+                        lm_parts.append(box_at(sx_ + e[6] * 0.34 + e[4] * t_, sz_ + e[7] * 0.34 + e[5] * t_, yb_, yb_ + px_, 0.05, px_, ang_e + math.pi / 2, adif))
     elif eid == LM_TEATRO:
         # Teatro Principal (1847, neoclásico): sillería clara con cinco filas de ventanas, balcones en el piso noble, cornisa volada y la caja escénica ocre más alta.
         cream = hexrgb(0xe6d8b6); ochre = hexrgb(0xdcc99b); dark = hexrgb(0x3c4046); iron = hexrgb(0x2b2f33); lite = hexrgb(0xf0e6c8)

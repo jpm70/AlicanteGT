@@ -902,6 +902,13 @@ export class WorldScene {
             vec3 oc = texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb;
             diffuseColor.rgb = mix(diffuseColor.rgb, oc, uOMix);
           }
+          ${name === 'Ground' ? `{                                                                  // arena de playa: la ortofoto la deja casi gris; terreno bajo, claro y poco saturado -> arena dorada
+            vec3 sc = diffuseColor.rgb;
+            float lum = dot(sc, vec3(0.299, 0.587, 0.114)), sat = max(sc.r, max(sc.g, sc.b)) - min(sc.r, min(sc.g, sc.b));
+            float sandK = smoothstep(0.30, 0.42, lum) * (1.0 - smoothstep(0.10, 0.20, sat)) * (1.0 - smoothstep(1.6, 2.6, vWP.y));
+            vec3 sand = vec3(0.76, 0.52, 0.24) * (0.8 + 0.4 * lum) * (0.96 + 0.08 * vn(vOXZ * 0.6));
+            diffuseColor.rgb = mix(diffuseColor.rgb, sand, sandK * 0.8);
+          }` : ''}
           ${name === 'Ground' || name === 'Park' ? `{                                                  // laderas y acantilados: roca anaranjada (el Benacantil es caliza ocre) en vez de la ortofoto estirada
             vec3 gn = normalize(cross(dFdx(vWP), dFdy(vWP)));
             float steep = smoothstep(${name === 'Park' ? '0.88, 0.72' : '0.94, 0.74'}, abs(gn.y));

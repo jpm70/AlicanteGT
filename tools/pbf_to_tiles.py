@@ -51,7 +51,7 @@ for o in fp:
                 if n_ < BOX[0] or s > BOX[2] or e < BOX[1] or w > BOX[3]: continue
                 el = {"type": "way", "id": 10**12 + o.orig_id() * 8 + nrel % 8, "tags": tags, "geometry": geom, "holes": holes}
                 nrel += 1
-                if is_bld: el["id"] = o.orig_id() * 10 + k % 10      # id estable: relación·10 + nº de anillo (LM_DIPUT = 9e9 + 12096210)
+                if is_bld: el["id"] = 9_000_000_000 + o.orig_id() * 10 + k      # id estable: relación·10 + nº de anillo (LM_DIPUT = 9e9 + 12096210)
                 for t in tiles_hit(s, w, n_, e): out[(t, kind)].append(el)
         except Exception: continue
         continue
