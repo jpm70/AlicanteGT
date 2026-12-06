@@ -30,6 +30,8 @@ export interface ControlInput {
   left: boolean;
   right: boolean;
   handbrake: boolean;
+  /** Marcha atrás explícita (botón «Atrás» táctil): frena si aún va hacia delante y después retrocede con más empuje que el freno. */
+  reverse?: boolean;
   /** Dirección analógica (táctil), de −1 a 1; si falta o es ~0 manda left/right. */
   steer?: number;
 }

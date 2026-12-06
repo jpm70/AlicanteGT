@@ -82,7 +82,7 @@ export function stepCarPhysics(
       const speedRatio = Math.min(absSpeed / (MAX_FORWARD_MPS * tune.top), 1);
       accel = 6.2 * tune.power * (1 - 0.6 * speedRatio * speedRatio) * (1 - 0.3 * Math.max(0, state.damage - 0.5) * 2) * (0.12 + 0.88 * state.throttleK);   // con el motor tocado, menos empuje
     }
-  } else if (input.brake) {
+  } else if (input.brake || input.reverse) {
     if (state.speedMps > 0.6) {
       // Strong carbon-ceramic brakes
       accel = -22.0 * tune.grip * (0.12 + 0.88 * state.brakeK);
@@ -90,7 +90,7 @@ export function stepCarPhysics(
     } else {
       // Smooth reverse gear
       const revRatio = Math.min(Math.abs(state.speedMps) / Math.abs(MAX_REVERSE_MPS), 1);
-      accel = -5.0 * (1 - 0.5 * revRatio) * (0.2 + 0.8 * state.brakeK);
+      accel = input.reverse ? -8.0 * (1 - 0.5 * revRatio) : -5.0 * (1 - 0.5 * revRatio) * (0.2 + 0.8 * state.brakeK);   // «Atrás» arranca a plena potencia (sale de choques); el freno la va soltando
     }
   }
 
@@ -104,7 +104,7 @@ export function stepCarPhysics(
   }
 
   // Freno motor al soltar el acelerador
-  if (!input.throttle && !input.brake && absSpeed > 1) accel -= Math.sign(state.speedMps) * 1.6;
+  if (!input.throttle && !(input.brake || input.reverse) && absSpeed > 1) accel -= Math.sign(state.speedMps) * 1.6;
 
   // Rolling resistance & aerodynamic drag
   const drag =
@@ -115,7 +115,7 @@ export function stepCarPhysics(
   state.speedMps += accel * dt;
 
   // Stop creeping at very low speed when idle
-  if (!input.throttle && !input.brake && Math.abs(state.speedMps) < 0.18) {
+  if (!input.throttle && !(input.brake || input.reverse) && Math.abs(state.speedMps) < 0.18) {
     state.speedMps = 0;
   }
 
