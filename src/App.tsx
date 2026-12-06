@@ -562,6 +562,7 @@ export default function App() {
         left: false,
         right: false,
         handbrake: false,
+        reverse: false,
       };
     };
 
@@ -655,7 +656,7 @@ export default function App() {
       let input = live ? controlsRef.current : NO_INPUT;
       if (pollPad() && live) {                                        // mando: se suma al teclado y al táctil
         const c = controlsRef.current, pd = padRef.current;
-        input = { throttle: c.throttle || pd.throttle, brake: c.brake || pd.brake, left: c.left, right: c.right, handbrake: c.handbrake || pd.handbrake, steer: Math.abs(pd.steer ?? 0) > 0.02 ? pd.steer : c.steer };
+        input = { throttle: c.throttle || pd.throttle, brake: c.brake || pd.brake, left: c.left, right: c.right, handbrake: c.handbrake || pd.handbrake, reverse: c.reverse, steer: Math.abs(pd.steer ?? 0) > 0.02 ? pd.steer : c.steer };
       }
 
       if (ph !== 'menu') {                                  // en el menú el coche queda congelado

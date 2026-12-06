@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCw, Smartphone } from 'lucide-react';
 
-type Key = 'throttle' | 'brake' | 'handbrake';
+type Key = 'throttle' | 'brake' | 'handbrake' | 'reverse';
 
 interface Props {
   onKey: (key: Key, active: boolean) => void;
@@ -104,6 +104,7 @@ export const TouchControls: React.FC<Props> = ({ onKey, onSteer }) => {
       <div className="pointer-events-auto"><Wheel onSteer={onSteer} /></div>
       <div className="pointer-events-auto flex items-end gap-2">
         <Pedal label="Derrape" k="handbrake" onKey={onKey} className="h-12 border-amber-400/40 bg-[#0a0f1c]/85 px-3 text-xs text-amber-300" />
+        <Pedal label="Atrás" k="reverse" onKey={onKey} className="h-12 border-sky-400/40 bg-[#0a0f1c]/85 px-3 text-xs text-sky-300" />
         <Pedal label="Freno" k="brake" onKey={onKey} className="h-16 w-20 border-rose-400/40 bg-[#0a0f1c]/85 text-sm text-rose-300" />
         <Pedal label="Gas" k="throttle" onKey={onKey} className="h-24 w-24 border-amber-300/50 bg-amber-500 text-base text-slate-950" />
       </div>

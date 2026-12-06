@@ -40,7 +40,7 @@ interface RacingHudProps {
   onToggleRain: () => void;
   dockCollapsed: boolean;
   onToggleDock: () => void;
-  onTouchControl: (key: 'throttle' | 'brake' | 'left' | 'right' | 'handbrake', active: boolean) => void;
+  onTouchControl: (key: 'throttle' | 'brake' | 'left' | 'right' | 'handbrake' | 'reverse', active: boolean) => void;
   onTouchSteer: (value: number) => void;
 }
 
