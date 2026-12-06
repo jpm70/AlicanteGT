@@ -101,9 +101,22 @@ def bus_stop(parts, x, z, y0, tx, tz, nx, nz, shelter):
     parts.append(box_at(cx, cz, y0 + 2.35, y0 + 2.46, 3.2, 1.5, a, _rgba(0xcfd3d8)))                         # techo
     for s in (-1.5, 1.5):
         parts.append(box_at(cx + tx * s, cz + tz * s, y0, y0 + 2.35, 0.08, 0.08, a, _rgba(0x4c5054)))         # postes
-    parts.append(box_at(cx - nx * 0.6, cz - nz * 0.6, y0 + 0.35, y0 + 2.3, 3.0, 0.04, a, _rgba(0x2a3f52)))    # cristal del fondo
-    for s in (-1.5, 1.5):
-        parts.append(box_at(cx + tx * s, cz + tz * s, y0 + 0.35, y0 + 2.3, 0.04, 1.2, a, _rgba(0x2a3f52)))    # cristales laterales
+    # Fondo (hacia la acera): cristal transparente, solo se ven el marco (zócalo y travesaño) y un par de pegatinas de seguridad.
+    bx, bz = cx - nx * 0.6, cz - nz * 0.6
+    frame = _rgba(0x8c9096)
+    parts.append(box_at(bx, bz, y0 + 0.30, y0 + 0.36, 3.0, 0.05, a, frame))
+    parts.append(box_at(bx, bz, y0 + 2.24, y0 + 2.30, 3.0, 0.05, a, frame))
+    parts.append(box_at(bx, bz, y0 + 1.15, y0 + 1.19, 3.0, 0.045, a, _rgba(0xe9edf0)))                     # banda de seguridad
+    # Laterales: vitrinas publicitarias con cartel por las dos caras (un anuncio distinto en cada lado).
+    ads = (0xd8232a, 0x1f6fb5, 0xf2b705, 0x2e9d57, 0x7a3fa0, 0xe8590c, 0x00a3a3, 0xc2185b)
+    for i, s_ in enumerate((-1.5, 1.5)):
+        px_, pz_ = cx + tx * s_, cz + tz * s_
+        parts.append(box_at(px_, pz_, y0 + 0.30, y0 + 2.30, 0.10, 1.25, a, _rgba(0x3a3e43)))               # carcasa
+        for j, side in enumerate((-1, 1)):
+            col = ads[_h(round(x), round(z), i, j) % len(ads)]
+            ox, oz = px_ + tx * side * 0.056, pz_ + tz * side * 0.056
+            parts.append(box_at(ox, oz, y0 + 0.50, y0 + 2.05, 0.014, 1.05, a, _rgba(col)))                 # cartel
+            parts.append(box_at(ox + tx * side * 0.008, oz + tz * side * 0.008, y0 + 1.30, y0 + 1.75, 0.008, 0.8, a, _rgba(0xf4f4f0)))   # titular
     parts.append(box_at(cx - nx * 0.4, cz - nz * 0.4, y0 + 0.42, y0 + 0.47, 1.9, 0.4, a, _rgba(0x6b6f75)))   # banco
     px, pz = x + tx * 2.1, z + tz * 2.1                  # poste con cartel junto a la marquesina
     parts.append(box_at(px, pz, y0, y0 + 2.9, 0.07, 0.07, 0.0, _rgba(0x55595e)))
