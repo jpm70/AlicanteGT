@@ -3,6 +3,7 @@ import { DriverCockpitOverlay } from './components/DriverCockpitOverlay';
 import { RacingHud } from './components/RacingHud';
 import { PerfHud } from './game/perfHud';
 import { tryLandscape } from './components/TouchControls';
+import { addCrashDamage, startRepair, stepRepair, type Repair } from './game/damage';
 import { PlacesPanel, type Place } from './components/PlacesPanel';
 import { MiniMap } from './components/MiniMap';
 import { StartScreen } from './components/StartScreen';
@@ -309,7 +310,7 @@ export default function App() {
 
   /** Reparar (F): con el coche casi parado, durante 2,5 s las abolladuras se van deshaciendo; si arrancas, se cancela. */
   const starsRef = useRef(0);
-  const repairRef = useRef<{ t: number; d0: number; z0: number[]; r0: number } | null>(null);
+  const repairRef = useRef<Repair | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   const [flashKey, setFlashKey] = useState(0);
@@ -396,7 +397,7 @@ export default function App() {
     if (phaseRef.current !== 'racing' && phaseRef.current !== 'free') return;
     if (st.damage < 0.04 && (st.dirt ?? 0) < 0.08) { showToast('El coche está como nuevo'); return; }
     if (Math.abs(st.speedKmh) > 8) { showToast('Para el coche para repararlo'); return; }
-    repairRef.current = { t: 0, d0: st.damage, z0: [...st.dmgZ], r0: st.dirt ?? 0 };
+    repairRef.current = startRepair(st);
     showToast('Reparando y lavando… no te muevas');
   }, [showToast]);
 
@@ -674,38 +675,27 @@ export default function App() {
         { const l = toLocal(state.lat, state.lng); audioRef.current?.ambience(dt, l.x, l.z, world.isRaining); }
         {                                                   // radares fijos: aviso previo y flash + multa al pasar rápido
           const l = toLocal(state.lat, state.lng), ev = radarRef.current?.update(l.x, l.z, state.speedKmh, state.headingDeg, performance.now() / 1000);
-          if (ev?.kind === 'warn') showToast(`📷 Radar en 200 m · límite ${ev.limit} km/h`);
+          if (ev?.kind === 'warn') showToast(`📷 Radar en ${Math.round(ev.dist / 10) * 10} m · límite ${ev.limit} km/h`);
           else if (ev?.kind === 'flash') { setFlashKey((k) => k + 1); addMoney(-100); showToast(`📸 ¡Radar! ${ev.speed} km/h en zona de ${ev.limit} · multa −100 €`); }
         }
         const rp = repairRef.current;
         if (rp) {                                           // reparación en curso: baja el daño linealmente; si el coche arranca, se cancela
-          if (Math.abs(state.speedKmh) > 10) { repairRef.current = null; showToast('Reparación cancelada'); }
-          else {
-            rp.t += dt; const k = Math.max(0, 1 - rp.t / 2.5);
-            state.damage = rp.d0 * k; state.dirt = rp.r0 * k; for (let i = 0; i < 4; i++) state.dmgZ[i] = rp.z0[i] * k;
-            if (rp.t >= 2.5) { state.damage = 0; state.dmgZ.fill(0); state.dirt = 0; repairRef.current = null; showToast('Coche reparado y limpio ✔'); }
-          }
+          const r = stepRepair(rp, state, dt);
+          if (r === 'cancelled') { repairRef.current = null; showToast('Reparación cancelada'); }
+          else if (r === 'done') { repairRef.current = null; showToast('Coche reparado y limpio ✔'); }
         }
-        const lat0 = state.lat, lng0 = state.lng;
+        const lat0 = state.lat, lng0 = state.lng, vPre = Math.abs(state.speedMps);          // velocidad ANTES del choque: la colisión la frena y el golpe se mide con la de antes
         const impact = Math.max(world.collision?.resolve(state) ?? 0, world.traffic.collide(state), world.trams.collide(state));
-        const hard = impact > 0.25 && Math.abs(state.speedMps) > 4;
+        const hard = impact > 0.25 && vPre > 4;
         if (hard) {
-          const force = impact * Math.min(Math.abs(state.speedMps) / 25, 1);
+          const force = impact * Math.min(vPre / 25, 1);
           state.shake = Math.min(1, Math.max(state.shake, force));
           if (now - lastCrash > 350) {
-            world.police.report(1); lastCrash = now; state.damage = Math.min(1, state.damage + force * 0.22); audioRef.current?.impact(force);
-            // zona del golpe: el obstáculo empuja al coche hacia fuera, así que el contacto está en el lado contrario al desplazamiento (en ejes del coche)
-            const dN = (state.lat - lat0) * 111320, dE = (state.lng - lng0) * 111320 * Math.cos(state.lat * Math.PI / 180);
-            const h = state.headingDeg * Math.PI / 180, fx = Math.sin(h), fz = Math.cos(h);          // adelante (este, norte)
-            let hf = -(dE * fx + dN * fz), hr = -(dE * fz - dN * fx);                                 // hacia delante / hacia la derecha del golpe
-            if (Math.hypot(hf, hr) < 0.003) { hf = state.speedMps >= 0 ? 1 : -1; hr = 0; }          // sin desplazamiento medible: por el sentido de la marcha
-            const m = Math.hypot(hf, hr); hf /= m; hr /= m;
-            const z = state.dmgZ, add = force * 0.3;
-            z[0] = Math.min(1, z[0] + add * Math.max(0, hf)); z[1] = Math.min(1, z[1] + add * Math.max(0, -hf));
-            z[2] = Math.min(1, z[2] + add * Math.max(0, -hr)); z[3] = Math.min(1, z[3] + add * Math.max(0, hr));
+            world.police.report(1); lastCrash = now; audioRef.current?.impact(force);
+            addCrashDamage(state, (state.lat - lat0) * 111320, (state.lng - lng0) * 111320 * Math.cos(state.lat * Math.PI / 180), force);
           }
         }
-        audioRef.current?.scrape(!hard && impact > 0.005 && Math.abs(state.speedMps) > 3 ? Math.min(1, Math.abs(state.speedMps) / 25) : 0);
+        audioRef.current?.scrape(!hard && impact > 0.005 && vPre > 3 ? Math.min(1, vPre / 25) : 0);
       }
       {                                                     // misión activa
         const mi = missionRef.current;

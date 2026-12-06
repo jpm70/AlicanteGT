@@ -26,7 +26,7 @@ export function buildRadarProps(rs: Radar[]): THREE.Group {
   return g;
 }
 
-export type RadarEvent = { kind: 'warn' | 'flash'; limit: number; speed: number };
+export type RadarEvent = { kind: 'warn' | 'flash'; limit: number; speed: number; dist: number };
 
 /** Aviso a ~220 m si vas por encima del límite y flash + multa al pasar (a <10 m) con más de límite + 5 km/h. */
 export class RadarWatcher {
@@ -43,10 +43,10 @@ export class RadarWatcher {
       const lim = r.v > 0 ? r.v : 50, ahead = (dx * fx + dz * fz) / (d || 1);
       if (d < 10 && nowS - (this.firedAt.get(i) ?? -99) > 20) {
         this.firedAt.set(i, nowS);
-        if (sp > lim + 5) return { kind: 'flash', limit: lim, speed: Math.round(sp) };
+        if (sp > lim + 5) return { kind: 'flash', limit: lim, speed: Math.round(sp), dist: Math.round(d) };
       } else if (d > 40 && ahead > 0.6 && sp > lim + 5 && nowS - (this.warnedAt.get(i) ?? -99) > 40) {
         this.warnedAt.set(i, nowS);
-        return { kind: 'warn', limit: lim, speed: Math.round(sp) };
+        return { kind: 'warn', limit: lim, speed: Math.round(sp), dist: Math.round(d) };
       }
     }
     return null;
