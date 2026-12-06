@@ -173,13 +173,26 @@ export const RacingHud: React.FC<RacingHudProps> = ({
       {coarse ? <TouchControls onKey={onTouchControl} onSteer={onTouchSteer} /> : <div />}
       {coarse && <RotatePrompt />}
 
+      {/* En pantallas táctiles el asa del panel es un icono pequeño en la esquina (centrado tapaba el parabrisas al girar el móvil) */}
+      {coarse && (
+        <button
+          type="button"
+          onClick={onToggleDock}
+          aria-label={dockCollapsed ? 'Mostrar controles' : 'Ocultar controles'}
+          title="Alternar panel (H)"
+          className="pointer-events-auto fixed bottom-2 right-2 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-[#0a0f1c]/80 text-slate-200 active:bg-white/10"
+        >
+          {dockCollapsed ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        </button>
+      )}
+
       {/* Unified Collapsible Bottom Control Dock (Zero Center Occlusion) */}
       <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 flex w-[min(940px,95vw)] -translate-x-1/2 flex-col items-center">
         {/* Collapse / Expand Handle */}
         <button
           type="button"
           onClick={onToggleDock}
-          className="pointer-events-auto mb-1.5 flex items-center gap-1.5 rounded-lg border border-white/14 bg-[#0a0f1c]/90 px-3 py-1 text-xs font-medium text-slate-300 transition-colors hover:border-white/25 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+          className={`${coarse ? 'hidden' : 'flex'} pointer-events-auto mb-1.5 items-center gap-1.5 rounded-lg border border-white/14 bg-[#0a0f1c]/90 px-3 py-1 text-xs font-medium text-slate-300 transition-colors hover:border-white/25 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400`}
           title="Alternar panel (H)"
         >
           {dockCollapsed ? (
