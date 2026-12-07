@@ -409,7 +409,7 @@ export class WorldScene {
     const grade = new ShaderPass(LOOK);                                                                // realce en luz lineal, antes del tonemapping
     c.addPass(grade);
     c.addPass(new OutputPass());
-    aero.uniforms.uAo.value = this.aoPref === 1 || (this.aoPref < 0 && this.hiEnd) ? 1 : 0;
+    aero.uniforms.uAo.value = this.aoPref === 1 ? 1 : 0;
     this.composer = c; this.gtao = gtao; this.bloom = bloom; this.grade = grade; this.aero = aero;
     this.applyFx();
   }
@@ -1641,7 +1641,7 @@ export class WorldScene {
     if (this.bloom) this.bloom.enabled = post;
     this.applyFogRange();
     this.lowU.value = q >= 3 ? 1 : 0;
-    if (this.aero) this.aero.uniforms.uAo.value = this.aoPref === 1 ? (q < 3 ? 1 : 0) : this.aoPref === 0 ? 0 : (q === 0 && this.hiEnd ? 1 : 0);
+    if (this.aero) this.aero.uniforms.uAo.value = this.aoPref === 1 ? (q < 3 ? 1 : 0) : 0;
     const ss = q === 0 && this.hiEnd ? 4096 : 2048;                                                  // mapa de sombras: 4096 solo en calidad 0 con tarjeta dedicada
     if (this.key.shadow.mapSize.x !== ss) { this.key.shadow.mapSize.set(ss, ss); this.key.shadow.map?.dispose(); this.key.shadow.map = null; }
     this.shadowsOn = q < 4;                                                                           // 4: sin sombras del sol (se apagan los emisores, sin tocar los programas: no hay recompilación)
