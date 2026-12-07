@@ -303,7 +303,8 @@ export class WorldScene {
     this.renderer.info.autoReset = false;                                                                 // para contar las llamadas de todo el fotograma (con postproceso hay varias pasadas)
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     const fxq = new URLSearchParams(window.location.search).get('fx');
-    if (fxq === '1' || (fxq !== '0' && !lowPower)) this.initComposer();
+    const firefox = /firefox\//i.test(navigator.userAgent);                                           // en Firefox el postproceso (MSAA + profundidad) dejaba el fotograma solo con cielo en algunas zonas: sin él por defecto (?fx=1 lo fuerza)
+    if (fxq === '1' || (fxq !== '0' && !lowPower && !firefox)) this.initComposer();
 
     this.curPaint = paint;
     this.rig = createSportsCar(paint, mode);
