@@ -1675,10 +1675,22 @@ export class WorldScene {
   private revealQueue: { o: THREE.Object3D; key: string; tris: number }[] = [];
   private revealStep() {
     let budget = this.quality >= 3 ? 70000 : 180000;                                             // en equipos justos (calidad baja) se sube menos por fotograma: menos picos al cargar teselas
-    while (this.revealQueue.length && budget > 0) {
-      const it = this.revealQueue.shift()!;
+    const q = this.revealQueue;
+    // lo de las teselas que rodean al coche va primero: con la cola en orden de llegada, un atasco de teselas lejanas dejaba el suelo y los edificios de donde estás ocultos (todo el cielo azul)
+    const ctx = Math.floor(this.carX / TILE), ctz = Math.floor(this.carZ / TILE);
+    const near = (k: string) => { const [a, b] = k.split('_').map(Number); return Math.abs(a - ctx) <= 1 && Math.abs(b - ctz) <= 1; };
+    const reveal = (it: { o: THREE.Object3D; tris: number }) => { it.o.userData.pend = false; it.o.visible = true; budget -= it.tris; };
+    if (q.length > 1 && near(q[0].key) === false) {
+      for (let i = 0; i < q.length && budget > 0;) {
+        const it = q[i];
+        if (!this.tiles.has(it.key)) { q.splice(i, 1); continue; }
+        if (near(it.key)) { q.splice(i, 1); reveal(it); } else i++;
+      }
+    }
+    while (q.length && budget > 0) {
+      const it = q.shift()!;
       if (!this.tiles.has(it.key)) continue;
-      it.o.userData.pend = false; it.o.visible = true; budget -= it.tris;
+      reveal(it);
     }
   }
 
