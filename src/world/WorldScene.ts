@@ -16,7 +16,7 @@ import { createRoadCar, type RoadModelId } from '../scene/createRoadCar';
 import { CollisionWorld, type BuildingCollider, type DriveMask } from './collision';
 import { heightAt, setDem, TILE, toLatLng, toLocal, type DemData } from './geo';
 import { createPalmAssets, type PalmAssets } from './palms';
-import { Traffic, type BusRoute, type ParkedRec, type RoadRec, type SpecialRec } from './traffic';
+import { Traffic, deckHook, type BusRoute, type ParkedRec, type RoadRec, type SpecialRec } from './traffic';
 import { Pedestrians } from './pedestrians';
 import { Cyclists } from './cyclists';
 import { Trams, type TramData } from './trams';
@@ -312,6 +312,7 @@ export class WorldScene {
     this.scene.add(this.rig.root);
     this.scene.add(this.rain.mesh);
     this.traffic = new Traffic(this.scene);
+    deckHook.off = this.trafficDeckOff;
     this.police = new Police(this.scene, () => this.collision);
     this.traffic.setSignals(this.signals);
     this.peds = new Pedestrians(this.scene, this.traffic, (x, z) => this.collision?.sidewalk(x, z) ?? true, this.signals);
@@ -791,23 +792,40 @@ export class WorldScene {
   }
 
   /** Pretiles y muros de puentes y trincheras: la colisión de edificios es 2D y no los conoce, así que el coche se salía del tablero y caía. Si va sobre un tablero (a su altura, con >0,6 m de desnivel sobre el terreno) lo retiene dentro del ancho útil y devuelve el golpe [0..1]. */
+  /** Altura del tablero (m sobre el terreno) para un vehículo de tráfico que va por (x,z) en la dirección (fx,fz): solo si circula POR el tablero (paralelo y dentro de su ancho), no por la calle que pasa por debajo. */
+  private trafficDeckOff = (x: number, z: number, fx: number, fz: number): number => {
+    const arr = this.deckCells.get(`${Math.floor(x / 30)},${Math.floor(z / 30)}`);
+    if (!arr) return 0;
+    for (const sg of arr) {
+      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
+      if (l2 < 1e-6) continue;
+      const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / l2));
+      const o = sg.ao + (sg.bo - sg.ao) * t;
+      if (o < 0.15) continue;
+      if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw - 1.0) continue;
+      if (Math.abs((dx * fx + dz * fz) / Math.sqrt(l2)) < 0.8) continue;
+      return o + 0.04;
+    }
+    return 0;
+  };
+
   deckClamp(state: CarState): number {
     const p = toLocal(state.lat, state.lng);
     const arr = this.deckCells.get(`${Math.floor(p.x / 30)},${Math.floor(p.z / 30)}`);
     if (!arr) return 0;
     const base = heightAt(p.x, p.z);
-    let best: { d: number; vx: number; vz: number; hw: number } | null = null;
+    let best: { d: number; vx: number; vz: number; hw: number; o: number } | null = null;
     for (const sg of arr) {
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
       const t = Math.max(0, Math.min(1, ((p.x - sg.ax) * dx + (p.z - sg.az) * dz) / l2));
       const o = sg.ao + (sg.bo - sg.ao) * t;
-      if (Math.abs(o) < 0.6 || Math.abs(base + o - this.carY) > 1.2) continue;     // no va sobre este tablero (o ya está a ras de suelo)
+      if (Math.abs(base + o - this.carY) > 1.2) continue;                            // no va sobre este tablero
       const vx = p.x - (sg.ax + dx * t), vz = p.z - (sg.az + dz * t), d = Math.hypot(vx, vz);
       if (d <= sg.hw - 0.3 - 1.05) return 0;                                         // dentro del ancho útil de algún tramo (en las curvas cuenta el más cercano, no el primero)
-      if (!best || d < best.d) best = { d, vx, vz, hw: sg.hw };
+      if (!best || d < best.d) best = { d, vx, vz, hw: sg.hw, o };
     }
-    if (!best) return 0;
+    if (!best || Math.abs(best.o) < 0.6) return 0;                                   // el tramo más cercano está a ras de suelo (inicio/fin de rampa): sin pretil
     const maxL = best.hw - 0.3 - 1.05, push = best.d - maxL;
     const nx = best.vx / best.d, nz = best.vz / best.d;                              // normal hacia fuera del tablero
     const ll = toLatLng(p.x - nx * push, p.z - nz * push);
