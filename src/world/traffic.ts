@@ -614,7 +614,7 @@ export class Traffic {
     let cx = l.x, cz = l.z, impact = 0;
     for (const a of this.agents) {
       if (Math.abs(a.x - cx) > 9 || Math.abs(a.z - cz) > 9) continue;
-      if (Math.abs(carY - heightAt(a.x, a.z)) > 2.5 && carY > -1e8) continue;   // el jugador va por un puente/rampa y el otro por debajo (o al revés): no se tocan
+      if (carY > -1e8) { const dy = carY - heightAt(a.x, a.z); if (dy > 0.9 || dy < -2.5) continue; }   // los coches de tráfico van a ras de suelo (invisibles bajo la rampa si su calle sube): si el jugador está sobre el tablero a >0,9 m, o en un túnel a >2,5 m por debajo, no se tocan
       const bus = a.variant === 'bus';
       const offs = bus ? [-7.6, -5, -2.4, 0.2, 2.8, 5.4, 7.6] : [-a.len * 0.3, 0, a.len * 0.3];
       const min = bus ? 2.35 : 1.9;
