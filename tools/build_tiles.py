@@ -1055,6 +1055,18 @@ def build_tile(args):
         styles[st_] += 1
         collid.append({"id": LM_PIRAMIDE, "h": round(FMAX * FLOOR, 1), "p": [[round(x, 2), round(z, 2)] for x, z in ext0]})
 
+    # calles en túnel que pasan por debajo de un edificio (Calle Sol Naciente bajo el bloque de Vistahermosa): sobre el pasillo de la calzada
+    # el edificio arranca a PASS_H m (soportal con techo) y su colisión solo cubre lo que llega al suelo; si no, la fachada tapaba la calle y frenaba el coche
+    PASS_H = 4.2
+    def _ext_ends(pts_, e_=8.0):                                                                                         # el edificio suele seguir unos metros más allá del final del túnel de OSM
+        q_ = [list(c_) for c_ in pts_]
+        for a_, b_, i_ in ((q_[1], q_[0], 0), (q_[-2], q_[-1], -1)):
+            l_ = math.hypot(b_[0] - a_[0], b_[1] - a_[1]) or 1.0
+            q_[i_] = [b_[0] + (b_[0] - a_[0]) / l_ * e_, b_[1] + (b_[1] - a_[1]) / l_ * e_]
+        return q_
+    _pass_l = [LineString(_ext_ends(w_["pts"])).buffer(w_["w"] / 2 + 0.6, cap_style=2, join_style=2) for w_ in deck_ways if w_["kind"] == "tunnel" and not w_.get("foot") and len(w_["pts"]) >= 2]
+    _pass = unary_union(_pass_l) if _pass_l else None
+    if _pass is not None: shapely.prepare(_pass)
     for e in ways(gather(tx, tz, "building")):
         pts = [P(p) for p in e["geometry"]]
         if len(pts) < 4: continue
@@ -1175,7 +1187,23 @@ def build_tile(args):
             rh = hf([c[0] for c in ext], [c[1] for c in ext]); ytop = float(rh.max()) + h
             if e["id"] == LM_STATION: ytop = float(np.percentile(rh, 25)) + h
             if e["id"] == LM_MALL: ytop = float(np.percentile(rh, 75)) + h                                                   # edificio grande en ladera: la cota de cubierta sigue el lado bajo (no un muro de 30 m)
-            emit_ring(ext, poly.exterior.is_ccw, st, levels_f, col, ytop)
+            _over, _restp = None, [poly]
+            if _pass is not None and not is_lm and _pass.intersects(poly):
+                _ov = poly.intersection(_pass)
+                if _ov.area > 1.0:
+                    _over = [p_ for p_ in polys_of(_ov) if p_.area > 0.3]
+                    _restp = [p_ for p_ in polys_of(poly.difference(_pass)) if p_.area > 0.3]
+            if _over is None: emit_ring(ext, poly.exterior.is_ccw, st, levels_f, col, ytop)
+            else:
+                for p_ in _restp: emit_ring(list(p_.exterior.coords), p_.exterior.is_ccw, st, levels_f, col, ytop)
+                for p_ in _over:                                                                                                  # cuerpo sobre la calle: fachada desde PASS_H y techo del soportal
+                    _oe = list(p_.exterior.coords)
+                    _yb = min(ytop - 1.0, float(hf([c[0] for c in _oe], [c[1] for c in _oe]).max()) + PASS_H)
+                    emit_ring(_oe, p_.exterior.is_ccw, st, levels_f, col, ytop, _yb)
+                    _cm = tri_mesh(p_, _yb, hexrgb(0x8f8b84))
+                    if _cm is not None:
+                        base = sum(len(a) for a in rv)
+                        rv.append(np.asarray(_cm.vertices)); rf.append(np.asarray(_cm.faces)[:, ::-1] + base); rc.append(np.asarray(_cm.visual.vertex_colors))
             if st in (9, 10) and h >= 30 and not is_lm:                                                                           # torre alta de la Playa de San Juan: remate azul (cuerpo de escalera, cornisa y mástil)
                 _rc = poly.minimum_rotated_rectangle; _q = list(_rc.exterior.coords)[:4]; _e1 = (_q[1][0] - _q[0][0], _q[1][1] - _q[0][1]); _e2 = (_q[2][0] - _q[1][0], _q[2][1] - _q[1][1])
                 _la, _lb = math.hypot(*_e1), math.hypot(*_e2); _an = -math.atan2(_e1[1], _e1[0]); _cc = _rc.centroid; blue = hexrgb(0x1f56a8); bluel = hexrgb(0x4a86d0)
@@ -1183,7 +1211,8 @@ def build_tile(args):
                 lm_parts.append(box_at(_cc.x, _cc.y, ytop + 0.7, ytop + 4.2, max(2.0, _la * 0.55), max(2.0, _lb * 0.55), _an, blue))
                 lm_parts.append(box_at(_cc.x, _cc.y, ytop + 4.2, ytop + 4.6, max(2.0, _la * 0.55) + 0.6, max(2.0, _lb * 0.55) + 0.6, _an, bluel))
                 lm_parts.append(box_at(_cc.x, _cc.y, ytop + 4.6, ytop + 9.0, 0.15, 0.15, _an, blue))
-            if not is_lm and h >= 5.0: facade_details(ext, poly.exterior.is_ccw, levels_f, seed + pi)
+            if not is_lm and h >= 5.0:
+                for p_ in _restp: facade_details(list(p_.exterior.coords), p_.exterior.is_ccw, levels_f, seed + pi)
             for hole in poly.interiors:
                 emit_ring(list(hole.coords), not hole.is_ccw, st, levels_f, col, ytop)
             rm = tri_mesh(poly, ytop, rcol)
@@ -1192,10 +1221,11 @@ def build_tile(args):
                 rv.append(np.asarray(rm.vertices)); rf.append(np.asarray(rm.faces) + base); rc.append(np.asarray(rm.visual.vertex_colors))
             if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_MALL, LM_IES, LM_TOURIST, LM_SAMOA, LM_OLD, LM_BIBLIO, LM_MELIA, LM_FAZ, LM_FAZ_TORRE) or e["id"] in LM_CHURCH) and pi == 0:
                 landmark_extras(e["id"], poly, rh, ytop, lm_parts, road_lines)
-            collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in poly.exterior.coords]})
+            for p_ in _restp: collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in p_.exterior.coords]})
             if h >= 6.0 and pi == 0 and not _chir:                                                                                 # sombra de contacto con el suelo (franja negra con alfa que se desvanece)
+              for _sp in _restp:
                 try:
-                    po_ = shapely.geometry.polygon.orient(poly, 1.0); rg_ = list(po_.exterior.coords)
+                    po_ = shapely.geometry.polygon.orient(_sp, 1.0); rg_ = list(po_.exterior.coords)
                     for (xa_, za_), (xb_, zb_) in zip(rg_[:-1], rg_[1:]):
                         L_ = math.hypot(xb_ - xa_, zb_ - za_)
                         if L_ < 3.0: continue
