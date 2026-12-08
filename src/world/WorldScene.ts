@@ -14,7 +14,7 @@ import type { AtmosphereMode, CameraPreset, CarPaintPreset, CarState } from '../
 import { createSportsCar, type SportsCarRig } from '../scene/createSportsCar';
 import { createRoadCar, type RoadModelId } from '../scene/createRoadCar';
 import { CollisionWorld, type BuildingCollider, type DriveMask } from './collision';
-import { heightAt, setDem, TILE, toLocal, type DemData } from './geo';
+import { heightAt, setDem, TILE, toLatLng, toLocal, type DemData } from './geo';
 import { createPalmAssets, type PalmAssets } from './palms';
 import { Traffic, type BusRoute, type ParkedRec, type RoadRec, type SpecialRec } from './traffic';
 import { Pedestrians } from './pedestrians';
@@ -788,6 +788,34 @@ export class WorldScene {
       if ((snap || dd < 1.0) && dd < bd) { best = cand; bd = dd; }
     }
     return best;
+  }
+
+  /** Pretiles y muros de puentes y trincheras: la colisión de edificios es 2D y no los conoce, así que el coche se salía del tablero y caía. Si va sobre un tablero (a su altura, con >0,6 m de desnivel sobre el terreno) lo retiene dentro del ancho útil y devuelve el golpe [0..1]. */
+  deckClamp(state: CarState): number {
+    const p = toLocal(state.lat, state.lng);
+    const arr = this.deckCells.get(`${Math.floor(p.x / 30)},${Math.floor(p.z / 30)}`);
+    if (!arr) return 0;
+    const base = heightAt(p.x, p.z);
+    for (const sg of arr) {
+      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
+      if (l2 < 1e-6) continue;
+      const t = Math.max(0, Math.min(1, ((p.x - sg.ax) * dx + (p.z - sg.az) * dz) / l2));
+      const o = sg.ao + (sg.bo - sg.ao) * t;
+      if (Math.abs(o) < 0.6 || Math.abs(base + o - this.carY) > 1.2) continue;     // no va sobre este tablero (o ya está a ras de suelo)
+      const px = sg.ax + dx * t, pz = sg.az + dz * t, len = Math.sqrt(l2);
+      const nx = -dz / len, nz = dx / len, lat = (p.x - px) * nx + (p.z - pz) * nz;
+      const maxL = sg.hw - 0.3 - 1.05;                                              // mitad del ancho de la calzada menos la mitad del coche
+      if (Math.abs(lat) <= maxL) continue;
+      const sgn = lat > 0 ? 1 : -1, push = Math.abs(lat) - maxL;
+      const ll = toLatLng(p.x - nx * sgn * push, p.z - nz * sgn * push);
+      state.lat = ll.lat; state.lng = ll.lng;
+      const h = (state.headingDeg * Math.PI) / 180;
+      const vn = state.speedMps * (Math.sin(h) * nx * sgn + -Math.cos(h) * nz * sgn);      // componente hacia el pretil
+      const imp = vn > 0.3 ? Math.min(1, vn / 14) : 0;
+      if (imp > 0.05) state.speedMps *= 1 - Math.min(0.8, imp * 0.9);
+      return imp;
+    }
+    return 0;
   }
 
   /** Nombre de la calle por la que va el coche (la más cercana a menos de 14 m; con histéresis para que no parpadee). */
