@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-import { buildSignCells, CELL_AMB, CELL_BADGE, CELL_BOM, CELL_BOMC, CELL_GRUA, CELL_TAXI, CELL_CHECK, CELL_GOIR, CELL_LIFE, CELL_LOGO, CELL_POL, CELL_STAR, CELL_SVA, CELL_WHEEL, createSignAtlas, SIGN_COLS, type CellSpec } from './busSigns';
+import { buildSignCells, CELL_AMB, CELL_BADGE, CELL_BOM, CELL_BOMC, CELL_GRUA, CELL_TAXI, CELL_TAXI2, CELL_CHECK, CELL_GOIR, CELL_LIFE, CELL_LOGO, CELL_POL, CELL_STAR, CELL_SVA, CELL_WHEEL, createSignAtlas, SIGN_COLS, type CellSpec } from './busSigns';
 export type VariantId = 'sedan' | 'hatch' | 'suv' | 'van' | 'taxi' | 'bus' | 'police' | 'ambulance' | 'fire' | 'minivan' | 'pickup' | 'box' | 'moto' | 'tow';
 export const VARIANT_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'police', 'ambulance', 'fire', 'minivan', 'pickup', 'box', 'moto', 'tow'];
 /** Variantes que circulan (las de emergencia solo se aparcan junto a sus edificios). */
@@ -312,9 +312,13 @@ function buildCarPlates(sp: Spec): THREE.BufferGeometry {
     P.push(atlasPlane(0.92, 0.23, 0.25, 0.75, CELL_AMB, (g) => g.rotateY(Math.PI).translate(0, 1.7, sp.rear - 0.03)));                // rótulo en la puerta trasera
     for (const sx of [-1, 1]) P.push(atlasPlane(0.5, 0.5, 0.4375, 0.5625, CELL_LIFE, (g) => g.rotateY(Math.PI).translate(sx * 0.42, 1.3, sp.rear - 0.035)));
   }
-  else if (sp.livery === 'taxi') {                                                                   // taxi: rótulo verde en las puertas
+  else if (sp.livery === 'taxi') {                                                                   // taxi de Alicante: franja diagonal azul (de arriba-proa a abajo-popa), escudo y ALICANTE en las puertas
     const hw = sp.hwMid + 0.026;
-    for (const sx of [1, -1]) P.push(atlasPlane(0.9, 0.225, 0.25, 0.75, CELL_TAXI, (g) => g.rotateY(sx * Math.PI / 2).translate(sx * hw, 0.62, -0.1)));
+    for (const sx of [1, -1]) {
+      const ry = sx * Math.PI / 2;
+      P.push(atlasPlane(0.9, 0.5, sx > 0 ? 0.25 : 0.75, sx > 0 ? 0.75 : 0.25, CELL_TAXI, (g) => g.rotateY(ry).translate(sx * hw, 0.68, -0.1)));
+      P.push(atlasPlane(0.62, 0.155, 0.25, 0.75, CELL_TAXI2, (g) => g.rotateY(ry).translate(sx * (hw + 0.003), 0.5, sx > 0 ? 0.3 : -0.3)));
+    }
   } else if (sp.livery === 'tow') {                                                                  // grúa municipal: rótulo en la puerta de la cabina
     const hw = sp.hwMid + 0.026;
     for (const sx of [1, -1]) P.push(atlasPlane(0.95, 0.24, 0.25, 0.75, CELL_GRUA, (g) => g.rotateY(sx * Math.PI / 2).translate(sx * hw, 0.7, 0.45)));

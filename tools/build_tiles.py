@@ -1271,6 +1271,7 @@ def build_tile(args):
         parked, park_obst = parked_cars(road_lines, roads_t, bshapes, bidx, x0, z0, x1, z1)
     # nada sobre la huella de un túnel (árboles, farolas, coches aparcados y sus colisionadores): si no, salen palmeras dentro de la trinchera y el coche choca con troncos invisibles
     # y tampoco bajo ni dentro de la huella de un puente o rampa (tablero elevado / bajada al túnel): el tronco atravesaba la calzada de arriba y se juntaban árboles de la vía de abajo con la de arriba
+    _dfu = None
     _dfp = [LineString(d_["pts"]).buffer(d_["w"] / 2 + 1.6) for d_ in deck_ways if len(d_["pts"]) >= 2]
     if _dfp:
         _dfu = unary_union(_dfp); shapely.prepare(_dfu)
@@ -1489,6 +1490,7 @@ def build_tile(args):
                         if not (x0 <= qx_ < x1 and z0 <= qz_ < z1): continue
                         pt_ = Point(qx_, qz_)
                         if not roads_t.is_empty and roads_t.distance(pt_) < 0.8: continue
+                        if _dfu is not None and _dfu.intersects(pt_): continue                                            # bajo un puente/rampa no hay vallado: su colisión (2D) paraba al coche sobre el tablero
                         if any(j_ != si_ and _tl[j_].distance(pt_) < 2.3 for j_ in _ttree.query(pt_.buffer(2.3))): continue
                         if bidx is not None and any(bshapes[k2_].distance(pt_) < 1.2 for k2_ in bidx.query(pt_.buffer(1.2))): continue
                         gq_ = float(hf(qx_, qz_))
