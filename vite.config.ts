@@ -8,6 +8,8 @@ export default defineConfig(() => {
   return {
     // GitHub Pages sirve bajo /<repo>/: el workflow define VITE_PUBLIC_BASE_URL=/AlicanteGT/
     base: process.env.VITE_PUBLIC_BASE_URL || '/',
+    // identificador de compilación: las teselas .glb/.json se piden con ?v=… para que un despliegue nuevo nunca se mezcle con datos viejos de la caché del navegador
+    define: { __BUILD__: JSON.stringify(Date.now().toString(36)) },
     plugins: [
       react(),
       tailwindcss(),

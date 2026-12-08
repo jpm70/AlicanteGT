@@ -466,12 +466,12 @@ export class WorldScene {
     this.base = base;
     onProgress?.('Descargando el mapa de Alicante…');
     const [manifest, dem] = await Promise.all([
-      fetch(`${base}world/manifest.json`).then((r) => r.json() as Promise<Manifest>),
-      fetch(`${base}world/dem.json`).then((r) => r.json() as Promise<DemData>),
+      fetch(`${base}world/manifest.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<Manifest>),
+      fetch(`${base}world/dem.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<DemData>),
     ]);
     this.manifest = manifest;
-    fetch(`${base}world/tram.json`).then((r) => r.json()).then((d: TramData) => this.trams.setData(d)).catch(() => undefined);
-    fetch(`${base}world/bus_routes.json`).then((r) => r.json()).then((d: { routes: BusRoute[] }) => this.traffic.setBusRoutes(d.routes)).catch(() => undefined);
+    fetch(`${base}world/tram.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: TramData) => this.trams.setData(d)).catch(() => undefined);
+    fetch(`${base}world/bus_routes.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: { routes: BusRoute[] }) => this.traffic.setBusRoutes(d.routes)).catch(() => undefined);
     for (const t of manifest.tiles) this.infos.set(`${t.tx}_${t.tz}`, t);
     setDem(dem);
     this.collision = new CollisionWorld();
@@ -497,8 +497,8 @@ export class WorldScene {
     this.loading.add(key);
     try {
       const [gltf, col, ortho, signTex] = await Promise.all([
-        this.loader.loadAsync(`${this.base}world/tiles/${key}.glb`),
-        fetch(`${this.base}world/tiles/${key}.json`).then((r) => r.json()),
+        this.loader.loadAsync(`${this.base}world/tiles/${key}.glb?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`),
+        fetch(`${this.base}world/tiles/${key}.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()),
         info.ortho > 0 ? new THREE.TextureLoader().loadAsync(`${this.base}world/tiles/${key}.jpg`).catch(() => null) : Promise.resolve(null),
         (info.signs ?? 0) > 0 ? new THREE.TextureLoader().loadAsync(`${this.base}world/tiles/${key}_signs.jpg`).catch(() => null) : Promise.resolve(null),
       ]);
