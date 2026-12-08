@@ -86,6 +86,80 @@ for ch in chains:
         mx, mz = (ch["p"][i][0] + ch["p"][i + 1][0]) / 2, (ch["p"][i][1] + ch["p"][i + 1][1]) / 2
         if ch["t"][i] == 0 and ((mx - 1048) ** 2 + (mz + 799) ** 2) ** 0.5 < 55: ch["t"][i] = 1
 
+# Postiguet y rampa de Jovellanos: OSM dibuja la vía pegada (o encima) de la Av. de Juan Bautista Lafora y del tablero de la rampa,
+# y con los anchos del juego la plataforma (bordillo a 1,6 m, valla) y la barrera de hormigón (a 2,7 m) quedaban sobre la calzada.
+# Aquí la vía tiene la calzada a un lado y el paseo/playa al otro: se desplaza hacia el mar, con transición suave, hasta dejar
+# SEP_MIN m entre el eje de la vía y el borde de cualquier calzada o tablero paralelo. Fuera de esta zona no se toca (en las medianas
+# de Av. de Dénia, Oviedo… la vía va entre dos calzadas a propósito).
+import glob, math
+from shapely.geometry import Point
+from shapely.strtree import STRtree
+SEP_ZONE = (430.0, -720.0, 800.0, -320.0)          # x0, z0, x1, z1
+SEP_MIN, SEP_STEP, SEP_WIN = 3.0, 4.0, 16.0
+HWS = {"motorway": 7, "trunk": 7, "primary": 5, "secondary": 4.5, "tertiary": 4, "unclassified": 3.5, "residential": 3.3, "living_street": 3, "service": 2.6,
+       "motorway_link": 4, "trunk_link": 4, "primary_link": 3.5, "secondary_link": 3.3, "tertiary_link": 3.2}
+in_sep = lambda x, z: SEP_ZONE[0] <= x <= SEP_ZONE[2] and SEP_ZONE[1] <= z <= SEP_ZONE[3]
+sep_roads, sep_seen = [], set()
+for f in glob.glob("tools/data/osm_t/*_highway.json"):
+    for e in json.load(open(f)):
+        t = e.get("tags", {})
+        if t.get("highway") not in HWS or e["id"] in sep_seen or t.get("tunnel") not in (None, "", "no"): continue
+        if t.get("service") in ("parking_aisle", "driveway"): continue
+        pts = [xz(p["lat"], p["lon"]) for p in e["geometry"]]
+        if len(pts) < 2 or not any(SEP_ZONE[0] - 30 <= x <= SEP_ZONE[2] + 30 and SEP_ZONE[1] - 30 <= z <= SEP_ZONE[3] + 30 for x, z in pts): continue
+        sep_seen.add(e["id"]); sep_roads.append((LineString(pts), HWS[t["highway"]]))
+sep_tree = STRtree([g for g, _ in sep_roads]) if sep_roads else None
+nsep = 0
+for ch in chains:
+    if sep_tree is None or not any(in_sep(x, z) for x, z in ch["p"]): continue
+    P, T = ch["p"], ch["t"]
+    dp, dt = [list(P[0])], []                                                  # densifica los tramos en superficie que tocan la zona
+    for i in range(len(T)):
+        a, b = P[i], P[i + 1]; L = math.dist(a, b)
+        n = max(1, math.ceil(L / SEP_STEP)) if T[i] == 0 and (in_sep(*a) or in_sep(*b) or in_sep((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) else 1
+        for k in range(1, n + 1):
+            dp.append([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); dt.append(T[i])
+    cum = [0.0]
+    for j in range(1, len(dp)): cum.append(cum[-1] + math.dist(dp[j - 1], dp[j]))
+    nrm, off = [], []
+    for j, (x, z) in enumerate(dp):
+        a, b = dp[max(0, j - 1)], dp[min(len(dp) - 1, j + 1)]; L = math.dist(a, b) or 1.0
+        tx, tz = (b[0] - a[0]) / L, (b[1] - a[1]) / L; nx, nz = -tz, tx; nrm.append((nx, nz))
+        fixed = (j > 0 and dt[j - 1] != 0) or (j < len(dt) and dt[j] != 0)
+        if fixed or not in_sep(x, z): off.append(0.0); continue
+        pt = Point(x, z); need_p = need_m = 0.0                                 # empuje necesario si la calzada está del lado +n / -n
+        for gi in sep_tree.query(pt.buffer(12.0)):
+            g, hw = sep_roads[gi]; d = g.distance(pt)
+            if d >= hw + SEP_MIN: continue
+            s = g.project(pt); q = g.interpolate(s); p1 = g.interpolate(max(0.0, s - 1.5)); p2 = g.interpolate(min(g.length, s + 1.5))
+            dl = math.dist((p1.x, p1.y), (p2.x, p2.y)) or 1.0
+            if abs(((p2.x - p1.x) * tx + (p2.y - p1.y) * tz) / dl) < 0.85: continue   # solo calzadas paralelas (las que cruzan son cruces a nivel)
+            if (q.x - x) * nx + (q.y - z) * nz > 0: need_p = max(need_p, hw + SEP_MIN - d)
+            else: need_m = max(need_m, hw + SEP_MIN - d)
+        off.append(0.0 if (need_p > 0 and need_m > 0) else (-need_p if need_p > 0 else need_m))   # calzada a los dos lados: mediana, no se mueve
+    if not any(off): continue
+    env = []                                                                   # envolvente (el mayor empuje a ±SEP_WIN) y media móvil: transición suave
+    for j in range(len(dp)):
+        w = [off[k] for k in range(len(dp)) if abs(cum[k] - cum[j]) <= SEP_WIN]
+        env.append(max(w, key=abs))
+    sm = []
+    for j in range(len(dp)):
+        w = [env[k] for k in range(len(dp)) if abs(cum[k] - cum[j]) <= SEP_WIN]
+        sm.append(0.0 if off[j] == 0.0 and not in_sep(*dp[j]) and not any(env[k] for k in range(len(dp)) if abs(cum[k] - cum[j]) <= SEP_WIN) else sum(w) / len(w))
+    for j in range(len(dp)):
+        if (j > 0 and dt[j - 1] != 0) or (j < len(dt) and dt[j] != 0): sm[j] = 0.0
+        dp[j] = [dp[j][0] + nrm[j][0] * sm[j], dp[j][1] + nrm[j][1] * sm[j]]
+    sp, sf, a = [dp[0]], [], 0                                                 # simplifica de nuevo por tramos de igual bandera
+    while a < len(dt):
+        b = a
+        while b < len(dt) and dt[b] == dt[a]: b += 1
+        seg = list(LineString(dp[a:b + 1]).simplify(0.25).coords)
+        sp += [list(c) for c in seg[1:]]; sf += [dt[a]] * (len(seg) - 1)
+        a = b
+    ch["p"] = [[round(x, 1), round(z, 1)] for x, z in sp]; ch["t"] = sf
+    nsep += 1
+print("cadenas separadas de la calzada en el Postiguet:", nsep)
+
 # puentes de calzada cortos (< 30 m): build_tiles.py no los levanta (la calzada queda a nivel), así que el tranvía los cruzaría por encima.
 # Se marca como túnel el tramo bajo el puente (el tranvía desaparece bajo la calzada y reaparece al otro lado, como en la realidad).
 import glob
