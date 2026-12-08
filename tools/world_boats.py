@@ -45,35 +45,86 @@ def _box(mesh, x0, x1, y0, y1, hw, col, glass=False):
         _quad(mesh, a, b, cc, d, col, c)
 
 
+def _ribbon(mesh, p0, p1, wd, col):
+    """Cabo o estay: cinta fina visible por las dos caras (dos pares de triángulos con arrollamiento opuesto)."""
+    p0 = np.asarray(p0, float); p1 = np.asarray(p1, float)
+    d = p1 - p0; n = np.cross(d, [0.0, 0.0, 1.0])
+    if np.linalg.norm(n) < 1e-6: n = np.cross(d, [1.0, 0.0, 0.0])
+    n = n / np.linalg.norm(n) * wd / 2
+    a, b, c, e = p0 - n, p0 + n, p1 + n, p1 - n
+    for tri in ((a, b, c), (a, c, e), (a, c, b), (a, e, c)):
+        k = len(mesh.V); mesh.V.extend(tri); mesh.C.extend([col] * 3); mesh.F.append([k, k + 1, k + 2])
+
+
+def _prism(mesh, prof, hw, col, hw_top=None):
+    """Sólido extruido en z desde un perfil lateral (x, y) en sentido antihorario; hw_top estrecha el techo (ancho en los vértices más altos)."""
+    prof = [(float(x), float(y)) for x, y in prof]
+    ymax = max(y for _, y in prof); ymin = min(y for _, y in prof)
+    cen = np.array([sum(x for x, _ in prof) / len(prof), (ymax + ymin) / 2, 0.0])
+    def w(y):
+        if hw_top is None or ymax - ymin < 1e-6: return hw
+        return hw + (hw_top - hw) * (y - ymin) / (ymax - ymin)
+    n = len(prof)
+    for i in range(n):
+        (xa, ya), (xb, yb) = prof[i], prof[(i + 1) % n]
+        _quad(mesh, (xa, ya, -w(ya)), (xb, yb, -w(yb)), (xb, yb, w(yb)), (xa, ya, w(ya)), col, cen)
+    for sd in (-1, 1):                                                              # tapas laterales (abanico desde el primer vértice)
+        for i in range(1, n - 1):
+            _tri(mesh, (prof[0][0], prof[0][1], sd * w(prof[0][1])), (prof[i][0], prof[i][1], sd * w(prof[i][1])), (prof[i + 1][0], prof[i + 1][1], sd * w(prof[i + 1][1])), col, cen)
+
+
 def make_boat(L, kind, seed):
     """Malla en coordenadas del barco: x = proa (+), y = arriba (0 = flotación), z = estribor. Devuelve _Mesh."""
     rnd = np.random.RandomState(seed)
     m = _Mesh()
     Wd = L * (0.27 if kind == "sail" else 0.31)
     hull = _rgba(0x1b6a66) if kind == "display" else _rgba(HULLS[rnd.randint(len(HULLS))])
-    T = [0.0, 0.14, 0.38, 0.6, 0.78, 0.92, 1.0]
-    F_ = [0.80, 0.94, 1.0, 0.96, 0.72, 0.36, 0.0]
+    dark_hull = sum(hull[:3]) < 260
+    T = [0.0, 0.07, 0.18, 0.32, 0.48, 0.62, 0.74, 0.84, 0.92, 0.97, 1.0]
+    F_ = [0.80, 0.90, 0.97, 1.0, 1.0, 0.98, 0.91, 0.76, 0.54, 0.28, 0.0]
     s = L / 12.0
     hd = 0.85 * min(max(s, 0.6), 1.9)
     st = []
     for t, f in zip(T, F_):
-        x = (t - 0.5) * L; w = Wd / 2 * f; h = hd * (1.0 + 0.55 * t * t)
-        st.append((x, w, h, -0.5 * hd * (1.0 - 0.5 * t)))
+        x = (t - 0.5) * L; w = Wd / 2 * f; h = hd * (1.0 + 0.55 * t * t + (0.18 if t > 0.9 else 0.0) * (t - 0.9) * 10)
+        d = -0.5 * hd * (1.0 - 0.55 * t)
+        st.append((x, w, h, d))
     cen = np.array([0.0, hd * 0.3, 0.0])
+    BOOT = [34, 36, 40, 255] if not dark_hull else [220, 220, 215, 255]
+    def rows(i):
+        x, w, h, d = st[i]
+        cy = d + 0.42 * (h - d)                                                     # quilla viva: el casco redondea hacia el fondo
+        return x, (w * 0.97, h), (w, cy), (w * 0.42, d), cy
     for i in range(len(st) - 1):
-        (xa, wa, ha, da), (xb, wb, hb, db) = st[i], st[i + 1]
-        for sd in (-1, 1):                         # costados
-            _quad(m, (xa, ha, sd * wa), (xb, hb, sd * wb), (xb, db, sd * wb * 0.55), (xa, da, sd * wa * 0.55), hull, cen)
-        _quad(m, (xa, da, -wa * 0.55), (xb, db, -wb * 0.55), (xb, db, wb * 0.55), (xa, da, wa * 0.55), ANTIFOUL, cen)        # fondo
-        _quad(m, (xa, ha, -wa), (xb, hb, -wb), (xb, hb, wb), (xa, ha, wa), DECK, cen)                                       # cubierta
+        xa, ta, ca, ka, cya = rows(i); xb, tb, cb, kb, cyb = rows(i + 1)
+        for sd in (-1, 1):
+            _quad(m, (xa, ta[1], sd * ta[0]), (xb, tb[1], sd * tb[0]), (xb, cb[1], sd * cb[0]), (xa, ca[1], sd * ca[0]), hull, cen)          # obra muerta (flare hacia la borda)
+            _quad(m, (xa, ca[1], sd * ca[0]), (xb, cb[1], sd * cb[0]), (xb, kb[1], sd * kb[0]), (xa, ka[1], sd * ka[0]), ANTIFOUL, cen)      # obra viva
+            _quad(m, (xa, ca[1] + 0.13, sd * (ca[0] + 0.004)), (xb, cb[1] + 0.13, sd * (cb[0] + 0.004)), (xb, cb[1] + 0.02, sd * (cb[0] + 0.004)), (xa, ca[1] + 0.02, sd * (ca[0] + 0.004)), BOOT, cen)   # línea de flotación
+            if kind != "display":                                                   # regala (borda): refuerzo blanco o de color en el canto de cubierta
+                _quad(m, (xa, ta[1] + 0.13, sd * (ta[0] - 0.02)), (xb, tb[1] + 0.13, sd * (tb[0] - 0.02)), (xb, tb[1], sd * tb[0]), (xa, ta[1], sd * ta[0]), WHITE, cen)
+        _quad(m, (xa, ka[1], -ka[0]), (xb, kb[1], -kb[0]), (xb, kb[1], kb[0]), (xa, ka[1], ka[0]), ANTIFOUL, cen)                          # fondo
+        _quad(m, (xa, ta[1], -ta[0]), (xb, tb[1], -tb[0]), (xb, tb[1], tb[0]), (xa, ta[1], ta[0]), DECK, cen)                              # cubierta
     x0, w0, h0, d0 = st[0]
-    _quad(m, (x0, h0, -w0), (x0, h0, w0), (x0, d0, w0 * 0.55), (x0, d0, -w0 * 0.55), hull, cen)                              # espejo de popa
-    if rnd.rand() < 0.7:                                                                                                       # franja del casco
+    cy0 = d0 + 0.42 * (h0 - d0)
+    _quad(m, (x0, h0, -w0 * 0.97), (x0, h0, w0 * 0.97), (x0, cy0, w0), (x0, cy0, -w0), hull, cen)                                         # espejo de popa
+    _quad(m, (x0, cy0, -w0), (x0, cy0, w0), (x0, d0, w0 * 0.42), (x0, d0, -w0 * 0.42), ANTIFOUL, cen)
+    xs = np.array([q[0] for q in st]); hs = np.array([q[2] for q in st]); ws = np.array([q[1] for q in st])
+    hh = lambda x: float(np.interp(x, xs, hs)); ww = lambda x: float(np.interp(x, xs, ws)) * 0.97
+    if kind != "display" and L > 9.5:                                               # portillas del casco
+        wcol = [30, 38, 48, 255]
+        for fx in (-0.18, -0.06, 0.06, 0.18):
+            x = fx * L
+            for sd in (-1, 1):
+                a_, b_ = x - 0.32, x + 0.32
+                ya, yb = hh(x) - 0.30, hh(x) - 0.12
+                _quad(m, (a_, ya, sd * (ww(a_) + 0.012)), (b_, ya, sd * (ww(b_) + 0.012)), (b_, yb, sd * (ww(b_) + 0.012)), (a_, yb, sd * (ww(a_) + 0.012)), wcol, cen)
+    if rnd.rand() < 0.7 and kind != "display":                                      # franja de color del casco
         sc = _rgba(STRIPE[rnd.randint(len(STRIPE))])
         for i in range(len(st) - 1):
             (xa, wa, ha, da), (xb, wb, hb, db) = st[i], st[i + 1]
             for sd in (-1, 1):
-                _quad(m, (xa, ha - 0.1, sd * (wa + 0.01)), (xb, hb - 0.1, sd * (wb + 0.01)), (xb, hb - 0.28, sd * (wb + 0.01)), (xa, ha - 0.28, sd * (wa + 0.01)), sc, cen)
+                _quad(m, (xa, ha - 0.34, sd * (wa * 0.97 + 0.012)), (xb, hb - 0.34, sd * (wb * 0.97 + 0.012)), (xb, hb - 0.44, sd * (wb * 0.97 + 0.012)), (xa, ha - 0.44, sd * (wa * 0.97 + 0.012)), sc, cen)
     deck_y = hd * 1.18
     if kind == "display":                                   # velero de regatas en exposición: sin mástil, con bañera, escotillas y botavara
         for sd in (-1, 1):                                 # gráfica clara a babor y estribor (parches blancos sobre el casco)
@@ -88,29 +139,61 @@ def make_boat(L, kind, seed):
         _box(m, 0.02 * L - 0.1, 0.02 * L + 0.1, deck_y, deck_y + 0.5, 0.1, GREY)
         _box(m, -0.30 * L, 0.04 * L, deck_y + 0.5, deck_y + 0.62, 0.06, GREY)                                              # botavara
         return m
+    def rail(xa_, xb_, nposts):                                                    # barandilla: candeleros y guardamancebo a cada banda
+        for sd in (-1, 1):
+            for k in range(nposts):
+                x = xa_ + (xb_ - xa_) * k / max(nposts - 1, 1)
+                _box(m, x - 0.02, x + 0.02, hh(x) + 0.13, hh(x) + 0.62, 0.02, GREY)
+                if k: _ribbon(m, (x_prev, hh(x_prev) + 0.58, sd * ww(x_prev) * 0.98), (x, hh(x) + 0.58, sd * ww(x) * 0.98), 0.025, GREY)
+                x_prev = x
     if kind == "sail":
         cl = L * 0.34
-        _box(m, -0.15 * L, -0.15 * L + cl, deck_y, deck_y + 0.55 * s, Wd * 0.26, WHITE)
+        _prism(m, [(-0.15 * L, deck_y), (-0.15 * L + cl, deck_y), (-0.15 * L + cl - 0.05 * L, deck_y + 0.5 * s), (-0.15 * L + 0.02 * L, deck_y + 0.5 * s)], Wd * 0.26, WHITE, Wd * 0.2)   # casetilla
+        _box(m, -0.15 * L + 0.1, -0.15 * L + cl - 0.12, deck_y + 0.18 * s, deck_y + 0.38 * s, Wd * 0.26 + 0.015, GLASS)
         mast_x = 0.05 * L; mh = 0.95 * L
-        _box(m, mast_x - 0.07, mast_x + 0.07, deck_y, deck_y + mh, 0.07, GREY)
-        _box(m, mast_x - 0.9 * L * 0.35, mast_x - 0.03, deck_y + 1.1 * s, deck_y + 1.1 * s + 0.12, 0.06, GREY)               # botavara
-        if rnd.rand() < 0.6:                                                                                                   # vela enrollada
-            _box(m, mast_x - 0.9 * L * 0.35, mast_x - 0.07, deck_y + 1.1 * s + 0.12, deck_y + 1.1 * s + 0.36, 0.13, WHITE)
+        top = deck_y + mh
+        _box(m, mast_x - 0.07, mast_x + 0.07, deck_y, top, 0.07, GREY)
+        for hy in (0.45, 0.72):                                                    # crucetas
+            _box(m, mast_x - 0.04, mast_x + 0.04, deck_y + mh * hy, deck_y + mh * hy + 0.04, 0.5 * Wd * 0.55, GREY)
+        bx = mast_x - 0.9 * L * 0.35
+        _box(m, bx, mast_x - 0.03, deck_y + 1.1 * s, deck_y + 1.1 * s + 0.12, 0.06, GREY)                                  # botavara
+        if rnd.rand() < 0.75:                                                      # mayor guardada en funda
+            col = _rgba(STRIPE[rnd.randint(len(STRIPE))]) if rnd.rand() < 0.5 else WHITE
+            _box(m, bx, mast_x - 0.07, deck_y + 1.1 * s + 0.12, deck_y + 1.1 * s + 0.36, 0.13, col)
+        bow = (0.46 * L, deck_y + 0.05, 0.0)
+        _ribbon(m, bow, (mast_x, top - 0.1, 0.0), 0.04, GREY)                       # estay de proa
+        _ribbon(m, (-0.48 * L, deck_y + 0.1, 0.0), (mast_x, top - 0.15, 0.0), 0.035, GREY)                                   # backstay
+        for sd in (-1, 1):                                                         # obenques
+            _ribbon(m, (mast_x, deck_y + mh * 0.72, 0.0), (mast_x - 0.02 * L, deck_y + 0.05, sd * ww(mast_x) * 0.95), 0.03, GREY)
+            _ribbon(m, (mast_x, deck_y + mh * 0.45, 0.0), (mast_x + 0.03 * L, deck_y + 0.05, sd * ww(mast_x) * 0.95), 0.03, GREY)
+        if rnd.rand() < 0.55:                                                      # génova enrollada: cilindro blanco sobre el estay
+            _ribbon(m, (0.455 * L, deck_y + 0.2, 0.0), (mast_x + 0.05, top - 0.6, 0.0), 0.22, WHITE)
+        rail(0.2 * L, 0.46 * L, 4); rail(-0.46 * L, -0.12 * L, 4)
     else:
         cabin_h = 1.25 * s
         c0, c1 = -0.28 * L, 0.2 * L
-        _box(m, c0, c1, deck_y, deck_y + cabin_h, Wd * 0.3, WHITE)
-        _box(m, c0 - 0.02, c1 + 0.02, deck_y + cabin_h * 0.35, deck_y + cabin_h * 0.8, Wd * 0.3 + 0.02, GLASS)
-        _box(m, c0 + 0.1, c1 - 0.1, deck_y + cabin_h, deck_y + cabin_h + 0.12, Wd * 0.32, WHITE)
+        y0, y1 = deck_y, deck_y + cabin_h
+        sl = 0.10 * L                                                              # inclinación del parabrisas
+        _prism(m, [(c0, y0), (c1, y0), (c1 - sl, y1), (c0 + 0.02 * L, y1)], Wd * 0.31, WHITE, Wd * 0.25)                    # cabina con el frente inclinado y el techo más estrecho
+        gy0, gy1 = y0 + cabin_h * 0.38, y0 + cabin_h * 0.82
+        for sd in (-1, 1):                                                         # ventanas laterales corridas
+            _quad(m, (c0 + 0.1 * L, gy0, sd * (Wd * 0.31 + 0.012)), (c1 - sl * 0.9, gy0, sd * (Wd * 0.31 + 0.012)), (c1 - sl * 1.1, gy1, sd * (Wd * 0.268 + 0.012)), (c0 + 0.1 * L, gy1, sd * (Wd * 0.268 + 0.012)), GLASS, cen)
+        _quad(m, (c1 - sl * 0.32, gy0 - 0.05, -Wd * 0.29), (c1 - sl * 0.32, gy0 - 0.05, Wd * 0.29), (c1 - sl * 0.98, y1 - 0.05, Wd * 0.25), (c1 - sl * 0.98, y1 - 0.05, -Wd * 0.25), GLASS, np.array([c0, y0, 0.0]))   # parabrisas
+        _box(m, c0 + 0.1, c1 - sl * 0.5, y1, y1 + 0.1, Wd * 0.27, WHITE)           # techo
         if kind == "super" or L > 15:
-            f0, f1 = c0 + 0.12 * L, c1 - 0.12 * L
-            _box(m, f0, f1, deck_y + cabin_h + 0.12, deck_y + cabin_h + 0.12 + cabin_h * 0.85, Wd * 0.22, WHITE)
-            _box(m, f0 - 0.02, f1 + 0.02, deck_y + cabin_h + 0.12 + cabin_h * 0.25, deck_y + cabin_h + 0.12 + cabin_h * 0.7, Wd * 0.22 + 0.02, GLASS)
-            top = deck_y + cabin_h * 1.97
+            f0, f1 = c0 + 0.1 * L, c1 - 0.2 * L
+            fh = cabin_h * 0.85
+            _prism(m, [(f0, y1 + 0.1), (f1, y1 + 0.1), (f1 - 0.05 * L, y1 + 0.1 + fh), (f0 + 0.02 * L, y1 + 0.1 + fh)], Wd * 0.25, WHITE, Wd * 0.2)
+            _box(m, f0 + 0.1, f1 - 0.06 * L, y1 + 0.1 + fh * 0.3, y1 + 0.1 + fh * 0.75, Wd * 0.25 + 0.015, GLASS)
+            _box(m, f0 - 0.15, f1 - 0.03 * L, y1 + 0.1 + fh, y1 + 0.1 + fh + 0.07, Wd * 0.29, WHITE)                          # hardtop con voladizo
+            top = y1 + 0.1 + fh + 0.07
         else:
-            top = deck_y + cabin_h + 0.12
-        _box(m, (c0 + c1) / 2 - 0.05, (c0 + c1) / 2 + 0.05, top, top + 1.6 * s, 0.05, GREY)                                       # mástil de radar
-        _box(m, (c0 + c1) / 2 - 0.2, (c0 + c1) / 2 + 0.2, top + 1.0 * s, top + 1.0 * s + 0.1, 0.35, GREY)
+            top = y1 + 0.1
+        _box(m, c0 + 0.05 * L - 0.04, c0 + 0.05 * L + 0.04, top, top + 1.1 * s, 0.04, GREY)                                      # arco de radar
+        _box(m, c0 + 0.05 * L - 0.25, c0 + 0.05 * L + 0.25, top + 0.9 * s, top + 0.9 * s + 0.08, 0.3, GREY)
+        _box(m, -0.5 * L - 0.55, -0.5 * L + 0.05, 0.08, 0.2, Wd * 0.3, DECK)                                                    # plataforma de baño
+        _box(m, -0.5 * L + 0.2, c0 - 0.1, deck_y, deck_y + 0.38, Wd * 0.28, GREY)                                               # banco de la bañera
+        if L > 12: rail(0.2 * L, 0.46 * L, 4)
     return m
 
 

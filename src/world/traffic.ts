@@ -606,7 +606,7 @@ export class Traffic {
 
   /** Choque del coche del jugador con los que circulan: lo empuja fuera, le quita velocidad y frena al otro. Devuelve el impacto [0..1].
    `speed`: velocidad del jugador ANTES de otras colisiones del mismo fotograma (si un muro ya la frenó, el golpe al coche no debe medirse con la velocidad rebajada). */
-  collide(state: CarState, speed = state.speedMps): number {
+  collide(state: CarState, speed = state.speedMps, carY = -1e9): number {
     if (!this.enabled || !this.agents.length) return 0;
     const l = toLocal(state.lat, state.lng);
     const h = (state.headingDeg * Math.PI) / 180;
@@ -614,6 +614,7 @@ export class Traffic {
     let cx = l.x, cz = l.z, impact = 0;
     for (const a of this.agents) {
       if (Math.abs(a.x - cx) > 9 || Math.abs(a.z - cz) > 9) continue;
+      if (Math.abs(carY - heightAt(a.x, a.z)) > 2.5 && carY > -1e8) continue;   // el jugador va por un puente/rampa y el otro por debajo (o al revés): no se tocan
       const bus = a.variant === 'bus';
       const offs = bus ? [-7.6, -5, -2.4, 0.2, 2.8, 5.4, 7.6] : [-a.len * 0.3, 0, a.len * 0.3];
       const min = bus ? 2.35 : 1.9;
