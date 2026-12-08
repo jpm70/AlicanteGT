@@ -173,7 +173,7 @@ def build_decks(deck_ways, hf, tile, roads_ground):
                 if s < nxt: continue
                 nxt = s + (12.0 if w_.get("foot") else 16.0)
                 if oo < 2.2: continue
-                if roads_ground is not None and roads_ground.contains(Point(x, z)): continue
+                if roads_ground is not None and roads_ground.distance(Point(x, z)) < 2.4: continue      # ni sobre la calzada ni en su borde: la huella del pilar (1,7 × 1,5 m) y el margen del coche no pueden invadirla
                 ang = -math.atan2(t[1], t[0])
                 if w_.get("foot"):
                     struct.add_parts([box_at(x, z, gg - 0.3, gg + oo - 0.9, 0.7, 0.7, ang, CONC)])
