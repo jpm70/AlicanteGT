@@ -796,26 +796,27 @@ export class WorldScene {
     const arr = this.deckCells.get(`${Math.floor(p.x / 30)},${Math.floor(p.z / 30)}`);
     if (!arr) return 0;
     const base = heightAt(p.x, p.z);
+    let best: { d: number; vx: number; vz: number; hw: number } | null = null;
     for (const sg of arr) {
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
       const t = Math.max(0, Math.min(1, ((p.x - sg.ax) * dx + (p.z - sg.az) * dz) / l2));
       const o = sg.ao + (sg.bo - sg.ao) * t;
       if (Math.abs(o) < 0.6 || Math.abs(base + o - this.carY) > 1.2) continue;     // no va sobre este tablero (o ya está a ras de suelo)
-      const px = sg.ax + dx * t, pz = sg.az + dz * t, len = Math.sqrt(l2);
-      const nx = -dz / len, nz = dx / len, lat = (p.x - px) * nx + (p.z - pz) * nz;
-      const maxL = sg.hw - 0.3 - 1.05;                                              // mitad del ancho de la calzada menos la mitad del coche
-      if (Math.abs(lat) <= maxL) continue;
-      const sgn = lat > 0 ? 1 : -1, push = Math.abs(lat) - maxL;
-      const ll = toLatLng(p.x - nx * sgn * push, p.z - nz * sgn * push);
-      state.lat = ll.lat; state.lng = ll.lng;
-      const h = (state.headingDeg * Math.PI) / 180;
-      const vn = state.speedMps * (Math.sin(h) * nx * sgn + -Math.cos(h) * nz * sgn);      // componente hacia el pretil
-      const imp = vn > 0.3 ? Math.min(1, vn / 14) : 0;
-      if (imp > 0.05) state.speedMps *= 1 - Math.min(0.8, imp * 0.9);
-      return imp;
+      const vx = p.x - (sg.ax + dx * t), vz = p.z - (sg.az + dz * t), d = Math.hypot(vx, vz);
+      if (d <= sg.hw - 0.3 - 1.05) return 0;                                         // dentro del ancho útil de algún tramo (en las curvas cuenta el más cercano, no el primero)
+      if (!best || d < best.d) best = { d, vx, vz, hw: sg.hw };
     }
-    return 0;
+    if (!best) return 0;
+    const maxL = best.hw - 0.3 - 1.05, push = best.d - maxL;
+    const nx = best.vx / best.d, nz = best.vz / best.d;                              // normal hacia fuera del tablero
+    const ll = toLatLng(p.x - nx * push, p.z - nz * push);
+    state.lat = ll.lat; state.lng = ll.lng;
+    const h = (state.headingDeg * Math.PI) / 180;
+    const vn = state.speedMps * (Math.sin(h) * nx + -Math.cos(h) * nz);               // componente hacia el pretil
+    const imp = vn > 0.3 ? Math.min(1, vn / 14) : 0;
+    if (imp > 0.05) state.speedMps *= 1 - Math.min(0.8, imp * 0.9);
+    return imp;
   }
 
   /** Nombre de la calle por la que va el coche (la más cercana a menos de 14 m; con histéresis para que no parpadee). */
