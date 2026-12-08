@@ -6,7 +6,7 @@ import type { CarState } from '../types/game';
 /** Datos del TRAM de Alicante (public/world/tram.json, tools/pbf_tram.py): cadenas de vía, con el tramo en túnel marcado, y paradas. */
 export interface TramData { chains: { p: [number, number][]; t: number[] }[]; stops: [number, number, string][] }
 
-interface Chain { p: [number, number][]; t: number[]; cum: number[]; len: number; stops: number[]; runs: [number, number][] }
+interface Chain { p: [number, number][]; t: number[]; cum: number[]; len: number; stops: number[]; runs: [number, number][]; cross: [number, number][] }
 const BR_H = 5.4, BR_RAMP = 42, PLAT = 0.5;      // PLAT: la plataforma del tranvía en superficie va ~0,5 m por encima de la calzada, con bordillo de hormigón (Av. de Oviedo)
 const KERB_HW = 1.6;      // altura del viaducto (m) y longitud de las rampas de acceso
 interface Tram { chain: Chain; s: number; dir: 1 | -1; v: number; hold: number; lastStop: number }
@@ -114,7 +114,13 @@ export class Trams {
         const last = runs[runs.length - 1];
         if (last && Math.abs(last[1] - cum[i]) < 0.5) last[1] = cum[i + 1]; else runs.push([cum[i], cum[i + 1]]);
       }
-      return { p: c.p, t: c.t, cum, len: cum[cum.length - 1], stops: [], runs };
+      const cross: [number, number][] = [];                                      // cruces a nivel con calzada (flag 3): vía a ras de asfalto, sin bordillo ni valla
+      for (let i = 0; i < c.t.length; i++) {
+        if (c.t[i] !== 3) continue;
+        const last = cross[cross.length - 1];
+        if (last && Math.abs(last[1] - cum[i]) < 0.5) last[1] = cum[i + 1]; else cross.push([cum[i], cum[i + 1]]);
+      }
+      return { p: c.p, t: c.t, cum, len: cum[cum.length - 1], stops: [], runs, cross };
     });
     this.stops = d.stops;
     for (const [sx, sz] of d.stops) {                                     // cada parada, en la cadena que pasa a menos de 12 m
@@ -175,7 +181,7 @@ export class Trams {
           }
         }
         if (prev && !tun && !prevTun) {
-          if (ev <= PLAT + 0.3) {                                                                          // plataforma en superficie: bordillo de hormigón a cada lado y banda superior
+          if (ev <= PLAT + 0.3 && ev >= PLAT - 0.01) {                                                     // plataforma en superficie: bordillo de hormigón a cada lado y banda superior
             for (const sd of [-1, 1]) {
               const ax = prev.x + prev.nx * KERB_HW * sd, az = prev.z + prev.nz * KERB_HW * sd, bx = x + nx * KERB_HW * sd, bz = z + nz * KERB_HW * sd;
               const ga = heightAt(ax, az) - 0.05, gb = heightAt(bx, bz) - 0.05, base = pos.length / 3, cc = new THREE.Color(0xa7a49c);
@@ -247,6 +253,10 @@ export class Trams {
   /** Elevación del carril sobre el terreno (m): 0 en superficie; en un viaducto sube con rampas suaves a ambos lados. */
   private elev(c: Chain, s: number): number {
     let h = PLAT;
+    for (const [a, b] of c.cross) {                                              // en un cruce la plataforma baja a 0 con una rampa de 4 m a cada lado
+      const d = s < a ? a - s : s > b ? s - b : 0;
+      h = Math.min(h, PLAT * Math.min(1, d / 4));
+    }
     for (const [a, b] of c.runs) {
       const d = s < a ? a - s : s > b ? s - b : 0;
       if (d < BR_RAMP) { const t = 1 - d / BR_RAMP; h = Math.max(h, BR_H * t * t * (3 - 2 * t)); }

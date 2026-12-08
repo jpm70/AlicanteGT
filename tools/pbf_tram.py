@@ -121,6 +121,45 @@ for ch in chains:
                 nsplit += 1; i += len(new_t)
             else: i += 1
 print("cruces bajo puentes cortos marcados como túnel:", nsplit)
+# cruces a nivel con calzadas: el tramo del tranvía que cruza una calle es plano (sin bordillo ni valla, a ras de asfalto) para que los coches pasen (t = 3)
+from shapely.strtree import STRtree
+HW = {"motorway": 7, "trunk": 7, "primary": 5, "secondary": 4.5, "tertiary": 4, "unclassified": 3.5, "residential": 3.3, "living_street": 3, "service": 2.6,
+      "motorway_link": 4, "trunk_link": 4, "primary_link": 3.5, "secondary_link": 3.3, "tertiary_link": 3.2}
+road_geoms = []
+for f in glob.glob("tools/data/osm_t/*_highway.json"):
+    for e in json.load(open(f)):
+        t = e.get("tags", {})
+        if t.get("highway") not in HW or t.get("tunnel") not in (None, "", "no") or t.get("bridge") not in (None, "", "no"): continue
+        if t.get("service") in ("parking_aisle", "driveway"): continue
+        pts = [xz(p["lat"], p["lon"]) for p in e["geometry"]]
+        if len(pts) >= 2: road_geoms.append(LineString(pts).buffer(HW[t["highway"]], cap_style=2))
+rtree = STRtree(road_geoms)
+ncross = 0
+for ch in chains:
+    i = 0
+    while i < len(ch["t"]):
+        a, b = ch["p"][i], ch["p"][i + 1]
+        seg = LineString([a, b]); L = seg.length
+        hit = None
+        if ch["t"][i] == 0 and L > 1.0:
+            for gi in rtree.query(seg):
+                x = seg.intersection(road_geoms[gi])
+                if x.is_empty or x.geom_type not in ("LineString", "MultiLineString") or x.length < 1.0 or x.length > 40.0: continue
+                ss = [seg.project(Point(c)) for c in (x.bounds[0:2], x.bounds[2:4])] if False else sorted(seg.project(Point(c)) for g in ([x] if x.geom_type == "LineString" else list(x.geoms)) for c in g.coords)
+                hit = (ss[0], ss[-1]); break
+        if hit:
+            s0, s1 = max(0.0, hit[0] - 1.5), min(L, hit[1] + 1.5)
+            d = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+            pa = [round(a[0] + d[0] * s0, 1), round(a[1] + d[1] * s0, 1)]; pb = [round(a[0] + d[0] * s1, 1), round(a[1] + d[1] * s1, 1)]
+            new_p, new_t = [], []
+            if s0 > 0.5: new_p.append(pa); new_t += [0, 3]
+            else: new_t += [3]
+            if s1 < L - 0.5: new_p.append(pb); new_t += [0]
+            ch["p"][i + 1:i + 1] = new_p; ch["t"][i:i + 1] = new_t
+            ncross += 1; i += len(new_t) - (1 if new_t[-1] == 0 else 0)
+        else: i += 1
+print("cruces a nivel con calzada (t=3):", ncross)
+
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 json.dump({"chains": chains, "stops": stops}, open(OUT, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
