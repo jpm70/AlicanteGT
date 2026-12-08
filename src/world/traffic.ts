@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { heightAt, toLatLng, toLocal } from './geo';
+
+/** Altura extra (m) de un tablero de puente/rampa bajo (x,z) para un vehículo que circula en la dirección (fx,fz); la rellena la escena. 0 = a ras de terreno. */
+export const deckHook: { off: (x: number, z: number, fx: number, fz: number) => number } = { off: () => 0 };
 import type { CarState } from '../types/game';
 import type { Signals } from './signals';
 import { buildSignCells, CELL_CITY, PLATE0, PLATES } from './busSigns';
@@ -184,8 +187,8 @@ export class Traffic {
   /** Coloca un vehículo: sigue la pendiente del terreno (cabeceo según la distancia entre ejes). */
   private pose(m: THREE.Matrix4, x: number, z: number, fx: number, fz: number, half = 1.8) {
     const yaw = Math.atan2(fx, fz);
-    const y0 = heightAt(x, z);
-    const yf = heightAt(x + fx * half, z + fz * half), yb = heightAt(x - fx * half, z - fz * half);
+    const y0 = heightAt(x, z) + deckHook.off(x, z, fx, fz);
+    const yf = heightAt(x + fx * half, z + fz * half) + deckHook.off(x + fx * half, z + fz * half, fx, fz), yb = heightAt(x - fx * half, z - fz * half) + deckHook.off(x - fx * half, z - fz * half, fx, fz);
     this.tmpE.set(-Math.atan2(yf - yb, half * 2), yaw, 0);
     this.tmpQ.setFromEuler(this.tmpE);
     m.compose(this.tmpV.set(x, y0 + 0.03, z), this.tmpQ, this.tmpS);
@@ -595,7 +598,7 @@ export class Traffic {
         const a = this.agents[i];
         const yaw = a.ry, sx = Math.sin(a.ry), sz = Math.cos(a.ry);
         this.tmpQ.setFromAxisAngle(this.tmpV.set(0, 1, 0), yaw);
-        this.tmpM.compose(this.tmpV.set(a.rx + sx * (a.len / 2 - 2.1), heightAt(a.rx, a.rz) + 0.12, a.rz + sz * (a.len / 2 - 2.1)), this.tmpQ, this.tmpS);
+        this.tmpM.compose(this.tmpV.set(a.rx + sx * (a.len / 2 - 2.1), heightAt(a.rx, a.rz) + deckHook.off(a.rx, a.rz, sx, sz) + 0.12, a.rz + sz * (a.len / 2 - 2.1)), this.tmpQ, this.tmpS);
         this.beams.setMatrixAt(i, this.tmpM);
       }
       this.beams.count = n;
@@ -614,7 +617,7 @@ export class Traffic {
     let cx = l.x, cz = l.z, impact = 0;
     for (const a of this.agents) {
       if (Math.abs(a.x - cx) > 9 || Math.abs(a.z - cz) > 9) continue;
-      if (carY > -1e8) { const dy = carY - heightAt(a.x, a.z); if (dy > 0.9 || dy < -2.5) continue; }   // los coches de tráfico van a ras de suelo (invisibles bajo la rampa si su calle sube): si el jugador está sobre el tablero a >0,9 m, o en un túnel a >2,5 m por debajo, no se tocan
+      if (carY > -1e8) { const dy = carY - (heightAt(a.x, a.z) + deckHook.off(a.x, a.z, a.fx, a.fz)); if (Math.abs(dy) > 1.6) continue; }   // cada uno a su altura (los de la rampa van sobre el tablero): puente/túnel y calle de abajo no se tocan
       const bus = a.variant === 'bus';
       const offs = bus ? [-7.6, -5, -2.4, 0.2, 2.8, 5.4, 7.6] : [-a.len * 0.3, 0, a.len * 0.3];
       const min = bus ? 2.35 : 1.9;
