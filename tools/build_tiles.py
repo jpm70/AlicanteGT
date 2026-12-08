@@ -1404,6 +1404,7 @@ def build_tile(args):
     def _jbox(cx, cz, dx, dz, y0, y1, ln, wd, col): jparts.append(box_at(cx, cz, y0, y1, ln, wd, -math.atan2(dz, dx), hexrgb(col)))
 
     def _jobst(cx, cz, dx, dz, ln, wd, h):
+        if _dfu is not None and _dfu.intersects(Point(cx, cz)): return                                    # nunca colisión de mobiliario sobre un tablero de puente/rampa
         nx2, nz2 = -dz, dx
         jov_obst.append({"id": 0, "h": h, "p": [[round(cx + dx * a * ln / 2 + nx2 * b * wd / 2, 2), round(cz + dz * a * ln / 2 + nz2 * b * wd / 2, 2)] for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]})
 
@@ -1431,6 +1432,7 @@ def build_tile(args):
                     med_taken[mk] = pair
                     gap = d_ - r["w"] / 2 - o_["w"] / 2; wd_ = max(0.7, min(1.6, gap - 0.3))
                     cx_, cz_ = (mx_ + q_[0]) / 2, (mz_ + q_[1]) / 2; gy_ = float(hf(cx_, cz_)); ln_ = L_ / nb
+                    if _dfu is not None and _dfu.intersects(Point(cx_, cz_)): continue                                              # entre una rampa de puente y la calle de abajo no va jardinera: su colisión (2D) paraba al coche sobre el tablero
                     _jbox(cx_, cz_, fx_, fz_, gy_, gy_ + 0.55, ln_ + 0.05, wd_, 0xe6e3da)
                     _jbox(cx_, cz_, fx_, fz_, gy_ + 0.55, gy_ + 1.1, ln_ - 0.15, wd_ * 0.7, 0x2f5f2f)
                     _jobst(cx_, cz_, fx_, fz_, ln_, wd_, 1.3)
