@@ -9,6 +9,12 @@ interface Cop { s: CarState; ry: number; v: number; stuck: number; lx: number; l
 
 export type PoliceEvent = 'busted' | 'escaped' | null;
 
+/** ¿La patrulla toca al jugador? A menos de 3,1 m en planta, en marcha y a la misma cota: las patrullas van a ras de suelo,
+ así que una bajo un puente (o el jugador en un túnel) no embiste. `carY` < -1e8 = sin dato de altura (se ignora). */
+export function copRams(d: number, copV: number, carY: number, copY: number): boolean {
+  return d < 3.1 && copV > 3 && (carY < -1e8 || Math.abs(carY - copY) < 1.6);
+}
+
 /**
  * Persecución policial: nivel de búsqueda (0-3 estrellas) que sube con las infracciones (velocidad excesiva, choques)
  * y baja si despistas a los coches (lejos y un rato sin que te vean) o se resuelve si te paras cerca de ellos unos segundos.
@@ -77,7 +83,8 @@ export class Police {
   /** Para todo (reinicio de partida). */
   clear() { this.stars = 0; this.heat = 0; this.cops.length = 0; this.hide(); for (const l of this.lights) l.intensity = 0; this.nearest = Infinity; this.overspeed = 0; }
 
-  update(dt: number, state: CarState, night: boolean): PoliceEvent {
+  /** `carY`: altura de la superficie bajo el jugador (puente/túnel incluidos); las patrullas van a ras de suelo y no embisten desde otra cota. */
+  update(dt: number, state: CarState, night: boolean, carY = -1e9): PoliceEvent {
     this.t += dt;
     if (this.cool > 0) this.cool -= dt;
     const p = toLocal(state.lat, state.lng);
@@ -113,7 +120,7 @@ export class Police {
       c.stuck = c.v < 2.5 && d > 14 ? c.stuck + dt : Math.max(0, c.stuck - dt);
       if (c.stuck > 2.5 || d > 420) this.spawn(c, p.x, p.z, hd);
       // embestida: contacto con el coche del jugador
-      if (d < 3.1 && c.v > 3) { state.speedMps *= 0.85; state.shake = Math.max(state.shake, 0.35); state.damage = Math.min(1, state.damage + 0.01); c.v *= 0.5; }
+      if (copRams(d, c.v, carY, heightAt(c.lx, c.lz))) { state.speedMps *= 0.85; state.shake = Math.max(state.shake, 0.35); state.damage = Math.min(1, state.damage + 0.01); c.v *= 0.5; }
     }
     this.nearest = near;
 

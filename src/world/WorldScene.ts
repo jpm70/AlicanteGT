@@ -1917,7 +1917,7 @@ export class WorldScene {
       const pr = this.signals.probe(p.x + Math.sin(hd) * 3, p.z - Math.cos(hd) * 3, Math.sin(hd), -Math.cos(hd));
       if (pr && pr.state === 'r' && pr.d < 7) { this.redCool = 10; this.police.report(0.55); this.onRedLight?.(); }
     }
-    { const ev = this.police.update(dt, state, this.mode === 'night'); if (ev) this.onPolice?.(ev); }
+    { const ev = this.police.update(dt, state, this.mode === 'night', this.carY); if (ev) this.onPolice?.(ev); }
     this.tickSky(p.x, p.z, dt);
     if (this.prof) this.mark('sky', t_sky);
     const t_draw = this.prof ? performance.now() : 0;
