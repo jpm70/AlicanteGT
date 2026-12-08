@@ -212,7 +212,7 @@ export class WorldScene {
   private dummyTex: THREE.DataTexture | null = null;
   private palmAssets: PalmAssets | null = null;
   private deckCells = new Map<string, DeckSeg[]>();
-  private carY = 0;
+  carY = 0;   // altura de la superficie bajo el coche (puente/túnel incluidos)
   private tunK = 0;                                  // 0 en superficie, 1 bajo tierra: acerca y baja la cámara para no atravesar el terreno
   private sky: THREE.Mesh | null = null;
   private skyU = {

@@ -332,7 +332,7 @@ export class Trams {
   }
 
   /** Choque del coche del jugador con los coches del tranvía: lo empuja fuera y le quita velocidad si va contra él. Devuelve el impacto [0..1]. */
-  collide(state: CarState): number {
+  collide(state: CarState, carY = -1e9): number {
     if (!this.enabled || !this.trams.length) return 0;
     const l = toLocal(state.lat, state.lng);
     const h = (state.headingDeg * Math.PI) / 180;
@@ -343,7 +343,7 @@ export class Trams {
         const s = t.s - t.dir * (k * (CAR_LEN + GAP) + CAR_LEN / 2);
         if (s < 0 || s > t.chain.len) continue;
         const q = this.sample(t.chain, s);
-        if (q.tun || Math.abs(q.x - cx) > CAR_LEN || Math.abs(q.z - cz) > CAR_LEN || this.elev(t.chain, s) > 1.5) continue;   // en el viaducto va por encima del coche
+        if (q.tun || Math.abs(q.x - cx) > CAR_LEN || Math.abs(q.z - cz) > CAR_LEN || this.elev(t.chain, s) > 1.5 || Math.abs(carY - (heightAt(q.x, q.z) + this.elev(t.chain, s))) > 2.5) continue;   // en el viaducto va por encima del coche
         const fx = q.tx * t.dir, fz = q.tz * t.dir;
         for (const po of [-1.7, 0, 1.7]) for (const to of [-4.6, -1.5, 1.5, 4.6]) {
           const ax = cx + pfx * po, az = cz + pfz * po, bx = q.x + fx * to, bz = q.z + fz * to;
