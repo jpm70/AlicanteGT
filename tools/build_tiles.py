@@ -1277,6 +1277,9 @@ def build_tile(args):
         _dfu = unary_union(_dfp); shapely.prepare(_dfu)
         trees = [t_ for t_ in trees if not _dfu.contains(Point(t_[0], t_[1]))]
         lamps = [l_ for l_ in lamps if not _dfu.contains(Point(l_[0], l_[1]))]
+        _kp = [i_ for i_, p_ in enumerate(parked) if not _dfu.intersects(Point(p_[0], p_[1]))]              # coches aparcados bajo la rampa: su colisión (2D) paraba al coche sobre el tablero
+        parked = [parked[i_] for i_ in _kp]
+        park_obst = [o_ for o_ in park_obst if not _dfu.intersects(Point(sum(q_[0] for q_ in o_["p"]) / len(o_["p"]), sum(q_[1] for q_ in o_["p"]) / len(o_["p"])))]
     _tz = dk.get("tunnel_zone")
     if _tz is not None and not _tz.is_empty:
         shapely.prepare(_tz)
