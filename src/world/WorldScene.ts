@@ -1691,7 +1691,14 @@ export class WorldScene {
     this.renderer.domElement.style.height = '100%';
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // cambiar el tamaño del lienzo (también el de píxel: la calidad automática lo hace tras dibujar) lo deja vacío y transparente: si el navegador lo presentara así
+    // se vería el fondo CSS de cielo de la página en vez del mundo (los «fotogramas sueltos solo con cielo»). Se vuelve a dibujar en el acto.
+    if (this.drawnOnce) {
+      if (this.composer) this.composer.render(0);
+      else this.renderer.render(this.scene, this.camera);
+    }
   }
+  private drawnOnce = false;
 
   /** Dibuja un frame: coloca el coche y la cámara según el estado. */
   /** Nivel de calidad (0 = máxima … 4 = mínima). Lo baja solo el juego si los fps son bajos (App.tsx) o el jugador con la tecla Q. */
@@ -1950,6 +1957,7 @@ export class WorldScene {
     if (this.grade) this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 1000;
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
+    this.drawnOnce = true;
     this.gpuEnd();
     this.cpuDrawMs += (performance.now() - tCpu0 - this.cpuDrawMs) * 0.1;                           // tiempo de CPU que cuesta enviar el fotograma a la GPU
     if (this.prof) { this.mark('draw', t_draw); this.profFrames++; const i = this.renderer.info.render; this.prof.calls = i.calls; this.prof.tris = i.triangles; }

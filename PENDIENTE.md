@@ -61,6 +61,10 @@ Pipeline tras tocar datos:
   - reloj de sol (León de Nicaragua);
   - gran fuente de la Av. de Dénia.
   - Falta «Orestes a caballo» de Seguí (no se ha podido ubicar su rotonda).
+- **Más edificios con fotos del usuario** (sexta tanda):
+  - Casa de las Brujas (Av. del Doctor Gadea 10, esquina San Fernando): muros crema rosado, pilastras verde claro, balcones de hierro, alero de madera y torre de esquina con miradores de arcos y chapitel apuntado de escamas;
+  - «Representantes» (junto a la Plaza de Toros): bandas blancas de terrazas en cada planta, algunos toldos naranjas y barandilla roja de antenas en la azotea;
+  - La Isleta (rotonda de la Albufereta): pirámide calada de varillas de Sempere, fuente con surtidores y el delfín (la postal antigua mostraba un edificio en la isleta que ya no existe; se modela el estado actual).
 - Pendiente de la quinta tanda: MARQ (el contorno de OSM es el peine de pabellones; falta fijar la fachada de las torres), Torre Alacant con toldos amarillos, paseo azul del Postiguet; rotondas con elementos artísticos (fotos en alacantideprofit.blogspot.com, entrada de abril de 2018).
 
 ## Pendiente (por prioridad)

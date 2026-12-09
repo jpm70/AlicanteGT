@@ -77,6 +77,14 @@ LM_COL[LM_MELIA] = 0xe9e1cf
 LM_COL[LM_SOL] = 0xb9bec3                                  # Gran Sol: hormigón gris
 LM_VISTAMAR = 43017831                                     # Torre Vistamar (Av. de Villajoyosa 16, Albufereta): OSM solo trae un bloque de 14 plantas
 LM_COL[LM_VISTAMAR] = 0xe8dfcf
+LM_BRUJAS = 22780079                                       # Casa de las Brujas (Av. del Doctor Gadea 10 / C. San Fernando, 1898): palacete modernista con torre de chapitel
+LM_COL[LM_BRUJAS] = 0xecd9c9
+BRUJAS_CORNER = (-490.8, 132.4)                            # cruce de Doctor Gadea y San Fernando: la torre está en la esquina que da a él
+ISLETA_PIR = [(2991.3, -2211.6), (2990.3, -2216.1), (2994.9, -2217.1), (2995.8, -2212.8)]    # La Isleta (Albufereta): «La Pirámide» de Eusebio Sempere (OSM 1112064182)
+ISLETA_FONT = [(2982.4, -2197.5), (2985.0, -2193.7), (2988.6, -2190.3), (2992.0, -2188.6), (2996.6, -2187.7), (3000.0, -2187.8), (3004.2, -2189.7), (3006.8, -2192.6),
+               (3008.2, -2195.6), (3009.3, -2199.7), (3009.8, -2202.2), (3010.1, -2204.4), (3005.1, -2206.1), (2998.3, -2206.6), (2992.8, -2205.1), (2986.9, -2201.8)]   # fuente (OSM 1112064183)
+ISLETA_DELFIN = (2984.0, -2208.0)
+REP_ID = 265832868                                         # «Representantes» (C. Alcalde Alfonso de Rojas, junto a la Plaza de Toros): torre blanca de 25 plantas con bandas de terrazas
 LM_TOURIST, LM_SAMOA, LM_OLD = 1025678113, 119312919, 156841467            # Oficina de turismo, Samoa (cafe del puerto) y edificio antiguo amarillo frente al kiosco Peret
 LM_COL[LM_TOURIST] = 0xcfd2d4; LM_COL[LM_SAMOA] = 0xf1f1ec; LM_COL[LM_OLD] = 0xe3c27a
 # edificios con color y estilo de fachada fijados a partir de fotos del usuario: id OSM -> (pared, cubierta, estilo)
@@ -1166,6 +1174,7 @@ def build_tile(args):
             else: h = 10.5; levels = h / FLOOR
             if e["id"] == LM_MERCAT: h = 15.0
             if e["id"] == LM_AYTO: h = 20.0
+            if e["id"] == LM_BRUJAS: h = 14.0
             if e["id"] == LM_VISTAMAR: h = 7.0                                                                                  # la torre la dibuja landmark_extras; esto queda dentro del zócalo
             if e["id"] == LM_TEATRO: h = 17.0
             if e["id"] == LM_MARQ: h = 13.0
@@ -1297,7 +1306,7 @@ def build_tile(args):
             if rm is not None:
                 base = sum(len(a) for a in rv)
                 rv.append(np.asarray(rm.vertices)); rf.append(np.asarray(rm.faces) + base); rc.append(np.asarray(rm.visual.vertex_colors))
-            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_MALL, LM_IES, LM_TOURIST, LM_SAMOA, LM_OLD, LM_BIBLIO, LM_MELIA, LM_FAZ, LM_FAZ_TORRE, LM_SOL, LM_VISTAMAR) or e["id"] in LM_CHURCH) and pi == 0:
+            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_MALL, LM_IES, LM_TOURIST, LM_SAMOA, LM_OLD, LM_BIBLIO, LM_MELIA, LM_FAZ, LM_FAZ_TORRE, LM_SOL, LM_VISTAMAR, LM_BRUJAS) or e["id"] in LM_CHURCH) and pi == 0:
                 landmark_extras(e["id"], poly, rh, ytop, lm_parts, road_lines)
             for p_ in _restp: collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in p_.exterior.coords]})
             if h >= 6.0 and pi == 0 and not _chir:                                                                                 # sombra de contacto con el suelo (franja negra con alfa que se desvanece)
@@ -2030,6 +2039,67 @@ def build_tile(args):
             lm_parts.append(cyl_at(tx_, tz_, ge_ + 4.4, ge_ + 5.2, 0.07, foam_, 6))                                                          # chorro que sale hacia arriba
         lm_parts.append(box_at(ex_, ez_, ge_ + 2.3, ge_ + 4.6, 0.35, 0.35, 0.0, steel_))
         lm_obst.append({"id": -5, "h": 3, "p": [[round(ex_ + (RI + 1.0) * math.cos(a_ * math.pi / 12), 2), round(ez_ + (RI + 1.0) * math.sin(a_ * math.pi / 12), 2)] for a_ in range(25)]})
+    # --- La Isleta (rotonda de la Albufereta): pirámide de varillas de acero de Sempere, fuente con borde de piedra y el delfín ---
+    if x0 <= 2993 < x1 and z0 <= -2214 < z1:
+        pir = Polygon(ISLETA_PIR); pc = pir.centroid; gp = float(hf(pc.x, pc.y)); (ax, az), (bx, bz) = ISLETA_PIR[0], ISLETA_PIR[1]
+        pang = -math.atan2(bz - az, bx - ax); side = math.hypot(bx - ax, bz - az); steel = hexrgb(0xcdd1d6)
+        lm_parts.append(box_at(pc.x, pc.y, gp - 0.3, gp + 0.5, side + 0.8, side + 0.8, pang, hexrgb(0xd9d3c4)))                      # basamento
+        NS = 16
+        for k in range(NS):                                                                                                       # marcos cuadrados escalonados de varilla: la pirámide calada de Sempere
+            f = 1 - k / NS; w_ = side * f; y_ = gp + 0.5 + k * 0.42
+            for (ox, oz, sx_, sz_) in ((0, w_ / 2, w_, 0.07), (0, -w_ / 2, w_, 0.07), (w_ / 2, 0, 0.07, w_), (-w_ / 2, 0, 0.07, w_)):
+                c_, s_ = math.cos(-pang), math.sin(-pang); px_, pz_ = pc.x + ox * c_ - oz * s_, pc.y + ox * s_ + oz * c_
+                lm_parts.append(box_at(px_, pz_, y_, y_ + 0.07, sx_, sz_, pang, steel))
+        for sx_ in (-1, 1):                                                                                                       # aristas inclinadas
+            for sz_ in (-1, 1):
+                c_, s_ = math.cos(-pang), math.sin(-pang); hx_, hz_ = sx_ * side / 2, sz_ * side / 2
+                m = trimesh.creation.cylinder(radius=0.06, segment=[[pc.x + hx_ * c_ - hz_ * s_, gp + 0.5, pc.y + hx_ * s_ + hz_ * c_], [pc.x, gp + 0.5 + NS * 0.42, pc.y]], sections=6)
+                V_ = np.asarray(m.vertices); lm_parts.append((V_, np.asarray(m.faces), np.tile(steel, (len(V_), 1))))
+        fp = Polygon(ISLETA_FONT); gf = float(hf(fp.centroid.x, fp.centroid.y))
+        for pl_, y0_, h_, col_ in ((fp.buffer(0.6).difference(fp), gf - 0.3, 0.85, hexrgb(0xd8cfbd)), (fp, gf - 0.3, 0.6, hexrgb(0x3f9bc4))):
+            for q in getattr(pl_, "geoms", [pl_]):
+                m = trimesh.creation.extrude_polygon(q, h_); V_ = np.asarray(m.vertices)[:, [0, 2, 1]] + [0, y0_, 0]
+                lm_parts.append((V_, np.asarray(m.faces)[:, ::-1], np.tile(col_, (len(V_), 1))))
+        for k in range(9):                                                                                                        # surtidores
+            a_ = k * 2 * math.pi / 9; jx, jz = fp.centroid.x + math.cos(a_) * 5.0, fp.centroid.y + math.sin(a_) * 3.5
+            lm_parts.append(cyl_at(jx, jz, gf + 0.3, gf + 2.2, 0.09, hexrgb(0xeaf3f6), 6)); lm_parts.append(cyl_at(jx, jz, gf + 0.3, gf + 0.36, 0.5, hexrgb(0xeaf3f6), 8))
+        lm_parts.append(cyl_at(fp.centroid.x, fp.centroid.y, gf + 0.3, gf + 3.8, 0.16, hexrgb(0xeaf3f6), 8))
+        dx_, dz_ = ISLETA_DELFIN; gd = float(hf(dx_, dz_))                                                                         # delfín saltando sobre una roca
+        lm_parts.append(cyl_at(dx_, dz_, gd - 0.3, gd + 1.0, 0.9, hexrgb(0x9d8f78), 10))
+        m = trimesh.creation.icosphere(subdivisions=2, radius=1.0); m.apply_scale([0.35, 0.35, 1.3]); m.apply_transform(trimesh.transformations.rotation_matrix(-0.9, [1, 0, 0]))
+        m.apply_translation([dx_, gd + 2.1, dz_]); V_ = np.asarray(m.vertices); lm_parts.append((V_, np.asarray(m.faces), np.tile(hexrgb(0x6f7d86), (len(V_), 1))))
+        lm_obst.append({"id": -5, "h": 1, "p": [[round(x_, 2), round(z_, 2)] for x_, z_ in fp.buffer(0.6).exterior.coords]})
+        lm_obst.append({"id": -5, "h": 3, "p": [[round(x_, 2), round(z_, 2)] for x_, z_ in pir.buffer(0.5).exterior.coords]})
+    # --- «Representantes»: torre blanca con bandas horizontales de terrazas en cada planta, algunos toldos naranjas y la antena roja en la azotea ---
+    rep = [c for c in collid if c["id"] == REP_ID and c["h"] > 60]
+    if rep:
+        T_ = unary_union([Polygon(c["p"]).buffer(0.2) for c in rep]).buffer(-0.2)
+        T_ = max(getattr(T_, "geoms", [T_]), key=lambda q: q.area)
+        H_ = max(c["h"] for c in rep); gR = float(hf(T_.centroid.x, T_.centroid.y)); white = hexrgb(0xf4f1ea)
+        ring = T_.buffer(0.85, join_style=2).difference(T_.buffer(-0.15, join_style=2))
+        def _ext(pl, y0, h_, col):
+            for q in getattr(pl, "geoms", [pl]):
+                if q.is_empty or q.area < 0.5: continue
+                m = trimesh.creation.extrude_polygon(q, h_); V_ = np.asarray(m.vertices)[:, [0, 2, 1]] + [0, y0, 0]
+                lm_parts.append((V_, np.asarray(m.faces)[:, ::-1], np.tile(col, (len(V_), 1))))
+        k = 1
+        while gR + k * 3.15 < gR + H_ - 1.0:
+            _ext(ring, gR + k * 3.15 - 0.3, 0.3, white); k += 1
+        ex_ = list(T_.exterior.coords)
+        for i_ in range(len(ex_) - 1):                                                                                     # toldos naranjas sueltos colgando bajo algunas terrazas
+            (ax, az), (bx, bz) = ex_[i_], ex_[i_ + 1]; L_ = math.hypot(bx - ax, bz - az)
+            if L_ < 6: continue
+            ux, uz = (bx - ax) / L_, (bz - az) / L_; nx_, nz_ = uz, -ux
+            if T_.contains(Point((ax + bx) / 2 + nx_ * 1.5, (az + bz) / 2 + nz_ * 1.5)): nx_, nz_ = -nx_, -nz_
+            for kk in range(2, k):
+                for j_ in range(int(L_ // 3.5)):
+                    if int(hashlib.md5(f"rep{i_}_{kk}_{j_}".encode()).hexdigest()[:4], 16) % 100 >= 6: continue
+                    t_ = 1.75 + j_ * 3.5; px_, pz_ = ax + ux * t_ + nx_ * 0.95, az + uz * t_ + nz_ * 0.95; y_ = gR + kk * 3.15 - 0.3
+                    lm_parts.append(box_at(px_, pz_, y_ - 1.1, y_, 2.6, 0.12, -math.atan2(uz, ux), hexrgb(0xf07a24)))
+            for j_ in range(int(L_ // 1.6) + 1):                                                                           # antena: barrotes rojos alrededor de la azotea
+                t_ = min(L_, j_ * 1.6); px_, pz_ = ax + ux * t_, az + uz * t_
+                lm_parts.append(box_at(px_, pz_, gR + H_, gR + H_ + 2.6, 0.09, 0.09, 0.0, hexrgb(0xb8322a)))
+            lm_parts.append(box_at((ax + bx) / 2, (az + bz) / 2, gR + H_ + 2.5, gR + H_ + 2.65, L_, 0.08, -math.atan2(uz, ux), hexrgb(0xb8322a)))
     # --- mobiliario urbano y terrazas (bancos, papeleras, contenedores, marquesinas…; mesas, sillas y sombrillas con gente sentada) ---
     fur_obst, seats = [], []
     try:
@@ -3524,6 +3594,49 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
                 y = gg + 6.0
                 while y < ytop - 1.5:
                     fb(0, 0.9, y - 0.25, y, L + 0.2, 1.6, slab); fb(0, 1.62, y, y + 0.95, L + 0.2, 0.1, slab); y += 2.9            # terraza con antepecho
+    elif eid == LM_BRUJAS:
+        # Casa de las Brujas (foto del usuario): muros crema rosado con pilastras verde claro, balcones de hierro negro, ventanas de madera oscura,
+        # alero de madera marrón y, en la esquina, torre con miradores de arcos y chapitel muy apuntado de escamas claras
+        cream = hexrgb(0xecd9c9); green = hexrgb(0xbcc99c); wood = hexrgb(0x4a3326); iron = hexrgb(0x1e1e20); eave = hexrgb(0x6a4630); plinth = hexrgb(0xd9ccb4); scale = hexrgb(0xd4d8dc)
+        wall_slab(poly, ytop, cream, lm_parts)
+        for e in edge_list(poly):
+            L = e[0]
+            if L < 4.0: continue
+            dx, dz, nx, nz = e[4], e[5], e[6], e[7]; ang = -math.atan2(dz, dx); mx_, mz_ = e[3]; gg = float(hf(mx_, mz_))
+            lm_parts.append(box_at(mx_ + nx * 0.4, mz_ + nz * 0.4, gg - 0.3, gg + 0.9, L, 0.25, ang, plinth))                                   # zócalo de piedra
+            lm_parts.append(box_at(mx_ + nx * 0.75, mz_ + nz * 0.75, ytop - 0.1, ytop + 0.45, L + 1.6, 1.4, ang, eave))                          # alero de madera
+            lm_parts.append(box_at(mx_ + nx * 0.42, mz_ + nz * 0.42, ytop - 1.0, ytop - 0.1, L, 0.2, ang, green))                                # friso bajo el alero
+            if L < 6.0: continue
+            n_p = max(2, int(L / 3.8) + 1)
+            for k in range(n_p):                                                                                                                  # pilastras verdes
+                t = -L / 2 + 0.4 + k * (L - 0.8) / (n_p - 1)
+                lm_parts.append(box_at(mx_ + dx * t + nx * 0.42, mz_ + dz * t + nz * 0.42, gg + 0.9, ytop - 1.0, 0.55, 0.22, ang, green))
+            window_rows(lm_parts, e, ytop, [(1.6, 2.5, 1.0, True), (5.6, 2.6, 1.0, True), (9.9, 2.6, 1.0, False)], 3.8, wood, frame=hexrgb(0xf3e7d8), balcony=iron, off=0.45, margin=1.9)
+        # torre de la esquina
+        pts_ = list(poly.exterior.coords)[:-1]
+        near_ = sorted(pts_, key=lambda q: math.hypot(q[0] - BRUJAS_CORNER[0], q[1] - BRUJAS_CORNER[1]))[:2]
+        qx, qz = (near_[0][0] + near_[1][0]) / 2, (near_[0][1] + near_[1][1]) / 2
+        cc_ = poly.centroid; ix, iz = cc_.x - qx, cc_.y - qz; il = math.hypot(ix, iz) or 1; ix, iz = ix / il, iz / il
+        tx_, tz_ = qx + ix * 2.6, qz + iz * 2.6; tang = -math.atan2(iz, ix); g_ = float(hf(tx_, tz_)); TT = ytop + 4.2
+        lm_parts.append(box_at(tx_, tz_, g_ - 0.3, TT, 5.4, 5.4, tang, cream))
+        for sx_ in (-1, 1):
+            for sz_ in (-1, 1):
+                cx2, cz2 = tx_ + (ix * sx_ - iz * sz_) * 2.7, tz_ + (iz * sx_ + ix * sz_) * 2.7
+                lm_parts.append(box_at(cx2, cz2, g_ + 0.9, TT, 0.6, 0.6, tang, green))                                                           # esquinas verdes
+        for k_ in range(4):                                                                                                                       # miradores con arcos en las cuatro caras
+            a_ = k_ * math.pi / 2; fx, fz = ix * math.cos(a_) - iz * math.sin(a_), iz * math.cos(a_) + ix * math.sin(a_)
+            if fx * ix + fz * iz > 0.7: continue                                                                                                  # la cara que da al interior del edificio no se ve
+            fang = -math.atan2(fz, fx) + math.pi / 2
+            for (y0_, y1_) in ((g_ + 4.8, g_ + 7.4), (g_ + 9.0, g_ + 11.6), (ytop + 0.8, TT - 0.6)):
+                for o_ in (-1.15, 0, 1.15):
+                    px_, pz_ = tx_ + fx * 2.75 + (-fz) * o_, tz_ + fz * 2.75 + fx * o_
+                    lm_parts.append(box_at(px_, pz_, y0_, y1_, 0.8, 0.15, fang, wood))
+                    lm_parts.append(cyl_at(px_ + fx * 0.02, pz_ + fz * 0.02, y1_ - 0.05, y1_ + 0.3, 0.42, hexrgb(0xf3e7d8), 10))                  # arco
+                lm_parts.append(box_at(tx_ + fx * 3.0, tz_ + fz * 3.0, y0_ - 0.3, y0_ - 0.1, 3.6, 0.7, fang, plinth))                           # repisa del mirador
+            lm_parts.append(box_at(tx_ + fx * 2.95, tz_ + fz * 2.95, g_ + 0.9, g_ + 3.6, 1.4, 0.15, fang, wood))                                # puerta / ventanal bajo
+        lm_parts.append(box_at(tx_, tz_, TT, TT + 0.6, 6.2, 6.2, tang, eave))                                                                       # cornisa de la torre
+        lm_parts.append(pyramid_at(tx_, tz_, TT + 0.6, 2.9, 9.5, scale, tang))                                                                      # chapitel de escamas
+        lm_parts.append(cyl_at(tx_, tz_, TT + 9.5, TT + 11.5, 0.06, hexrgb(0x555555), 6))                                                         # pararrayos
     elif eid == LM_MELIA:
         # Hotel Meliá Alicante (fotos del usuario): bloque largo crema de 8 plantas con cintas de ventanas turquesa y balcones corridos, torre escalonada en el extremo del Postiguet
         # y rótulo en la cubierta.
