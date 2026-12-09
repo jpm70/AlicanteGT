@@ -1,0 +1,80 @@
+import { describe, expect, test } from 'bun:test';
+import { CollisionWorld, hitsAtHeight, type BuildingCollider, type DriveMask } from './collision';
+import { toLatLng, toLocal } from './geo';
+import { createInitialCarState } from '../game/carPhysics';
+
+/** Cuadrado de lado 2·r centrado en (x, z) como colisionador de altura h. */
+const box = (x: number, z: number, r: number, h: number): BuildingCollider => ({ id: 0, h, p: [[x - r, z - r], [x + r, z - r], [x + r, z + r], [x - r, z + r], [x - r, z - r]] });
+
+/** Coche en (x, z) mirando al este (rumbo 90°) a 10 m/s. */
+function car(x: number, z: number) {
+  const ll = toLatLng(x, z);
+  const s = createInitialCarState(ll.lat, ll.lng, 90);
+  s.speedMps = 10;
+  return s;
+}
+
+/** Tesela 0_0 con un edificio de 20 m en (100,100), un coche aparcado de 1,5 m en (200,100) y una jardinera de 1 m en (300,100). */
+function world(drive: DriveMask | null = null) {
+  const w = new CollisionWorld();
+  w.addTile('0_0', [box(100, 100, 5, 20), box(200, 100, 1, 1.5), box(300, 100, 1, 1)], drive);
+  return w;
+}
+
+describe('hitsAtHeight: obstáculos según la altura del coche', () => {
+  test('a ras de suelo choca con todo', () => { expect(hitsAtHeight(1, 0)).toBe(true); expect(hitsAtHeight(20, 0)).toBe(true); });
+  test('sobre un tablero a 6 m no le afecta lo bajo de debajo', () => { expect(hitsAtHeight(1.5, 6)).toBe(false); expect(hitsAtHeight(4, 6)).toBe(false); });
+  test('sobre un tablero a 6 m un edificio de 20 m sí le afecta', () => expect(hitsAtHeight(20, 6)).toBe(true));
+  test('al empezar la rampa (0,5 m) aún choca con una jardinera de 1 m', () => expect(hitsAtHeight(1, 0.5)).toBe(true));
+  test('en un túnel (−6 m) nada de la calle de arriba', () => { expect(hitsAtHeight(1.5, -6)).toBe(false); expect(hitsAtHeight(40, -6)).toBe(false); });
+  test('en una trinchera poco honda (−1 m) aún cuenta', () => expect(hitsAtHeight(1.5, -1)).toBe(true));
+});
+
+describe('resolve con altura', () => {
+  test('a ras de suelo, el coche aparcado lo frena y lo saca', () => {
+    const s = car(200, 100);
+    expect(world().resolve(s, 0)).toBeGreaterThan(0);
+    const p = toLocal(s.lat, s.lng);
+    expect(Math.hypot(p.x - 200, p.z - 100)).toBeGreaterThan(1.5);
+  });
+
+  test('por un puente a 6 m pasa por encima del coche aparcado y de la jardinera sin tocarlos', () => {
+    for (const x of [200, 300]) {
+      const s = car(x, 100), before = toLocal(s.lat, s.lng);
+      expect(world().resolve(s, 6)).toBe(0);
+      const p = toLocal(s.lat, s.lng);
+      expect(p.x).toBeCloseTo(before.x, 6);
+      expect(s.speedMps).toBe(10);
+    }
+  });
+
+  test('en un túnel pasa por debajo hasta de un edificio', () => {
+    const s = car(100, 100);
+    expect(world().resolve(s, -6)).toBe(0);
+    expect(s.speedMps).toBe(10);
+  });
+
+  test('a 6 m de altura el edificio de 20 m sigue siendo una pared', () => {
+    expect(world().resolve(car(100, 100), 6)).toBeGreaterThan(0);
+  });
+
+  test('sobre un tablero no se aplica la máscara de calzada del suelo (que bajo el puente puede ser un parque)', () => {
+    // máscara de 0_0 en celdas de 5 m: conducible para x < 505 y no conducible a partir de ahí (bajo el puente)
+    const nx = 200, nz = 200, by = new Uint8Array((nx * nz) / 8);
+    for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix <= 100; ix++) { const k = iz * nx + ix; by[k >> 3] |= 1 << (7 - (k & 7)); }
+    let bin = '';
+    for (const v of by) bin += String.fromCharCode(v);
+    const dm: DriveMask = { x0: 0, z0: 0, cell: 5, nx, nz, bits: btoa(bin) };
+    const w = world(dm);
+    const s = car(500, 500);
+    w.resolve(s, 6);                                        // primer fotograma: fija la posición de referencia
+    const ll = toLatLng(505, 500); s.lat = ll.lat; s.lng = ll.lng;
+    expect(w.resolve(s, 6)).toBe(0);
+    expect(toLocal(s.lat, s.lng).x).toBeCloseTo(505, 6);
+    // a ras de suelo la misma máscara sí lo retiene
+    const g = world(dm), t = car(500, 500);
+    g.resolve(t, 0);
+    const l2 = toLatLng(505, 500); t.lat = l2.lat; t.lng = l2.lng;
+    expect(g.resolve(t, 0)).toBeGreaterThan(0);
+  });
+});
