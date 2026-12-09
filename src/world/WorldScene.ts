@@ -789,6 +789,12 @@ export class WorldScene {
   /** Altura del tablero (m sobre el terreno) para un vehículo de tráfico que va por (x,z) en la dirección (fx,fz): solo si circula POR el tablero (paralelo y dentro de su ancho), no por la calle que pasa por debajo. */
   private trafficDeckOff = (x: number, z: number, fx: number, fz: number): number => this.decks.trafficOff(x, z, fx, fz);
 
+  /** Altura del coche sobre el terreno en su posición (m): >0 sobre un tablero, <0 en un túnel o trinchera. */
+  carRel(state: CarState): number {
+    const p = toLocal(state.lat, state.lng);
+    return this.carY - heightAt(p.x, p.z);
+  }
+
   /** Pretiles y muros de puentes y trincheras: la colisión de edificios es 2D y no los conoce, así que el coche se salía del tablero y caía. Si va sobre un tablero (a su altura, con >0,6 m de desnivel sobre el terreno) lo retiene dentro del ancho útil y devuelve el golpe [0..1]. */
   deckClamp(state: CarState): number {
     const p = toLocal(state.lat, state.lng);

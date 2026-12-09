@@ -8,6 +8,7 @@ export interface BuildingCollider {
 }
 interface Prepared {
   pts: [number, number][];
+  h: number;
   minX: number; maxX: number; minZ: number; maxZ: number;
 }
 
@@ -21,6 +22,18 @@ export function speedAfterImpact(v: number, impact: number): number {
 const CELL = 40;
 const CAR_R = 1.0;
 const CIRCLE_OFFSETS = [-1.7, 0, 1.7]; // metros a lo largo del coche (trasero, centro, morro)
+/** Holgura bajo los bajos del coche: un obstáculo cuya cima queda por debajo de (altura del coche − OVER) no lo toca (va por un tablero por encima). */
+const OVER = 0.25;
+/** Por debajo de esta altura relativa al terreno el coche va por un túnel o una trinchera: lo de la calle de arriba no le afecta. */
+const UNDER = -1.6;
+/** Con más desnivel que esto (en |altura relativa|) el coche va por un tablero o un túnel: no se aplica la máscara de calzada del suelo (ahí retienen los pretiles, `deckClamp`). */
+const OFF_GROUND = 1.2;
+
+/** ¿Choca con un obstáculo de altura `h` un coche que va `rel` metros por encima (o por debajo, si es negativo) del terreno? */
+export function hitsAtHeight(h: number, rel: number): boolean {
+  if (rel < UNDER) return false;
+  return rel <= h - OVER;
+}
 
 export interface DriveMask { x0: number; z0: number; cell: number; nx: number; nz: number; bits: string }
 
@@ -66,7 +79,7 @@ export class CollisionWorld {
         if (x < minX) minX = x; if (x > maxX) maxX = x;
         if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
       }
-      const prep: Prepared = { pts, minX, maxX, minZ, maxZ };
+      const prep: Prepared = { pts, h: b.h ?? 30, minX, maxX, minZ, maxZ };
       for (let cx = Math.floor(minX / CELL); cx <= Math.floor(maxX / CELL); cx++)
         for (let cz = Math.floor(minZ / CELL); cz <= Math.floor(maxZ / CELL); cz++) {
           const k = cx + ',' + cz;
@@ -139,8 +152,8 @@ export class CollisionWorld {
 
   reset() { this.hasLast = false; }
 
-  /** Empuja un círculo fuera de los edificios. Devuelve la normal del mayor impacto (o null). */
-  private pushOut(pos: { x: number; z: number }, r: number): { nx: number; nz: number; depth: number } | null {
+  /** Empuja un círculo fuera de los edificios a la altura del coche (`rel`, m sobre el terreno). Devuelve la normal del mayor impacto (o null). */
+  private pushOut(pos: { x: number; z: number }, r: number, rel = 0): { nx: number; nz: number; depth: number } | null {
     let best: { nx: number; nz: number; depth: number } | null = null;
     const cx = Math.floor(pos.x / CELL), cz = Math.floor(pos.z / CELL);
     const seen = new Set<Prepared>();
@@ -153,6 +166,7 @@ export class CollisionWorld {
       if (!arr) continue;
       for (const b of arr) {
         if (seen.has(b)) continue; seen.add(b);
+        if (!hitsAtHeight(b.h, rel)) continue;
         if (pos.x < b.minX - r || pos.x > b.maxX + r || pos.z < b.minZ - r || pos.z > b.maxZ + r) continue;
         const pts = b.pts;
         let inside = false;
@@ -180,8 +194,11 @@ export class CollisionWorld {
     return best;
   }
 
-  /** Resuelve colisiones del coche con edificios; modifica lat/lng y speedMps. Devuelve fuerza del impacto [0..1]. */
-  resolve(state: CarState): number {
+  /**
+   * Resuelve colisiones del coche con edificios y obstáculos; modifica lat/lng y speedMps. Devuelve fuerza del impacto [0..1].
+   * `rel` = altura del coche sobre el terreno (m): sobre un puente no le frenan los coches aparcados, jardineras ni farolas de debajo; en un túnel, nada de la calle de arriba.
+   */
+  resolve(state: CarState, rel = 0): number {
     const l = toLocal(state.lat, state.lng);
     const h = (state.headingDeg * Math.PI) / 180;
     const fx = Math.sin(h), fz = -Math.cos(h); // adelante (x este, z sur)
@@ -191,7 +208,7 @@ export class CollisionWorld {
     for (let it = 0; it < 2; it++) {
       for (const off of CIRCLE_OFFSETS) {
         const p = { x: cx + fx * off, z: cz + fz * off };
-        const hit = this.pushOut(p, CAR_R);
+        const hit = this.pushOut(p, CAR_R, rel);
         if (hit) {
           cx = p.x - fx * off; cz = p.z - fz * off;
           // solo cuenta como choque (y frena) si el coche va CONTRA el obstáculo; si se aleja, solo se le saca de dentro:
@@ -201,7 +218,8 @@ export class CollisionWorld {
         }
       }
     }
-    const road = this.keepOnRoad(state, cx, cz);
+    const road = Math.abs(rel) > OFF_GROUND ? { x: cx, z: cz, blocked: false, slid: false } : this.keepOnRoad(state, cx, cz);
+    if (Math.abs(rel) > OFF_GROUND) { this.lastX = cx; this.lastZ = cz; this.hasLast = true; }
     if (road.blocked) {
       impact = Math.max(impact, road.slid ? 0.03 : 0.5);   // rozar el bordillo apenas frena; chocar de frente sí
       cx = road.x; cz = road.z;
