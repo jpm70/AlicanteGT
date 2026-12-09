@@ -27,7 +27,8 @@ export class Police {
   private cops: Cop[] = [];
   private set;
   private lib = new VehicleLib();
-  private lights = [new THREE.PointLight(0xff2020, 0, 28, 1.6), new THREE.PointLight(0x2050ff, 0, 28, 1.6)];
+  // luces de la sirena: alcance corto y caída física; antes (18 de día / 55 de noche, caída 1,6, 28 m) teñían de azul o rojo toda la pantalla en cada destello con la patrulla cerca (los «fotogramas azules»)
+  private lights = [new THREE.PointLight(0xff2020, 0, 16, 2), new THREE.PointLight(0x2050ff, 0, 16, 2)];
   private tmpM = new THREE.Matrix4(); private tmpQ = new THREE.Quaternion(); private tmpV = new THREE.Vector3(); private tmpS = new THREE.Vector3(1, 1, 1);
   private white = new THREE.Color(0xf4f4f6);
   private t = 0; private overspeed = 0; private lostFor = 0; private nearStill = 0; private cool = 0;
@@ -149,7 +150,7 @@ export class Police {
       const l = this.lights[i];
       if (first) {
         l.position.set(first.lx + (i ? 0.4 : -0.4), heightAt(first.lx, first.lz) + 1.9, first.lz);
-        l.intensity = ((i === 0) === flash ? 1 : 0.05) * (night ? 55 : 18);
+        l.intensity = ((i === 0) === flash ? 1 : 0.05) * (night ? 5 : 2.5);
       } else l.intensity = 0;
     }
     return null;
