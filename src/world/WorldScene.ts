@@ -278,9 +278,9 @@ export class WorldScene {
     uWallMean: { value: new THREE.Vector4(0.5249, 0.6647, 0.3343, 0.4901) },     // luminancia lineal media de cada capa: el estuco y el hormigón modulan el color del edificio alrededor de 1
   };
 
-  /** Texturas fotográficas de pared (piloto: solo con ?walls=1). Se activan al terminar de cargar. */
+  /** Texturas fotográficas de pared (activas por defecto; ?walls=0 las quita). Se activan al terminar de cargar; en calidad baja el sombreador no las usa. */
   private loadWallTextures(base: string) {
-    if (new URLSearchParams(window.location.search).get('walls') !== '1') return;
+    if (new URLSearchParams(window.location.search).get('walls') === '0') return;
     const tl = new THREE.TextureLoader(), v = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
     const prep = (t: THREE.Texture, srgb: boolean) => {
       t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; t.flipY = false;   // sin voltear: la capa 0 queda arriba de la imagen (v = 0)
@@ -1129,7 +1129,7 @@ export class WorldScene {
           vec2 dRelief = vec2(hX - hC, hY - hC) * uRelief;
           float recess = 1.0 - smoothstep(0.05, 0.35, hC);                              // dentro del hueco de la ventana: más oscuro
           float ledge = smoothstep(0.62, 0.9, hC);                                      // molduras y balcones: algo más claros
-          // pared fotográfica (?walls=1): solo en el paño liso (no en cristal, huecos, rótulos ni toldos)
+          // pared fotográfica (?walls=0 la quita): solo en el paño liso (no en cristal, huecos, rótulos ni toldos)
           float wW = 0.0; vec2 wuv = vec2(0.0); vec4 wa = vec4(1.0); vec3 wtn = vec3(0.0, 0.0, 1.0);
           if (uWallOn > 0.5 && uLow < 0.5) {
             float lay = wallLayer(stl, vColor.rgb);
