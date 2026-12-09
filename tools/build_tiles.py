@@ -7,7 +7,7 @@ Uso:  python tools/build_tiles.py            # todas las teselas
       python tools/build_tiles.py 0,-1 -1,-1 # solo esas
 """
 import time
-import base64, hashlib, json, math, os, shutil, sys
+import base64, hashlib, itertools, json, math, os, shutil, sys
 from collections import Counter
 from multiprocessing import Pool
 
@@ -95,6 +95,10 @@ REMOVE_B = {264920872, 1110501513, 838624382}                                   
 HOSP_GEN = (9036590340, 137955550, 137955551, 137955552)         # Hospital General Universitario de Alicante (Calle Maestro Alonso)
 LM_MALL = 21620936                                  # Centro Comercial Gran Vía (Alicante)
 GV_C, GV_R = (924.1, -2887.1), 52.9                # Plaza de Castalla (rotonda frente al centro comercial): centro y radio del eje de la calzada
+# esculturas de las rotondas de la Gran Vía (fotos y textos de «Alacantí de profit», abril de 2018, y de Alicante Vivo, solo como referencia;
+# centros: isletas de OSM y nodos tourism=artwork del extracto de Geofabrik)
+GV_ART = (("barco", -2267.9, 831.9), ("navarone", -598.7, -2331.1), ("paz", 156.5, -2478.8), ("milenio", 930.6, -2552.4),
+          ("reloj", 1299.7, -2210.4), ("fuente_denia", 1465.9, -2056.6))
 TOROS_FRONT = ((-272.5, -1065.5), (-269.0, -1042.0))  # Plaza de Toros: fachada principal (cuerpo saliente que mira a la Plaza de España); fotos del usuario
 MERCAT_FRONT = ((-355.1, -518.8), (-342.1, -524.9))  # Mercado Central: cara exterior del cuerpo de la escalinata (Av. Alfonso el Sabio)
 ENCIERRO_C = (-297.0, -1020.0)                       # escultura del encierro (jinete con garrocha y toros) en la isleta de la Plaza de España
@@ -1919,6 +1923,95 @@ def build_tile(args):
             r_ = 8.0 + (hh_ % 9)
             trees.append([round(gx_ + math.cos(a_) * r_, 2), round(gz_ + math.sin(a_) * r_, 2), 0])
         lm_obst.append({"id": -5, "h": 1, "p": [[round(gx_ + (RI + 0.8) * math.cos(a_ * math.pi / 24), 2), round(gz_ + (RI + 0.8) * math.sin(a_ * math.pi / 24), 2)] for a_ in range(49)]})
+    # --- esculturas de las rotondas de la Gran Vía ---
+    def _bar(p0, p1, r, col, sec=6):
+        m = trimesh.creation.cylinder(radius=r, segment=[p0, p1], sections=sec); V_ = np.asarray(m.vertices)
+        lm_parts.append((V_, np.asarray(m.faces), np.tile(hexrgb(col), (len(V_), 1))))
+    def _plate(pts, th, col):                                                     # placa plana de canto «th» a partir de un polígono 3D (normal calculada)
+        A = np.asarray(pts, float); n_ = np.cross(A[1] - A[0], A[2] - A[0]); n_ = n_ / np.linalg.norm(n_) * th / 2
+        V_ = np.vstack([A + n_, A - n_]); k = len(A); F = []
+        for q in range(1, k - 1): F += [[0, q, q + 1], [k, k + q + 1, k + q]]
+        for q in range(k): F += [[q, (q + 1) % k, k + (q + 1) % k], [q, k + (q + 1) % k, k + q]]
+        F = np.asarray(F); lm_parts.append((V_, np.vstack([F, F[:, ::-1]]), np.tile(hexrgb(col), (len(V_), 1))))
+    def _wirebox(c, sx, sy, sz, R_, r, col):                                       # esqueleto de un ortoedro (12 aristas) girado por la matriz R_
+        h_ = np.array([sx, sy, sz]) / 2; P_ = [np.asarray(c) + R_ @ (h_ * np.array(v)) for v in itertools.product((-1, 1), repeat=3)]
+        for a_ in range(8):
+            for b_ in range(a_ + 1, 8):
+                if bin(a_ ^ b_).count("1") == 1: _bar(P_[a_], P_[b_], r, col, 4)
+    def _rot(ax, a):
+        return trimesh.transformations.rotation_matrix(a, ax)[:3, :3]
+    for kind_, ax_, az_ in GV_ART:
+        if not (x0 <= ax_ < x1 and z0 <= az_ < z1): continue
+        g_ = float(hf(ax_, az_)); ob_r = 3.0
+        if kind_ == "barco":
+            # «Barco» (Ismael Ferrer): casco de hormigón blanco, semicírculo naranja de tubo grueso delante y tubos azules cada vez más inclinados detrás
+            hull = Polygon([(-7.0, 0), (-5.0, -2.2), (5.5, -2.2), (8.5, 0), (5.5, 2.2), (-5.0, 2.2)])
+            m = trimesh.creation.extrude_polygon(hull, 1.6); V_ = np.asarray(m.vertices)[:, [0, 2, 1]]; V_ = V_ + [ax_, g_, az_]
+            lm_parts.append((V_, np.asarray(m.faces)[:, ::-1], np.tile(hexrgb(0xeeeeea), (len(V_), 1))))
+            Ra = 5.6
+            for k in range(16):
+                a0, a1 = math.pi * k / 16, math.pi * (k + 1) / 16
+                _bar([ax_ + 1.0 - Ra * math.cos(a0), g_ + 1.6 + Ra * math.sin(a0), az_], [ax_ + 1.0 - Ra * math.cos(a1), g_ + 1.6 + Ra * math.sin(a1), az_], 0.42, 0xf07a1a, 10)
+            for k, col in enumerate((0x1c3f94, 0x2456b5, 0x2f6fd0, 0x4a8be0, 0x6aa6ea, 0x8cc0f2)):
+                bx = ax_ - 3.5 + k * 1.5; tilt = 0.12 + k * 0.1; hh = 9.0 - k * 0.5
+                _bar([bx, g_ + 1.5, az_ + (k % 2 - 0.5) * 0.8], [bx - math.sin(tilt) * hh, g_ + 1.5 + math.cos(tilt) * hh, az_ + (k % 2 - 0.5) * 0.8], 0.28, col, 8)
+            ob_r = 7.5
+        elif kind_ == "navarone":
+            # «Monumento a la libertad de expresión» (Anzo), los «cañones de Navarone»: cinco grandes piezas de acero rojizo, tres casi verticales y dos que se inclinan hacia ellas
+            red = 0xb04a32
+            for k in range(3):
+                bx, bz = ax_ - 4.0 + k * 1.5, az_ + (k - 1) * 0.6
+                _bar([bx, g_, bz], [bx - 0.4, g_ + 11.0 - k * 0.7, bz], 0.55, red, 4)
+                lm_parts.append(box_at(bx, bz, g_, g_ + 0.8, 1.8, 1.6, 0.0, hexrgb(red)))
+            for k in range(2):
+                bx, bz = ax_ + 4.5 + k * 1.6, az_ + (k - 0.5) * 1.2
+                _bar([bx, g_, bz], [bx - 5.5 - k, g_ + 10.0 + k * 0.8, bz], 0.6, red, 4)
+                _plate([[bx - 1.4, g_, bz], [bx + 1.2, g_, bz], [bx - 1.0, g_ + 3.0, bz]], 0.5, red)
+            ob_r = 7.0
+        elif kind_ == "paz":
+            # monumento a la paz (David Angelini): zócalo de hormigón visto, jaula de acero corten y paloma de acero inoxidable dentro
+            lm_parts.append(box_at(ax_, az_, g_, g_ + 2.2, 4.0, 4.0, 0.3, hexrgb(0xa8a59e)))
+            _wirebox([ax_, g_ + 2.2 + 2.6, az_], 4.6, 5.2, 4.6, _rot([0, 1, 0], 0.3), 0.14, 0x8a4a26)
+            m = trimesh.creation.icosphere(subdivisions=2, radius=1.0); m.apply_scale([1.3, 0.55, 0.55]); m.apply_translation([ax_, g_ + 4.9, az_]); V_ = np.asarray(m.vertices)
+            lm_parts.append((V_, np.asarray(m.faces), np.tile(hexrgb(0xd9dde0), (len(V_), 1))))
+            for sg in (1, -1):
+                _plate([[ax_ - 0.5, g_ + 5.0, az_ + sg * 0.3], [ax_ + 0.6, g_ + 5.0, az_ + sg * 0.3], [ax_ - 0.2, g_ + 5.9, az_ + sg * 1.9]], 0.08, 0xd9dde0)
+            ob_r = 3.2
+        elif kind_ == "milenio":
+            # «La Puerta del Milenio» (Eduardo Lastres): cuatro pilares de hormigón con tres esqueletos de ortoedros en lo alto y dos en el suelo
+            for sx_ in (-1, 1):
+                for sz_ in (-1, 1):
+                    lm_parts.append(box_at(ax_ + sx_ * 3.2, az_ + sz_ * 3.2, g_, g_ + 11.0, 0.9, 0.9, 0.0, hexrgb(0xe9e7e1)))
+            col = 0x4a3a33
+            _wirebox([ax_, g_ + 13.4, az_], 7.2, 4.8, 7.2, np.eye(3), 0.16, col)
+            _wirebox([ax_ + 0.6, g_ + 14.6, az_ - 0.4], 5.0, 5.0, 5.0, _rot([0, 1, 0], math.pi / 4), 0.16, col)
+            _wirebox([ax_ - 0.8, g_ + 15.4, az_ + 0.6], 4.0, 3.0, 6.0, _rot([1, 0, 0], 0.6) @ _rot([0, 1, 0], 0.4), 0.16, col)
+            _wirebox([ax_ - 6.5, g_ + 1.6, az_ + 5.0], 3.2, 3.2, 3.2, _rot([0, 1, 0], 0.5) @ _rot([1, 0, 0], 0.55), 0.13, col)
+            _wirebox([ax_ + 6.8, g_ + 1.5, az_ - 5.5], 4.0, 3.0, 2.6, _rot([0, 0, 1], 0.5), 0.13, col)
+            ob_r = 4.6
+        elif kind_ == "reloj":
+            # reloj de sol: esfera circular de piedra con marcas horarias y gnomon de acero inclinado a la latitud (38,3°) hacia el norte (-z)
+            lm_parts.append(cyl_at(ax_, az_, g_, g_ + 0.7, 4.2, hexrgb(0xd8d2c4), 32))
+            for k in range(13):
+                a_ = math.pi * k / 12
+                lm_parts.append(box_at(ax_ + math.cos(a_) * 3.5, az_ + math.sin(a_) * 3.5, g_ + 0.7, g_ + 0.76, 0.9, 0.18, -a_, hexrgb(0x3a3a3a)))
+            L_ = 3.6; H_ = L_ * math.tan(math.radians(38.3))
+            _plate([[ax_, g_ + 0.7, az_ + L_ / 2], [ax_, g_ + 0.7, az_ - L_ / 2], [ax_, g_ + 0.7 + H_, az_ - L_ / 2]], 0.16, 0x6f7377)
+            ob_r = 4.4
+        elif kind_ == "fuente_denia":
+            # gran fuente de la Av. de Dénia: vaso circular, surtidor central cónico y un anillo de chorros en arco que caen hacia dentro
+            R0 = 22.0; water = hexrgb(0x3f9bc4); foam = 0xeaf3f6
+            lm_parts.append(cyl_at(ax_, az_, g_ - 0.3, g_ + 0.6, R0 + 0.6, hexrgb(0xcfc8b8), 48))
+            lm_parts.append(cyl_at(ax_, az_, g_ + 0.6, g_ + 0.7, R0 - 0.2, water, 48))
+            m = trimesh.creation.cone(radius=1.6, height=7.5, sections=16); m.apply_transform(trimesh.transformations.rotation_matrix(-math.pi / 2, [1, 0, 0]))
+            m.apply_translation([ax_, g_ + 0.7, az_]); V_ = np.asarray(m.vertices); lm_parts.append((V_, np.asarray(m.faces), np.tile(hexrgb(foam), (len(V_), 1))))
+            for k in range(24):
+                a_ = k * 2 * math.pi / 24; c_, s_ = math.cos(a_), math.sin(a_)
+                pts_ = [[ax_ + c_ * (R0 - 0.5 - 6.0 * t), g_ + 0.7 + 4.0 * math.sin(math.pi * t), az_ + s_ * (R0 - 0.5 - 6.0 * t)] for t in (0, 0.25, 0.5, 0.75, 1.0)]
+                for q in range(4): _bar(pts_[q], pts_[q + 1], 0.12, foam, 5)
+                lm_parts.append(cyl_at(ax_ + c_ * (R0 - 6.5), az_ + s_ * (R0 - 6.5), g_ + 0.7, g_ + 0.78, 0.6, hexrgb(foam), 8))
+            ob_r = R0 + 0.6
+        lm_obst.append({"id": -5, "h": 3, "p": [[round(ax_ + ob_r * math.cos(a_ * math.pi / 8), 2), round(az_ + ob_r * math.sin(a_ * math.pi / 8), 2)] for a_ in range(17)]})
     # --- Glorieta de la Estrella: fuente con cascada (cuenco de piedra, agua, caída blanca, montículo con escultura de acero) ---
     if x0 <= EST_C[0] < x1 and z0 <= EST_C[1] < z1:
         ex_, ez_ = EST_C; ge_ = float(hf(ex_, ez_)); RI = EST_R
