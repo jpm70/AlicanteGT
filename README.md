@@ -122,4 +122,5 @@ SPA estática sin backend ni claves. El workflow `.github/workflows/deploy.yml` 
 - Edificios (plantas, año y uso): © [Dirección General del Catastro](https://www.catastro.hacienda.gob.es/), INSPIRE, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es).
 - Datos cartográficos © colaboradores de [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL), vía el extracto de [Geofabrik](https://download.geofabrik.de/).
 - Relieve: EU-DEM (Copernicus) vía [OpenTopoData](https://www.opentopodata.org/).
+- Texturas de pared: [ambientCG](https://ambientcg.com/), CC0 (detalle en [`CREDITS.md`](./CREDITS.md)).
 - Código bajo licencia **MIT**: consulta [`LICENSE`](./LICENSE).

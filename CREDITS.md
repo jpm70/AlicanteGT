@@ -26,3 +26,14 @@ Las fotografías de la Plaza de los Luceros, la Explanada y el Ayuntamiento fuer
 - Ventanas nocturnas con temperatura de color y brillo propios por ventana (algún televisor parpadeando) y rótulos/toldos de tiendas que se encienden de noche: inspiradas en los materiales procedurales de [mrdoob/slop-newyork](https://github.com/mrdoob/slop-newyork) (MIT).
 - Asfalto húmedo de noche (charcos por ruido en el mundo, rugosidad baja y reflejo del cielo con Fresnel): inspirado en los charcos de [mrdoob/slop-newyork](https://github.com/mrdoob/slop-newyork) (MIT).
 - Balanceo del follaje con viento y luz que atraviesa las hojas a contraluz (translucidez de Barré-Brisebois y Bouchard): inspirados en [mrdoob/slop-newyork](https://github.com/mrdoob/slop-newyork) (MIT).
+
+## Texturas de pared (piloto, `?walls=1`)
+Texturas fotográficas de [ambientCG](https://ambientcg.com/) bajo licencia [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.es) (dominio público, sin atribución obligatoria): se acreditan igualmente.
+Se han reducido a 512 px y apilado en `public/world/wall/albedo.webp` (color + rugosidad en alfa) y `normal.webp` (relieve, convención OpenGL).
+
+| Capa | Material de ambientCG | Uso en el juego |
+|---|---|---|
+| 0 | [Painted Plaster 017](https://ambientcg.com/view?id=PaintedPlaster017) | estuco pintado (ensanche, bloques, playa) |
+| 1 | [Plaster 001](https://ambientcg.com/view?id=Plaster001) | enlucido rugoso (casco antiguo) y manchas de envejecimiento |
+| 2 | [Bricks 105](https://ambientcg.com/view?id=Bricks105) | ladrillo caravista (bloques de los años 60-70) |
+| 3 | [Concrete 034](https://ambientcg.com/view?id=Concrete034) | hormigón (edificios modernos) |
