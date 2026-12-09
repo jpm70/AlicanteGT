@@ -5,9 +5,19 @@ import { createInitialCarState } from '../game/carPhysics';
 import type { CollisionWorld } from './collision';
 import type { CarState } from '../types/game';
 
-interface Cop { s: CarState; ry: number; v: number; stuck: number; lx: number; lz: number; active: boolean }
+interface Cop { s: CarState; ry: number; v: number; stuck: number; lx: number; lz: number; active: boolean; ramCd: number }
 
 export type PoliceEvent = 'busted' | 'escaped' | null;
+
+/** Pausa mínima entre dos embestidas de la misma patrulla: sin ella, una patrulla pegada al coche contaba ~12 golpes por segundo (12 % de daño/s). */
+export const RAM_COOLDOWN = 1.0;
+
+/** Avanza el enfriamiento de una patrulla y dice si este contacto cuenta como golpe. Devuelve [golpe, nuevo enfriamiento]. */
+export function ramStep(cd: number, touching: boolean, dt: number): [boolean, number] {
+  cd = Math.max(0, cd - dt);
+  if (touching && cd <= 0) return [true, RAM_COOLDOWN];
+  return [false, cd];
+}
 
 /** ¿La patrulla toca al jugador? A menos de 3,1 m en planta, en marcha y a la misma cota: las patrullas van a ras de suelo,
  así que una bajo un puente (o el jugador en un túnel) no embiste. `carY` < -1e8 = sin dato de altura (se ignora). */
@@ -71,13 +81,13 @@ export class Police {
       if (imp === 0) break;
     }
     const l = toLocal(c.s.lat, c.s.lng);
-    c.lx = l.x; c.lz = l.z; c.stuck = 0; c.v = 6; c.active = true;
+    c.lx = l.x; c.lz = l.z; c.stuck = 0; c.v = 6; c.active = true; c.ramCd = 0;
     c.ry = Math.atan2(px - l.x, pz - l.z);
   }
 
   private ensureCops(px: number, pz: number, hd: number) {
     const want = this.stars >= 3 ? 2 : 1;
-    while (this.cops.length < want) this.cops.push({ s: createInitialCarState(), ry: 0, v: 0, stuck: 0, lx: 0, lz: 0, active: false });
+    while (this.cops.length < want) this.cops.push({ s: createInitialCarState(), ry: 0, v: 0, stuck: 0, lx: 0, lz: 0, active: false, ramCd: 0 });
     for (let i = 0; i < want; i++) if (!this.cops[i].active) this.spawn(this.cops[i], px, pz, hd);
   }
 
@@ -121,7 +131,8 @@ export class Police {
       c.stuck = c.v < 2.5 && d > 14 ? c.stuck + dt : Math.max(0, c.stuck - dt);
       if (c.stuck > 2.5 || d > 420) this.spawn(c, p.x, p.z, hd);
       // embestida: contacto con el coche del jugador
-      if (copRams(d, c.v, carY, heightAt(c.lx, c.lz))) { state.speedMps *= 0.85; state.shake = Math.max(state.shake, 0.35); state.damage = Math.min(1, state.damage + 0.01); c.v *= 0.5; }
+      const [hit, cd] = ramStep(c.ramCd, copRams(d, c.v, carY, heightAt(c.lx, c.lz)), dt); c.ramCd = cd;           // como mucho un golpe por segundo y patrulla
+      if (hit) { state.speedMps *= 0.85; state.shake = Math.max(state.shake, 0.35); state.damage = Math.min(1, state.damage + 0.01); c.v *= 0.5; }
     }
     this.nearest = near;
 
