@@ -72,7 +72,11 @@ LM_MELIA = 156841485                                       # Hotel Meliá Alican
 LM_COL[LM_MELIA] = 0xe9e1cf
 LM_TOURIST, LM_SAMOA, LM_OLD = 1025678113, 119312919, 156841467            # Oficina de turismo, Samoa (cafe del puerto) y edificio antiguo amarillo frente al kiosco Peret
 LM_COL[LM_TOURIST] = 0xcfd2d4; LM_COL[LM_SAMOA] = 0xf1f1ec; LM_COL[LM_OLD] = 0xe3c27a
-REMOVE_B = {264920872, 1110501513}                                         # torre de 12 plantas entre las calzadas de la Av. Poeta Carmelo Calvo (el usuario dice que no está ahí)
+# edificios con color y estilo de fachada fijados a partir de fotos del usuario: id OSM -> (pared, cubierta, estilo)
+BFIX = {690682599: (0xa5503a, 0x9a968e, 3),       # torre de ladrillo junto a la Cepsa La Goteta (Av. de Dénia), con franjas amarillas en cada forjado (BANDS)
+        838624636: (0xf3f1ec, 0xcfcfcb, 1)}       # tienda blanca de la Cepsa La Goteta
+BANDS = {690682599: [232, 188, 62, 255]}          # franja de color corrida en cada forjado
+REMOVE_B = {264920872, 1110501513, 838624382}                                         # torre de 12 plantas entre las calzadas de la Av. Poeta Carmelo Calvo (el usuario dice que no está ahí); marquesina de la Cepsa La Goteta (la dibuja fuel_station, abierta)
 HOSP_GEN = (9036590340, 137955550, 137955551, 137955552)         # Hospital General Universitario de Alicante (Calle Maestro Alonso)
 LM_MALL = 21620936                                  # Centro Comercial Gran Vía (Alicante)
 GV_C, GV_R = (924.1, -2887.1), 52.9                # Plaza de Castalla (rotonda frente al centro comercial): centro y radio del eje de la calzada
@@ -1045,25 +1049,37 @@ def build_tile(args):
 
 
     def build_pyramid(poly0, seed):
-        """Edificio La Pirámide: planta a planta, cada piso recorta su huella según un perfil triangular a lo largo del eje largo
-        (cumbre a un 35 % del largo, bajada en escalones); cada escalón deja una terraza."""
-        rect = poly0.minimum_rotated_rectangle; rc = list(rect.exterior.coords)[:4]
-        e1 = (rc[1][0] - rc[0][0], rc[1][1] - rc[0][1]); e2 = (rc[2][0] - rc[1][0], rc[2][1] - rc[1][1])
-        axv = e1 if math.hypot(*e1) >= math.hypot(*e2) else e2
-        Lx = math.hypot(*axv); ux, uz = axv[0] / Lx, axv[1] / Lx; vx, vz = -uz, ux
+        """Edificio La Pirámide (Av. de Dénia), planta a planta con los volúmenes del Catastro (ref. 0885502): el tramo suroeste es un bloque de ~7 plantas,
+        luego sube en escalones hasta dos cumbres (24 y 22 plantas) separadas por una muesca y baja hasta 1-3 plantas en el extremo noreste; los «dientes»
+        que dan a la avenida son locales de 2 plantas. Cada planta recorta su huella con los volúmenes que llegan a ella y deja terraza.
+        Color ocre de las fotos del usuario y terrazas planas color crema."""
+        parts_ = []
+        if G["CAT_TREE"] is not None:
+            for i_ in G["CAT_TREE"].query(poly0):
+                fl_ = G["CAT_META"][i_][0]
+                if not fl_ or fl_ < 1: continue
+                g_ = poly0.intersection(G["CAT_POLYS"][i_])
+                if g_.area >= 1.0: parts_.append((int(fl_), g_))
+        if not parts_: parts_ = [(7, poly0)]
+        rc4_ = list(poly0.minimum_rotated_rectangle.exterior.coords)[:3]                                         # eje largo del edificio
+        ea_ = (rc4_[1][0] - rc4_[0][0], rc4_[1][1] - rc4_[0][1]); eb_ = (rc4_[2][0] - rc4_[1][0], rc4_[2][1] - rc4_[1][1])
+        ax_ = ea_ if math.hypot(*ea_) >= math.hypot(*eb_) else eb_; la_ = math.hypot(*ax_) or 1.0; ax_ = (ax_[0] / la_, ax_[1] / la_)
+        uu_ = [g_.centroid.x * ax_[0] + g_.centroid.y * ax_[1] for _, g_ in parts_]
+        sm_ = []
+        for i_, (f_, g_) in enumerate(parts_):                                                                   # la espina viene en tiras de 2-3 m con plantas desiguales: mediana con las vecinas (quita dientes sueltos)
+            if f_ < 3: sm_.append((f_, g_)); continue
+            nb_ = sorted(f2_ for j_, (f2_, _) in enumerate(parts_) if f2_ >= 3 and abs(uu_[j_] - uu_[i_]) <= 4.0)
+            sm_.append((nb_[len(nb_) // 2], g_))
+        parts_ = sm_
+        FMAX = max(f_ for f_, _ in parts_)
         ext0 = list(poly0.exterior.coords)
-        us = [c[0] * ux + c[1] * uz for c in ext0]; vs = [c[0] * vx + c[1] * vz for c in ext0]
-        u0, Lt = min(us), max(us) - min(us); v0, v1 = min(vs) - 5.0, max(vs) + 5.0
-        FMAX, FMIN, AP = 22, 5, 0.35
         g0 = float(hf([c[0] for c in ext0], [c[1] for c in ext0]).min())
-        col_ = hexrgb(0xe4d0a6); rcol_ = hexrgb(0x9a9c9e)
+        col_ = hexrgb(0xdcab6c); rcol_ = hexrgb(0xd9c7a0)
         st_ = style_for(16.0, seed)
         tiers = []
         for k in range(FMAX):
-            t = max(0.0, (k + 1 - FMIN) / (FMAX - FMIN))
-            ul, ur = AP * Lt * t, AP * Lt + (1 - AP) * Lt * (1 - t)
-            strip = Polygon([(ux * (u0 + a_) + vx * b_, uz * (u0 + a_) + vz * b_) for a_, b_ in ((ul, v0), (ur, v0), (ur, v1), (ul, v1))])
-            tiers.append(poly0.intersection(strip))
+            u_ = unary_union([g_ for f_, g_ in parts_ if f_ >= k + 1])
+            tiers.append(u_.buffer(0.08, join_style=2).buffer(-0.08, join_style=2).intersection(poly0))   # sin rendijas entre volúmenes vecinos
         for k, tk in enumerate(tiers):
             ytop = g0 + (k + 1) * FLOOR; ybase = None if k == 0 else g0 + k * FLOOR
             nxt = tiers[k + 1] if k + 1 < FMAX else Polygon()
@@ -1208,9 +1224,23 @@ def build_tile(args):
                 _v = (seed >> 9) % 8
                 if _v < 4: st = 9; col = hexrgb((0xdba47a, 0xe3b48c, 0xc98a62, 0xb9683f)[_v]); rcol = hexrgb(0xa8a39a)
                 elif _v < 6: st = 10; col = hexrgb((0xf1e8cf, 0xe9dcbc)[_v - 4]); rcol = hexrgb(0xa8a39a)
+            if e["id"] in BFIX: col = hexrgb(BFIX[e["id"]][0]); rcol = hexrgb(BFIX[e["id"]][1]); st = BFIX[e["id"]][2]
             styles[st] += 1
             ext = list(poly.exterior.coords)
             rh = hf([c[0] for c in ext], [c[1] for c in ext]); ytop = float(rh.max()) + h
+            if e["id"] in BANDS:                                                                                          # franjas en los forjados (las líneas de planta del muro van de la cubierta hacia abajo)
+                ccw_ = poly.exterior.is_ccw
+                for ri_, ((xa_, za_), (xb_, zb_)) in enumerate(zip(ext[:-1], ext[1:])):
+                    L_ = math.hypot(xb_ - xa_, zb_ - za_)
+                    if L_ < 1.0: continue
+                    tx_, tz_ = (xb_ - xa_) / L_, (zb_ - za_) / L_; nx_, nz_ = (tz_, -tx_) if ccw_ else (-tz_, tx_)
+                    gtop_ = max(float(rh[ri_]), float(rh[ri_ + 1]))
+                    for k_ in range(0, int(h // FLOOR) + 1):
+                        yy_ = ytop - k_ * FLOOR
+                        if yy_ - 0.36 < gtop_ + 2.0: break
+                        o_ = 0.07
+                        det.quad([(xa_ + nx_ * o_ - tx_ * o_, yy_ - 0.36, za_ + nz_ * o_ - tz_ * o_), (xb_ + nx_ * o_ + tx_ * o_, yy_ - 0.36, zb_ + nz_ * o_ + tz_ * o_),
+                                  (xb_ + nx_ * o_ + tx_ * o_, yy_, zb_ + nz_ * o_ + tz_ * o_), (xa_ + nx_ * o_ - tx_ * o_, yy_, za_ + nz_ * o_ - tz_ * o_)], (nx_, 0.0, nz_), BANDS[e["id"]])
             if e["id"] == LM_STATION: ytop = float(np.percentile(rh, 25)) + h
             if e["id"] == LM_MALL: ytop = float(np.percentile(rh, 75)) + h                                                   # edificio grande en ladera: la cota de cubierta sigue el lado bajo (no un muro de 30 m)
             _over, _restp = None, [poly]
@@ -1394,6 +1424,49 @@ def build_tile(args):
                                      nn_, STONE[hb_ % len(STONE)])
                     det.quad([(p0[0], hr_ + hw_ - 0.4, p0[1]), (p1[0], hr_ + hw_ - 0.4, p1[1]), (p1[0] + nx_ * 0.5 * sd, hr_ + hw_ - 0.4, p1[1] + nz_ * 0.5 * sd), (p0[0] + nx_ * 0.5 * sd, hr_ + hw_ - 0.4, p0[1] + nz_ * 0.5 * sd)],
                              (0.0, 1.0, 0.0), [206, 192, 164, 255])                                                       # coronación
+    # --- Av. de Dénia entre la pasarela y la Cepsa La Goteta (foto del usuario desde la pasarela): muro alto de mampostería ocre en el lado sureste,
+    # al borde de la acera de la calzada exterior y de la vía de servicio de la gasolinera ---
+    DEN_A, DEN_B = (752.0, -1266.0), (828.0, -1340.0)
+    for r in road_lines:
+        if r.get("id") not in (87352500, 838624429): continue
+        pw = r["p"]; off = r["w"] / 2 + 1.6
+        for i in range(len(pw) - 1):
+            ax_, az_ = pw[i]; bx_, bz_ = pw[i + 1]; L_ = math.hypot(bx_ - ax_, bz_ - az_)
+            if L_ < 0.5: continue
+            fx_, fz_ = (bx_ - ax_) / L_, (bz_ - az_) / L_; nx_, nz_ = -fz_, fx_
+            sd = 1 if nx_ + nz_ > 0 else -1                                                                                  # lado sureste (+x, +z)
+            nb = max(1, int(L_ // 1.6))
+            for k_ in range(nb):
+                t0, t1 = k_ / nb, (k_ + 1) / nb
+                cxm, czm = ax_ + (bx_ - ax_) * (t0 + t1) / 2, az_ + (bz_ - az_) * (t0 + t1) / 2
+                p0 = (ax_ + (bx_ - ax_) * t0 + nx_ * off * sd, az_ + (bz_ - az_) * t0 + nz_ * off * sd)
+                p1 = (ax_ + (bx_ - ax_) * t1 + nx_ * off * sd, az_ + (bz_ - az_) * t1 + nz_ * off * sd)
+                mx_, mz_ = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2
+                if not (x0 <= mx_ < x1 and z0 <= mz_ < z1): continue
+                abx_, abz_ = DEN_B[0] - DEN_A[0], DEN_B[1] - DEN_A[1]
+                tt_ = ((mx_ - DEN_A[0]) * abx_ + (mz_ - DEN_A[1]) * abz_) / (abx_ * abx_ + abz_ * abz_)
+                if not (0.0 <= tt_ <= 1.0): continue
+                hr_ = float(hf(cxm, czm)); g0 = float(hf(p0[0], p0[1])) - 0.4; g1 = float(hf(p1[0], p1[1])) - 0.4
+                top_ = hr_ + 4.2; nn_ = (-nx_ * sd, 0.0, -nz_ * sd)
+                det.quad([(p0[0], g0, p0[1]), (p1[0], g1, p1[1]), (p1[0], top_, p1[1]), (p0[0], top_, p0[1])], nn_, [84, 78, 68, 255])          # llagas oscuras al fondo
+                rows_ = max(4, int(round((top_ - min(g0, g1)) / 0.5)))
+                for j_ in range(rows_):
+                    f0, f1 = (j_ + 0.05) / rows_, (j_ + 0.95) / rows_
+                    hj_ = int(hashlib.md5(f"d{round(mx_ * 3)}_{round(mz_ * 3)}_{j_}".encode()).hexdigest()[:8], 16)
+                    cut_ = 0.28 + ((hj_ % 100) / 100.0) * 0.44 if j_ % 2 == 0 else 0.72 - ((hj_ % 100) / 100.0) * 0.44
+                    for bi_, (ua, ub) in enumerate(((0.012, cut_ - 0.012), (cut_ + 0.012, 0.988))):
+                        hb_ = (hj_ >> (4 + bi_ * 3)) % 97
+                        ox_, oz_ = -nx_ * sd * 0.04, -nz_ * sd * 0.04
+                        ya0, yb0 = g0 + (g1 - g0) * ua, g0 + (g1 - g0) * ub
+                        xa_, za_ = p0[0] + (p1[0] - p0[0]) * ua + ox_, p0[1] + (p1[1] - p0[1]) * ua + oz_
+                        xb_, zb_ = p0[0] + (p1[0] - p0[0]) * ub + ox_, p0[1] + (p1[1] - p0[1]) * ub + oz_
+                        det.quad([(xa_, ya0 + (top_ - ya0) * f0, za_), (xb_, yb0 + (top_ - yb0) * f0, zb_), (xb_, yb0 + (top_ - yb0) * f1, zb_), (xa_, ya0 + (top_ - ya0) * f1, za_)],
+                                 nn_, STONE[hb_ % len(STONE)])
+                det.quad([(p0[0], top_, p0[1]), (p1[0], top_, p1[1]), (p1[0] + nx_ * 0.5 * sd, top_, p1[1] + nz_ * 0.5 * sd), (p0[0] + nx_ * 0.5 * sd, top_, p0[1] + nz_ * 0.5 * sd)],
+                         (0.0, 1.0, 0.0), [206, 192, 164, 255])                                                           # coronación
+                det.quad([(p1[0] + nx_ * 0.5 * sd, top_, p1[1] + nz_ * 0.5 * sd), (p0[0] + nx_ * 0.5 * sd, top_, p0[1] + nz_ * 0.5 * sd), (p0[0] + nx_ * 0.5 * sd, g0, p0[1] + nz_ * 0.5 * sd), (p1[0] + nx_ * 0.5 * sd, g1, p1[1] + nz_ * 0.5 * sd)],
+                         (nx_ * sd, 0.0, nz_ * sd), [150, 128, 92, 255])                                                  # trasdós (por si el relieve queda por debajo)
+                if k_ % 4 == 1: trees.append([round(mx_ + nx_ * sd * 2.2, 2), round(mz_ + nz_ * sd * 2.2, 2), 0])           # matorral sobre el muro
     # --- Av. de Villajoyosa bajo la cantera (referencias: capturas de Street View del usuario): muro bajo de piedra irregular al pie del talud con postes naranja sobre él,
     # y en el lado del mar un murete color arena con barandilla blanca. El talud solo se reconoce por el relieve: ≥ 6 m de subida a 12 m del bordillo. ---
     VJ_STONE = ([150, 140, 130, 255], [132, 124, 116, 255], [166, 154, 142, 255], [118, 110, 102, 255], [158, 146, 134, 255], [140, 132, 122, 255])
@@ -1785,12 +1858,22 @@ def build_tile(args):
         pts = [(cx + ux * a_ + vx * b_, cz + uz * a_ + vz * b_) for a_, b_ in ((-sx / 2, -sz / 2), (sx / 2, -sz / 2), (sx / 2, sz / 2), (-sx / 2, sz / 2), (-sx / 2, -sz / 2))]
         poi_obst.append({"id": 0, "h": h, "p": [[round(a_, 2), round(b_, 2)] for a_, b_ in pts]})
 
+    extra_signs = []                                                                                            # rótulos de marca fuera de fachadas (canto de la marquesina, tótem)
+
     def fuel_station(lm):
         pol = None
         if lm.get("poly") and len(lm["poly"]) >= 4:
             try: pol = Polygon(lm["poly"]).buffer(0)
             except Exception: pol = None
             if pol is not None and (pol.is_empty or not isinstance(pol, Polygon)): pol = None
+        osm_can = None
+        if lm.get("canopy"):                                                                                    # marquesina dibujada en OSM como edificio: se usa su huella tal cual
+            cel = next((e_ for e_ in gather(tx, tz, "building") if e_.get("id") == lm["canopy"]), None)
+            if cel is not None:
+                try: osm_can = Polygon([P(q_) for q_ in cel["geometry"]]).buffer(0)
+                except Exception: osm_can = None
+                if osm_can is not None and (osm_can.is_empty or not isinstance(osm_can, Polygon)): osm_can = None
+        if osm_can is not None: pol = osm_can
         big = pol is not None and pol.area >= 120
         cx, cz = (pol.centroid.x, pol.centroid.y) if pol is not None else (lm["x"], lm["z"])
         if big:
@@ -1799,6 +1882,7 @@ def build_tile(args):
             axv = e1 if math.hypot(*e1) >= math.hypot(*e2) else e2; Ls = max(math.hypot(*e1), math.hypot(*e2)); Ws = min(math.hypot(*e1), math.hypot(*e2))
             ln = math.hypot(*axv); ux, uz = axv[0] / ln, axv[1] / ln
             can_l = max(10.0, min(22.0, Ls * 0.62)); can_w = max(6.5, min(12.0, Ws * 0.55))
+            if osm_can is not None: can_l, can_w = Ls, Ws
         else:
             bd, ux, uz = 1e9, 1.0, 0.0
             for r_ in road_lines:
@@ -1811,12 +1895,22 @@ def build_tile(args):
             can_l, can_w = 14.0, 8.0
         vx, vz = -uz, ux; ang = -math.atan2(uz, ux)
         y0 = float(hf(cx, cz)); _c1, _c2 = brand_cols(lm); col = _c1 + [255]; col2 = _c2 + [255]
-        det.add_parts([box_at(cx, cz, y0 + 4.75, y0 + 5.2, can_l, can_w, ang, [238, 238, 234, 255])])           # cubierta
-        det.add_parts([box_at(cx, cz, y0 + 4.45, y0 + 4.75, can_l + 0.2, can_w + 0.2, ang, col)])             # franja de color de la marca
-        det.add_parts([box_at(cx, cz, y0 + 4.3, y0 + 4.45, can_l + 0.25, can_w + 0.25, ang, col2)])            # filete del color secundario
-        for a_ in (-1, 1):
+        cepsa = "cepsa" in (lm.get("brand", "") + " " + lm.get("name", "")).lower()
+        if cepsa:                                                                                               # Cepsa (fotos del usuario): canto rojo alto con el nombre en blanco, pilares rojos
+            det.add_parts([box_at(cx, cz, y0 + 5.0, y0 + 5.3, can_l, can_w, ang, [240, 240, 236, 255])])
+            det.add_parts([box_at(cx, cz, y0 + 4.0, y0 + 5.0, can_l + 0.2, can_w + 0.2, ang, col)])
+            det.add_parts([box_at(cx, cz, y0 + 3.9, y0 + 4.0, can_l - 0.4, can_w - 0.4, ang, [236, 236, 232, 255])])   # techo blanco bajo la marquesina
+            Wf = min(4.8, can_l * 0.45)
+            for sd in (-1, 1):                                                                                  # «CEPSA» en los dos cantos largos
+                extra_signs.append(("CEPSA", "brand|cepsa", cx + vx * sd * (can_w / 2 + 0.1), cz + vz * sd * (can_w / 2 + 0.1), vx * sd, vz * sd, Wf, y0 + 4.05, "fascia", Wf * 60 / 320))
+        else:
+            det.add_parts([box_at(cx, cz, y0 + 4.75, y0 + 5.2, can_l, can_w, ang, [238, 238, 234, 255])])           # cubierta
+            det.add_parts([box_at(cx, cz, y0 + 4.45, y0 + 4.75, can_l + 0.2, can_w + 0.2, ang, col)])             # franja de color de la marca
+            det.add_parts([box_at(cx, cz, y0 + 4.3, y0 + 4.45, can_l + 0.25, can_w + 0.25, ang, col2)])            # filete del color secundario
+        nps = 2 if can_l < 20 else 3
+        for a_ in [(-1 + 2 * i_ / (nps - 1)) for i_ in range(nps)]:
             for b_ in (-1, 1):
-                det.add_parts([box_at(cx + ux * a_ * (can_l / 2 - 0.8) + vx * b_ * (can_w / 2 - 0.8), cz + uz * a_ * (can_l / 2 - 0.8) + vz * b_ * (can_w / 2 - 0.8), y0, y0 + 4.5, 0.45, 0.45, ang, [205, 205, 200, 255])])
+                det.add_parts([box_at(cx + ux * a_ * (can_l / 2 - 0.8) + vx * b_ * (can_w / 2 - 0.8), cz + uz * a_ * (can_l / 2 - 0.8) + vz * b_ * (can_w / 2 - 0.8), y0, y0 + (3.9 if cepsa else 4.5), 0.45, 0.45, ang, col if cepsa else [205, 205, 200, 255])])
         for sd in (-1, 1):                                                                                      # dos islas con dos surtidores cada una
             ix, iz = cx + vx * sd * can_w * 0.2, cz + vz * sd * can_w * 0.2
             det.add_parts([box_at(ix, iz, y0, y0 + 0.2, can_l * 0.7, 1.2, ang, [128, 128, 132, 255])])
@@ -1825,14 +1919,22 @@ def build_tile(args):
                 px, pz = ix + ux * k_ * can_l * 0.2, iz + uz * k_ * can_l * 0.2
                 det.add_parts([box_at(px, pz, y0 + 0.2, y0 + 1.75, 0.6, 0.42, ang, col)])
                 det.add_parts([box_at(px, pz, y0 + 1.2, y0 + 1.55, 0.62, 0.44, ang, [30, 34, 40, 255])])
-        mx, mz = cx + ux * (can_l / 2 + 3.2) * (1 if (lm["id"] % 2) else -1), cz + uz * (can_l / 2 + 3.2) * (1 if (lm["id"] % 2) else -1)   # tótem de precios
-        det.add_parts([box_at(mx, mz, y0, y0 + 7.0, 0.3, 0.3, ang, [70, 72, 78, 255])])
-        det.add_parts([box_at(mx, mz, y0 + 4.6, y0 + 7.4, 0.35, 2.2, ang, col)])                                # tótem: cabecera con el color de la marca (y su logotipo en el rótulo de la fachada)
-        det.add_parts([box_at(mx, mz, y0 + 6.1, y0 + 7.3, 0.4, 2.0, ang, col2)])                                # cuadro de logotipo en el color secundario
-        det.add_parts([box_at(mx, mz, y0 + 6.45, y0 + 6.95, 0.44, 1.2, ang, col)])
-        det.add_parts([box_at(mx, mz, y0 + 4.9, y0 + 5.9, 0.4, 1.9, ang, [250, 250, 246, 255])])
-        for _k in range(3): det.add_parts([box_at(mx, mz, y0 + 5.0 + _k * 0.3, y0 + 5.2 + _k * 0.3, 0.46, 1.5, ang, [20, 20, 24, 255])])   # filas de precios
-        if big and pol.area >= 260:                                                                             # tienda
+        sgn = (1 if (lm["id"] % 2) else -1)
+        if osm_can is not None: sgn = 1 if (-ux + uz) > 0 else -1                                                 # tótem en el extremo suroeste (por donde se entra desde el centro)
+        mx, mz = cx + ux * (can_l / 2 + 3.2) * sgn, cz + uz * (can_l / 2 + 3.2) * sgn   # tótem de precios
+        if cepsa:                                                                                               # tótem Cepsa: columna roja de 8 m con el nombre arriba y los precios debajo
+            det.add_parts([box_at(mx, mz, y0, y0 + 8.0, 0.4, 1.9, ang, col)])
+            for sd in (-1, 1): extra_signs.append(("CEPSA", "brand|cepsa", mx + ux * sd * 0.21, mz + uz * sd * 0.21, ux * sd, uz * sd, 1.7, y0 + 7.1, "fascia", 1.7 * 60 / 320))
+            det.add_parts([box_at(mx, mz, y0 + 4.2, y0 + 6.6, 0.44, 1.5, ang, [250, 250, 246, 255])])
+            for _k in range(5): det.add_parts([box_at(mx, mz, y0 + 4.35 + _k * 0.44, y0 + 4.65 + _k * 0.44, 0.48, 1.2, ang, [200, 30, 40, 255])])   # filas de precios
+        else:
+          det.add_parts([box_at(mx, mz, y0, y0 + 7.0, 0.3, 0.3, ang, [70, 72, 78, 255])])
+          det.add_parts([box_at(mx, mz, y0 + 4.6, y0 + 7.4, 0.35, 2.2, ang, col)])                                # tótem: cabecera con el color de la marca (y su logotipo en el rótulo de la fachada)
+          det.add_parts([box_at(mx, mz, y0 + 6.1, y0 + 7.3, 0.4, 2.0, ang, col2)])                                # cuadro de logotipo en el color secundario
+          det.add_parts([box_at(mx, mz, y0 + 6.45, y0 + 6.95, 0.44, 1.2, ang, col)])
+          det.add_parts([box_at(mx, mz, y0 + 4.9, y0 + 5.9, 0.4, 1.9, ang, [250, 250, 246, 255])])
+          for _k in range(3): det.add_parts([box_at(mx, mz, y0 + 5.0 + _k * 0.3, y0 + 5.2 + _k * 0.3, 0.46, 1.5, ang, [20, 20, 24, 255])])   # filas de precios
+        if big and pol.area >= 260 and osm_can is None:                                                                             # tienda
             kx, kz = cx + vx * (can_w / 2 + 3.4), cz + vz * (can_w / 2 + 3.4)
             det.add_parts([box_at(kx, kz, y0, y0 + 3.2, 6.5, 4.0, ang, [236, 232, 222, 255])])
             det.add_parts([box_at(kx - vx * 2.02, kz - vz * 2.02, y0 + 0.4, y0 + 2.6, 5.4, 0.1, ang, [38, 52, 62, 255])])
@@ -2308,8 +2410,8 @@ def build_tile(args):
     if bm is not None: parts.append(("Boats", bm[0], bm[1], bm[2], None))
     nsigns = 0
     sg = []
-    if G.get("POIS") and bl:
-        sg = place_signs(G["POIS"], bl, roads_near, hf, (x0, z0, x1, z1))
+    if (G.get("POIS") and bl) or extra_signs:
+        sg = (place_signs(G["POIS"], bl, roads_near, hf, (x0, z0, x1, z1)) if (G.get("POIS") and bl) else []) + extra_signs
         os.makedirs(OUT, exist_ok=True)
         sm = signs_mesh(sg, f"{OUT}/{tx}_{tz}_signs.jpg")
         if sm is not None:
@@ -2593,15 +2695,45 @@ def special_building(kind, poly, hf, road_lines):
             _d2 = min(_seg_dist(cx, cz, best[1], best[2]), 1e9)                                                      # y la espalda de la cascara tampoco puede pisar el asfalto: borde de calzada a >= R + 0,5 m del centro
             if _d2 - best[3] / 2 < R + 0.5:
                 sh_ = (R + 0.5) - (_d2 - best[3] / 2); cx, cz = cx + ox * sh_, cz + oz * sh_; y = float(hf(cx, cz))
-        m = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
+        # foto de referencia aportada por el usuario: cascarón crema que se inclina hacia delante como una capota, techo con focos redondos en abanico,
+        # escenario semicircular de ~1,5 m con cornisa, celosías de terracota en el zócalo y barandilla oscura (la estructura metálica de la foto es provisional)
+        cream_o, cream_i, cream_p, cream_c = hexrgb(0xf0e2b8), hexrgb(0xf2e6c4), hexrgb(0xeee2c0), hexrgb(0xf6efdc)
+        m = trimesh.creation.icosphere(subdivisions=5, radius=1.0)
         F = np.asarray(m.faces); Vv = np.asarray(m.vertices); cen = Vv[F].mean(axis=1)
-        keep = (cen[:, 1] > 0.0) & (cen[:, 0] * ox + cen[:, 2] * oz <= 0.02)
+        fv_ = Vv[:, 0] * ox + Vv[:, 2] * oz - 0.55 * Vv[:, 1] - 0.02
+        keep = (cen[:, 1] > 0.0) & (fv_[F].min(axis=1) <= 0.0)                                                   # caras que tocan el lado de dentro del corte (el borde se lleva luego al plano)                  # el borde avanza con la altura: capota sobre el escenario
         Fk = F[keep]; used = np.unique(Fk); remap = -np.ones(len(Vv), dtype=int); remap[used] = np.arange(len(used)); Fk = remap[Fk]
-        base_v = Vv[used]
-        for rr, flip, col in ((1.0, False, hexrgb(0xf2f0ea)), (0.965, True, hexrgb(0xe6d8b6))):
-            V_ = base_v * np.array([R * rr, R * 0.95 * rr, R * rr]) + np.array([cx, y + 0.6, cz])
+        base_v = Vv[used].copy()
+        fcut = base_v[:, 0] * ox + base_v[:, 2] * oz - 0.55 * base_v[:, 1] - 0.02                                   # los vértices que se salen del corte se llevan al plano: borde limpio, sin dientes
+        mv = fcut > 0; base_v[mv, 0] -= ox * fcut[mv]; base_v[mv, 2] -= oz * fcut[mv]
+        base_v[:, 1] = np.maximum(base_v[:, 1], 0.0)
+        HS = 1.35
+        for rr, flip, col in ((1.0, False, cream_o), (0.965, True, cream_i)):
+            V_ = base_v * np.array([R * rr, R * HS * rr, R * rr]) + np.array([cx, y, cz])
             out.append((V_, Fk[:, ::-1] if flip else Fk, np.tile(col, (len(V_), 1))))
-        out.append(cyl_at(cx, cz, y, y + 0.6, R * 1.02, hexrgb(0xcfc7b4), 28))
+        lamp = hexrgb(0xa89a7c)                                                                                   # focos del techo: filas en abanico
+        for row_, (el, n_) in enumerate(((0.42, 7), (0.55, 9), (0.68, 9), (0.80, 7), (0.90, 5))):
+            for j_ in range(n_):
+                az_ = (-0.85 + 1.7 * (j_ + 0.5 * (row_ % 2)) / max(n_ - 1, 1)) * (math.pi / 2)
+                hr_ = math.sqrt(max(0.0, 1 - el * el))
+                dx_ = -(ox * math.cos(az_) - oz * math.sin(az_)) * hr_; dz_ = -(oz * math.cos(az_) + ox * math.sin(az_)) * hr_
+                if dx_ * ox + dz_ * oz > 0.02 + 0.55 * el: continue
+                out.append(box_at(cx + dx_ * R * 0.962, cz + dz_ * R * 0.962, y + el * R * HS * 0.962 - 0.13, y + el * R * HS * 0.962 + 0.13, 0.26, 0.26, ang, lamp))
+        PH = 1.5
+        out.append(cyl_at(cx, cz, y - 0.3, y + PH - 0.18, R * 0.97, cream_p, 40))                                  # escenario
+        out.append(cyl_at(cx, cz, y + PH - 0.18, y + PH, R * 1.0, cream_c, 40))                                   # cornisa del escenario
+        terr, terr_d, rail = hexrgb(0xa5533b), hexrgb(0x7c3a28), hexrgb(0x2a2c30)
+        nP = max(5, int(math.pi * R * 0.97 / 2.4))
+        for k_ in range(nP):                                                                                      # celosías de terracota y barandilla, solo en el frente
+            th = -math.pi / 2 * 0.92 + math.pi * 0.92 * (k_ + 0.5) / nP
+            dx_, dz_ = ox * math.cos(th) - oz * math.sin(th), oz * math.cos(th) + ox * math.sin(th)
+            a_ = -math.atan2(-dx_, dz_)
+            px_, pz_ = cx + dx_ * (R * 0.97 + 0.02), cz + dz_ * (R * 0.97 + 0.02)
+            out.append(box_at(px_, pz_, y + 0.12, y + 0.72, 1.5, 0.06, a_, terr))
+            for q_ in range(4): out.append(box_at(px_ + dx_ * 0.02 + (-dz_) * (-0.54 + q_ * 0.36), pz_ + dz_ * 0.02 + dx_ * (-0.54 + q_ * 0.36), y + 0.18, y + 0.66, 0.08, 0.05, a_, terr_d))
+            rx_, rz_ = cx + dx_ * R * 0.93, cz + dz_ * R * 0.93
+            out.append(box_at(rx_, rz_, y + PH + 0.9, y + PH + 0.98, math.pi * R * 0.93 * 0.92 / nP + 0.05, 0.07, a_, rail))   # pasamanos
+            for q_ in (-0.5, 0.0, 0.5): out.append(box_at(rx_ + (-dz_) * q_ * math.pi * R * 0.93 * 0.92 / nP, rz_ + dx_ * q_ * math.pi * R * 0.93 * 0.92 / nP, y + PH, y + PH + 0.9, 0.05, 0.05, a_, rail))   # montantes
         return out
     return out
 
@@ -3466,12 +3598,17 @@ LM_LABEL = {"fuel": "Gasolinera", "hospital": "Hospital", "clinic": "Clínica", 
             "stadium": "Estadio", "airport": "Aeropuerto", "mall": "Centro comercial", "culture": "Cine / Teatro"}
 
 
+# correcciones de POI de OSM con fotos del usuario: la gasolinera «la Goteta» (Av. de Dénia, frente a La Pirámide) es una Cepsa; su marquesina es el edificio 838624382 de OSM
+LM_FIX = {839478471: {"brand": "Cepsa", "name": "Cepsa La Goteta", "canopy": 838624382}}
+
+
 def load_landmarks():
     """POI singulares de OSM (tools/pbf_landmarks.py): se dibujan con rótulo grande en su fachada y, gasolineras y hospitales, con modelo propio."""
     G["LANDMARKS"] = []; G["STADIUMS"] = []
     f = D + "landmarks.json"
     if not os.path.exists(f): return
     for lm in json.load(open(f, encoding="utf-8")):
+        lm.update(LM_FIX.get(lm["id"], {}))
         G["LANDMARKS"].append(lm)
         if lm["cat"] == "stadium" and lm.get("poly") and len(lm["poly"]) >= 4:
             try:

@@ -117,9 +117,27 @@ def draw_atu(im, idx):
     d.text((tx, y0 + 28), "Universitaria", font=f2, fill=gold)
 
 
+def draw_brand(im, idx, name, bg, fg):
+    """Nombre de una marca en su color corporativo (canto de marquesina, tótem): solo texto, sin logotipo."""
+    col, row = idx % COLS, idx // COLS
+    x0, y0 = col * CELL_W, row * CELL_H
+    d = ImageDraw.Draw(im)
+    d.rectangle([x0, y0, x0 + CELL_W - 1, y0 + CELL_H - 1], fill=bg)
+    for size in range(46, 11, -1):
+        f = font(size, "arialbd.ttf")
+        if d.textlength(name, font=f) <= CELL_W * 0.62: break
+    d.text((x0 + CELL_W / 2, y0 + CELL_H / 2 + 1), name, font=f, fill=fg, anchor="mm")
+
+
+BRAND_SIGN = {"cepsa": ((218, 32, 42), (255, 255, 255))}
+
+
 def draw_cell(im, idx, name, catsub):
     if name.strip().upper().startswith("ATU"):
         draw_atu(im, idx); return
+    if catsub.startswith("brand|"):
+        bg, fg = BRAND_SIGN.get(catsub.partition("|")[2], ((40, 40, 44), (255, 255, 255)))
+        draw_brand(im, idx, name, bg, fg); return
     cat, _, sub = catsub.partition("|")
     col, row = idx % COLS, idx // COLS
     x0, y0 = col * CELL_W, row * CELL_H
@@ -266,6 +284,9 @@ def signs_mesh(signs, atlas_path):
     for i, (name, cat, cx, cz, nx, nz, W, y0, *low) in enumerate(signs, start=1):
         c = (cx, cz, nx, nz)
         hh = W * CELL_H / CELL_W                                 # altura según la proporción del atlas
+        if low and low[0] == "fascia":                           # rótulo de marca pegado a un canto (marquesina, tótem): y0 es su borde inferior
+            quad(c, y0, y0 + low[1], W, 0.03, i)
+            continue
         if low and low[0]:                                       # vinilo en las cristaleras: sin marco, a la altura de la puerta
             quad(c, y0 + 1.25, y0 + 1.25 + hh, W, 0.16, i)
             continue
