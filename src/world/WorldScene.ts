@@ -27,6 +27,7 @@ import { Signals } from './signals';
 import { Rain } from './rain';
 import { Police, type PoliceEvent } from './police';
 import { createFacadeAtlas, createMosaicTexture, FACADE_STYLES } from './facades';
+import { hideShopGlass } from './shopGlass';
 import { DeckIndex, type DeckLine } from './decks';
 
 const DEG = Math.PI / 180;
@@ -569,7 +570,7 @@ export class WorldScene {
       this.sliceStart = performance.now();
       for (const m of meshes) {                        // la tesela se procesa por mallas y troceada en el tiempo: ningún tramo bloquea el hilo más de unos milisegundos
         const n = m.name;
-        if (n === 'Detail') lt.detail = m;
+        if (n === 'Detail') { lt.detail = m; hideShopGlass(m.geometry, m.getWorldScale(new THREE.Vector3()).y); }   // sin el cristal opaco que tapaba los escaparates (teselas generadas antes del arreglo del generador)
         await this.srgbToLinearColors(m.geometry.getAttribute('color') as THREE.BufferAttribute | undefined);   // los colores del GLB están en sRGB; Three espera lineal en COLOR_0
         m.receiveShadow = n !== 'Water';
         m.castShadow = n === 'Walls' || n === 'Roofs' || n === 'Castle' || n === 'Landmark' || n === 'Struct';

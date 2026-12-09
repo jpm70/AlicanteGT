@@ -983,7 +983,7 @@ def build_tile(args):
             if L >= 6.0 and levels >= 2 and (hsh % 100) < 50:
                 a0 = 0.9; a1 = L - 0.9; o = 0.07
                 def pt(t, y, d): return (xa + tx_ * t + nx_ * d, y, za + tz_ * t + nz_ * d)
-                det.quad([pt(a0, y0 + 0.25, o), pt(a1, y0 + 0.25, o), pt(a1, y0 + 2.7, o), pt(a0, y0 + 2.7, o)], want, [38, 52, 62, 255])
+                # (sin cristal opaco delante: la fachada ya dibuja el escaparate con su mercancía y un cristal lo tapaba como una capa negra)
                 fc = hexrgb(FRAME[(hsh >> 8) % len(FRAME)])
                 det.quad([pt(a0, y0 + 2.7, o), pt(a1, y0 + 2.7, o), pt(a1, y0 + 3.05, o), pt(a0, y0 + 3.05, o)], want, fc)
                 det.quad([pt(a0 - 0.15, y0 + 0.0, o), pt(a0, y0 + 0.0, o), pt(a0, y0 + 3.05, o), pt(a0 - 0.15, y0 + 3.05, o)], want, fc)
