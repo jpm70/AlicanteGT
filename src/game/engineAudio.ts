@@ -2,6 +2,7 @@
  * 100% Procedural Web Audio V8 sports car engine & tire-screech synthesizer.
  * Zero external audio files; gracefully unlocks on user gesture.
  */
+import type { TramSound } from '../world/trams';
 import { Ambience, Radio } from './ambience';
 
 export class EngineAudioSynth {
@@ -285,6 +286,9 @@ export class EngineAudioSynth {
 
   /** Ambiente (gaviotas, gente, campanas, obras) según la posición local del coche. */
   public ambience(dt: number, x: number, z: number, raining: boolean): void { if (this.enabled) this.amb?.update(dt, x, z, raining); }
+
+  /** Tranvías cercanos: rodar y campana. */
+  public tram(snd: TramSound): void { if (this.enabled) this.amb?.tram(snd); }
 
   /** Cambia de emisora (Costa FM → Ghost Synthwave → Clásica → apagada). Devuelve el nombre o null si se apaga; undefined si no hay audio. */
   public nextStation(): string | null | undefined { return this.enabled ? this.radio?.next() : undefined; }

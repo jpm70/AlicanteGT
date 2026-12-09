@@ -71,6 +71,8 @@ export class Traffic {
   private parked = new Map<string, CarSet[]>();
   private nextUid = 1;
   private busRoutes: BusRoute[] = [];
+  /** Avisa cuando un autobús de línea se detiene en una parada (x, z): sube la gente que esperaba. */
+  onBusStop: ((x: number, z: number) => void) | null = null;
   private busCell: number[] = [];
   private wayRoutes = new Map<number, { i: number; k: number }[]>();
   private busTimer = 0;
@@ -521,7 +523,7 @@ export class Traffic {
         for (const st of r.stops) {
           if (Math.abs(st[0] - a.x) > 9 || Math.abs(st[1] - a.z) > 9 || Math.hypot(st[0] - a.x, st[1] - a.z) > 8) continue;
           const key = `${Math.round(st[0])},${Math.round(st[1])}`;
-          if (a.stopKey !== key) { a.stopKey = key; a.dwell = 6 + this.rnd() * 4; }
+          if (a.stopKey !== key) { a.stopKey = key; a.dwell = 6 + this.rnd() * 4; this.onBusStop?.(st[0], st[1]); }
           break;
         }
       }

@@ -24,6 +24,11 @@ const MAX_PEDS = 320;
 /** Peatón sentado en una terraza (fijo): posición del asiento, hacia dónde mira y aspecto. */
 interface Seated { x: number; z: number; yaw: number; look: Look; lift?: number }
 const WALK_V = 1.35;
+/** Parada (de autobús o andén del TRAM) con gente esperando: huecos donde ponerse y cuántos hay ahora. Al llegar el autobús o el tranvía suben todos y vuelve a llenarse poco a poco. */
+interface Stop { x: number; z: number; tram: boolean; spots: Seated[] | null; max: number; n: number; regen: number; retry: number }
+const STOP_R = 150;
+/** Pseudoaleatorio estable por posición (la misma parada tiene siempre el mismo aspecto). */
+const hash = (x: number, z: number, k = 0) => { const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
 
 /** Peatones por las aceras: siguen las calles de OSM por el lado de la acera, se paran un rato y se apartan del coche. */
 export class Pedestrians {
@@ -59,6 +64,73 @@ export class Pedestrians {
 
   private seated = new Map<string, Seated[]>();
   private beach = new Map<string, Seated[]>();
+  private stops: Stop[] = [];
+
+  /** Paradas de autobús de las líneas reales ([x, z]): la gente se coloca en la acera junto a la calzada cuando la vía ya está cargada. */
+  setBusStops(list: number[][]) {
+    const out: Stop[] = this.stops.filter((st) => st.tram);
+    for (const [x, z] of list) {
+      if (out.some((o) => !o.tram && Math.abs(o.x - x) < 8 && Math.abs(o.z - z) < 8)) continue;    // ida y vuelta de varias líneas comparten parada
+      const max = 1 + Math.floor(hash(x, z) * 4);
+      out.push({ x, z, tram: false, spots: null, max, n: Math.floor(hash(x, z, 1) * (max + 1)), regen: 10 + hash(x, z, 2) * 30, retry: 0 });
+    }
+    this.stops = out;
+  }
+
+  /** Andenes del TRAM: para cada parada, huecos sobre el andén ([x, z, rumbo, altura sobre el terreno]). */
+  setTramStops(list: { x: number; z: number; spots: number[][] }[]) {
+    this.stops = this.stops.filter((st) => !st.tram);
+    for (const { x, z, spots } of list) {
+      const max = Math.min(spots.length, 2 + Math.floor(hash(x, z) * 5));
+      this.stops.push({ x, z, tram: true, max, n: Math.floor(hash(x, z, 1) * (max + 1)), regen: 10 + hash(x, z, 2) * 30, retry: 0,
+        spots: spots.slice(0, max).map(([sx, sz, yaw, lift]) => ({ x: sx, z: sz, yaw, lift, look: this.standing() })) });
+    }
+  }
+
+  /** Ha parado un autobús o un tranvía en (x, z): sube la gente que esperaba. */
+  board(x: number, z: number, r = 14) {
+    for (const st of this.stops) if (st.n > 0 && Math.abs(st.x - x) < r && Math.abs(st.z - z) < r) { st.n = 0; st.regen = 25 + Math.random() * 35; }
+  }
+
+  private standing(): Look {
+    const lk = randomLook();
+    lk.flags &= ~(1 << F.SEATED);
+    return lk;
+  }
+
+  /** Coloca la gente de una parada de autobús en la acera, a un lado de la vía más cercana y mirando a la calzada. false si aún no hay vía cargada. */
+  private placeBusStop(st: Stop): boolean {
+    let best = 15, px = 0, pz = 0, tx = 0, tz = 0, hw = 0;
+    for (const w of this.traffic.graph().ways) {
+      const p = w.pts;
+      for (let i = 0; i < p.length - 1; i++) {
+        const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
+        if (Math.min(ax, bx) > st.x + 20 || Math.max(ax, bx) < st.x - 20 || Math.min(az, bz) > st.z + 20 || Math.max(az, bz) < st.z - 20) continue;
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+        if (l2 < 0.25) continue;
+        const t = Math.max(0, Math.min(1, ((st.x - ax) * dx + (st.z - az) * dz) / l2));
+        const qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(st.x - qx, st.z - qz);
+        if (d < best) { best = d; px = qx; pz = qz; const l = Math.sqrt(l2); tx = dx / l; tz = dz / l; hw = w.w / 2; }
+      }
+    }
+    if (best >= 15) return false;
+    let nx = -tz, nz = tx;                                                     // lado de la vía en el que está la parada
+    if ((st.x - px) * nx + (st.z - pz) * nz < 0) { nx = -nx; nz = -nz; }
+    const spots: Seated[] = [];
+    for (let k = 0; k < 6 && spots.length < st.max; k++) {
+      const along = (hash(st.x, st.z, 10 + k) - 0.5) * 6, off = hw + 1.0 + hash(st.x, st.z, 20 + k) * 1.4;
+      const x = px + tx * along + nx * off, z = pz + tz * along + nz * off;
+      if (!this.walkable(x, z) || spots.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 0.8 * 0.8)) continue;
+      // unos miran a la calzada; otros, calle arriba o abajo por si viene el autobús
+      const sg = hash(st.x, st.z, 40 + k) < 0.5 ? 1 : -1;
+      const yaw = hash(st.x, st.z, 30 + k) < 0.35 ? Math.atan2(tx * sg, tz * sg) : Math.atan2(-nx, -nz) + (hash(st.x, st.z, 50 + k) - 0.5) * 0.7;
+      spots.push({ x, z, yaw, look: this.standing() });
+    }
+    st.spots = spots;
+    st.max = spots.length;
+    st.n = Math.min(st.n, st.max);
+    return true;
+  }
 
   /** Bañistas de la tesela: [x, z, yaw, tipo] (tipo 0 = tumbado en tumbona, 1 = de pie en la arena). */
   addBeach(key: string, list: number[][]) {
@@ -274,6 +346,26 @@ export class Pedestrians {
       this.inst.aMisc.setXYZW(i, lk.acc, lk.flags, p.phase, p.v / 1.2);
     }
     let total = n;
+    let resolved = 0;
+    for (const st of this.stops) {                                   // gente esperando en las paradas cercanas
+      if ((st.x - px) ** 2 + (st.z - pz) ** 2 > STOP_R * STOP_R) continue;
+      if (!st.spots) {
+        st.retry -= dt;
+        if (st.retry > 0 || resolved >= 2) continue;
+        resolved++;
+        if (!this.placeBusStop(st)) { st.retry = 2; continue; }
+      }
+      if (st.n < st.max) { st.regen -= dt; if (st.regen <= 0) { st.n++; st.regen = 12 + Math.random() * 25; } }
+      for (let k = 0; k < st.n && total < MAX_PEDS; k++) {
+        const s = st.spots![k], lk = s.look;
+        this.tmpQ.setFromAxisAngle(this.ay, s.yaw);
+        this.tmpM.compose(this.tmpV.set(s.x, heightAt(s.x, s.z) + 0.02 + (s.lift ?? 0), s.z), this.tmpQ, this.tmpS.set(lk.scale[0], lk.scale[1], lk.scale[2]));
+        this.mesh.setMatrixAt(total, this.tmpM);
+        this.inst.aLook.setXYZW(total, lk.shirt, lk.pants, lk.skin, lk.hair);
+        this.inst.aMisc.setXYZW(total, lk.acc, lk.flags, k * 1.7, 0);
+        total++;
+      }
+    }
     for (const list of this.seated.values()) {                      // gente sentada en las terrazas cercanas
       for (const s of list) {
         if (total >= MAX_PEDS) break;
