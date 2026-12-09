@@ -28,7 +28,11 @@ function plaster(c: Ctx, x: number, y: number, r: () => number) {
   }
 }
 
+/** Rectángulos de cristal en coordenadas del atlas: sirven para marcar el vidrio «limpio» (sin marcos ni persianas pintados encima) y su posición dentro del hueco. */
+let GLASS_RECTS: [number, number, number, number][] = [];
+
 function glass(c: Ctx, m: Ctx, x: number, y: number, w: number, h: number) {
+  const tr = c.getTransform(); GLASS_RECTS.push([Math.round(tr.e + x), Math.round(tr.f + y), w, h]);
   const g = c.createLinearGradient(x, y, x, y + h);
   g.addColorStop(0, '#5a6b82');
   g.addColorStop(1, '#27313f');
@@ -554,6 +558,7 @@ export function createFacadeAtlas(): { map: THREE.CanvasTexture; mask: THREE.Can
   mc.width = W; mc.height = H;
   const c = cc.getContext('2d')!, m = mc.getContext('2d')!;
   const r = rng(20251125);
+  GLASS_RECTS = [];
   for (let s = 0; s < FACADE_STYLES; s++) {
     drawCell(s, false, c, m, s * CELL, 0, r); // fila superior del canvas = planta tipo
     drawCell(s, true, c, m, s * CELL, CELL, r); // fila inferior = planta baja
@@ -567,7 +572,31 @@ export function createFacadeAtlas(): { map: THREE.CanvasTexture; mask: THREE.Can
     t.minFilter = THREE.LinearMipmapLinearFilter;
     return t;
   };
-  return { map: mk(cc, true), mask: mk(mc, false), height: buildHeightMap(mc) };
+  // canal azul de la máscara = vidrio limpio (el color pintado coincide con el degradado del cristal): ahí el shader dibuja la habitación de detrás
+  const cd = c.getImageData(0, 0, W, H).data, md = m.getImageData(0, 0, W, H);
+  const top = [0x5a, 0x6b, 0x82], bot = [0x27, 0x31, 0x3f];
+  for (const [x, y, w, h] of GLASS_RECTS) {
+    for (let py = y; py < y + h; py++) {
+      const k = (py + 0.5 - y) / h, ex = top.map((v, i) => v + (bot[i] - v) * k);
+      for (let px = x; px < x + w; px++) {
+        const i = (py * W + px) * 4;
+        const pure = Math.abs(cd[i] - ex[0]) < 12 && Math.abs(cd[i + 1] - ex[1]) < 12 && Math.abs(cd[i + 2] - ex[2]) < 12;
+        md.data[i + 2] = pure ? 255 : 0;
+      }
+    }
+  }
+  m.putImageData(md, 0, 0);
+  const height = buildHeightMap(mc);
+  // canales verde y azul del relieve = posición dentro del hueco de cristal (v hacia arriba, u hacia la derecha), para persianas y cortinas
+  const hcv = height.image as HTMLCanvasElement, hctx = hcv.getContext('2d')!, hd = hctx.getImageData(0, 0, W, H);
+  for (const [x, y, w, h] of GLASS_RECTS) {
+    for (let py = y; py < y + h; py++) for (let px = x; px < x + w; px++) {
+      const i = (py * W + px) * 4;
+      hd.data[i + 1] = Math.round(255 * (1 - (py + 0.5 - y) / h)); hd.data[i + 2] = Math.round(255 * ((px + 0.5 - x) / w));
+    }
+  }
+  hctx.putImageData(hd, 0, 0);
+  return { map: mk(cc, true), mask: mk(mc, false), height };
 }
 
 /** Mosaico ondulado de la Explanada (rojo, negro y crema). UV: u = a lo largo del paseo, v = a lo ancho (9 m por tile). */

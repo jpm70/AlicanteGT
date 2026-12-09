@@ -55,7 +55,7 @@ LM_STATION = 20987191                      # Alacant Terminal (estación de tren
 LM_TEATRO, LM_CARB = 264946784, 9210535760   # Teatro Principal y Casa Carbonell
 LM_MARQ, LM_REGATAS = 22749867, 33204932      # MARQ (Museo Arqueológico) y Real Club de Regatas
 LM_FAZ, LM_FAZ_TORRE = 33198075, 43375192      # Real Monasterio de la Santa Faz y su torre
-LM_COL_NEW = {LM_TEATRO: 0xe6d8b6, LM_CARB: 0xf3efe4, LM_MARQ: 0xe9d9bb, LM_REGATAS: 0xe8c48a, LM_FAZ: 0xdcc690, LM_FAZ_TORRE: 0xdcc690}
+LM_COL_NEW = {LM_TEATRO: 0xe6d8b6, LM_CARB: 0xf3efe4, LM_MARQ: 0xe4c898, LM_REGATAS: 0xe8c48a, LM_FAZ: 0xdcc690, LM_FAZ_TORRE: 0xdcc690}
 LM_CHURCH = {22736202: 0xe6d9b8, 80695443: 0xe8dcc0, 33198270: 0xe9dcc0, 23904415: 0xe6dcc3, 86300369: 0xfaf8f2, 74336063: 0xe9dcc0}
 LM_COL[LM_STATION] = 0xe9d6a8
 LM_COL.update(LM_CHURCH)
@@ -84,6 +84,7 @@ ISLETA_PIR = [(2991.3, -2211.6), (2990.3, -2216.1), (2994.9, -2217.1), (2995.8, 
 ISLETA_FONT = [(2982.4, -2197.5), (2985.0, -2193.7), (2988.6, -2190.3), (2992.0, -2188.6), (2996.6, -2187.7), (3000.0, -2187.8), (3004.2, -2189.7), (3006.8, -2192.6),
                (3008.2, -2195.6), (3009.3, -2199.7), (3009.8, -2202.2), (3010.1, -2204.4), (3005.1, -2206.1), (2998.3, -2206.6), (2992.8, -2205.1), (2986.9, -2201.8)]   # fuente (OSM 1112064183)
 ISLETA_DELFIN = (2984.0, -2208.0)
+TALA_ID = 43017825                                         # Torre Alacant (Albufereta, 16 plantas): bloque blanco con terrazas y toldos amarillos (foto del usuario)
 REP_ID = 265832868                                         # «Representantes» (C. Alcalde Alfonso de Rojas, junto a la Plaza de Toros): torre blanca de 25 plantas con bandas de terrazas
 LM_TOURIST, LM_SAMOA, LM_OLD = 1025678113, 119312919, 156841467            # Oficina de turismo, Samoa (cafe del puerto) y edificio antiguo amarillo frente al kiosco Peret
 LM_COL[LM_TOURIST] = 0xcfd2d4; LM_COL[LM_SAMOA] = 0xf1f1ec; LM_COL[LM_OLD] = 0xe3c27a
@@ -2070,6 +2071,36 @@ def build_tile(args):
         m.apply_translation([dx_, gd + 2.1, dz_]); V_ = np.asarray(m.vertices); lm_parts.append((V_, np.asarray(m.faces), np.tile(hexrgb(0x6f7d86), (len(V_), 1))))
         lm_obst.append({"id": -5, "h": 1, "p": [[round(x_, 2), round(z_, 2)] for x_, z_ in fp.buffer(0.6).exterior.coords]})
         lm_obst.append({"id": -5, "h": 3, "p": [[round(x_, 2), round(z_, 2)] for x_, z_ in pir.buffer(0.5).exterior.coords]})
+    # --- Torre Alacant: forjados blancos volados en cada planta y toldos amarillos en la mayoría de las terrazas (unos bajados, otros recogidos) ---
+    tal = [c for c in collid if c["id"] == TALA_ID and c["h"] > 30]
+    if tal:
+        T_ = unary_union([Polygon(c["p"]).buffer(0.2) for c in tal]).buffer(-0.2)
+        T_ = max(getattr(T_, "geoms", [T_]), key=lambda q: q.area)
+        H_ = max(c["h"] for c in tal); gT = float(hf(T_.centroid.x, T_.centroid.y)); white = hexrgb(0xf6f4ee); yel = hexrgb(0xf2c230); yel2 = hexrgb(0xe0a91c)
+        ring = T_.buffer(1.1, join_style=2).difference(T_.buffer(-0.1, join_style=2))
+        nfl = int((H_ - 1.0) // 3.1)
+        for k in range(1, nfl + 1):
+            for q in getattr(ring, "geoms", [ring]):
+                if q.is_empty or q.area < 0.5: continue
+                m = trimesh.creation.extrude_polygon(q, 0.28); V_ = np.asarray(m.vertices)[:, [0, 2, 1]] + [0, gT + k * 3.1 - 0.28, 0]
+                lm_parts.append((V_, np.asarray(m.faces)[:, ::-1], np.tile(white, (len(V_), 1))))
+        ex_ = list(T_.exterior.coords)
+        for i_ in range(len(ex_) - 1):
+            (ax, az), (bx, bz) = ex_[i_], ex_[i_ + 1]; L_ = math.hypot(bx - ax, bz - az)
+            if L_ < 5: continue
+            ux, uz = (bx - ax) / L_, (bz - az) / L_; nx_, nz_ = uz, -ux
+            if T_.contains(Point((ax + bx) / 2 + nx_ * 1.5, (az + bz) / 2 + nz_ * 1.5)): nx_, nz_ = -nx_, -nz_
+            nb = max(1, int(L_ // 3.4)); ang_ = -math.atan2(uz, ux)
+            for kk in range(1, nfl):
+                yb = gT + kk * 3.1
+                for j_ in range(nb):
+                    hsh = int(hashlib.md5(f"tal{i_}_{kk}_{j_}".encode()).hexdigest()[:4], 16) % 100
+                    if hsh < 25: continue                                                                         # sin toldo
+                    t_ = (j_ + 0.5) * L_ / nb; drop = 1.9 if hsh < 70 else 0.45                                     # bajado o recogido
+                    px_, pz_ = ax + ux * t_ + nx_ * 0.95, az + uz * t_ + nz_ * 0.95
+                    col_ = yel if hsh % 2 else yel2
+                    lm_parts.append(box_at(px_, pz_, yb + 3.1 - 0.28 - drop, yb + 3.1 - 0.28, L_ / nb - 0.35, 0.1, ang_, col_))
+                    lm_parts.append(box_at(px_ - nx_ * 0.45, pz_ - nz_ * 0.45, yb + 3.1 - 0.42, yb + 3.1 - 0.3, L_ / nb - 0.35, 0.9, ang_, col_))   # caja del toldo
     # --- «Representantes»: torre blanca con bandas horizontales de terrazas en cada planta, algunos toldos naranjas y la antena roja en la azotea ---
     rep = [c for c in collid if c["id"] == REP_ID and c["h"] > 60]
     if rep:
@@ -3859,7 +3890,7 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
     elif eid == LM_MARQ:
         # MARQ (antiguo Hospital Provincial, 1930): sillería crema, dos torres cuadradas con loggia de arcos y balaustrada, pórtico de cuatro columnas con escalinata,
         # balcón sobre el pórtico y panel de azulejo (referencia: fotos libres de Wikimedia Commons, dominio público).
-        cream = hexrgb(0xe9d9bb); lite = hexrgb(0xf3ead2); dark = hexrgb(0x3c4046); stone = hexrgb(0xcdb98f); roofc = hexrgb(0x3f3a36); tile = hexrgb(0x5b7fb5)
+        cream = hexrgb(0xe4c898); lite = hexrgb(0xf3e6c8); dark = hexrgb(0x3c4046); stone = hexrgb(0xcdb98f); roofc = hexrgb(0x3f3a36); tile = hexrgb(0x5b7fb5)
         wall_slab(poly, ytop, cream, lm_parts)
         edges = edge_list(poly)
         for e in edges:
@@ -3868,32 +3899,36 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
             lm_parts.append(box_at(e[3][0] + e[6] * 0.4, e[3][1] + e[7] * 0.4, ytop - 1.2, ytop - 0.3, e[0] + 0.4, 0.8, ang, lite))                    # cornisa
             lm_parts.append(box_at(e[3][0] + e[6] * 0.3, e[3][1] + e[7] * 0.3, ytop - 0.3, ytop + 0.7, e[0], 0.25, ang, lite))                          # balaustrada
             window_rows(lm_parts, e, ytop, [(2.4, 3.4, 1.4, False), (7.4, 3.0, 1.3, False)], 4.2, dark, frame=lite, margin=3.0)
-        fe = front_edge_of(poly, road_lines, min_len=15.0, near=140.0)
-        if fe:
-            a_, b_, mid, dx, dz, nx, nz = fe; L_ = math.hypot(b_[0] - a_[0], b_[1] - a_[1]); ang = -math.atan2(dz, dx); gg = float(hf(mid[0], mid[1]))
-            def at(t, off): return mid[0] + dx * t + nx * off, mid[1] + dz * t + nz * off
-            for sg in (-1, 1):                                                                                               # torres de esquina con loggia de tres arcos
-                tx_, tz_ = at(sg * min(L_ / 2 - 5.0, 20.0), 1.5)
-                lm_parts.append(box_at(tx_, tz_, gg - 0.3, ytop + 8.0, 7.0, 7.0, ang, cream))
-                lm_parts.append(box_at(tx_, tz_, ytop + 8.0, ytop + 8.7, 7.8, 7.8, ang, lite))
-                lm_parts.append(box_at(tx_ + nx * 0.2, tz_ + nz * 0.2, ytop + 8.7, ytop + 11.4, 6.4, 6.4, ang, cream))
-                for q in (-1.8, 0.0, 1.8):
-                    px, pz = tx_ + dx * q + nx * 3.45, tz_ + dz * q + nz * 3.45
-                    lm_parts.append(box_at(px, pz, ytop + 9.1, ytop + 11.0, 1.1, 0.25, ang, dark))
-                lm_parts.append(box_at(tx_ + nx * 0.2, tz_ + nz * 0.2, ytop + 11.4, ytop + 12.4, 7.0, 7.0, ang, lite))
-                for cx_, cz_ in ((-3.3, -3.3), (3.3, -3.3), (3.3, 3.3), (-3.3, 3.3)):
-                    lm_parts.append(pyramid_at(tx_ + dx * cx_ + nx * cz_, tz_ + dz * cx_ + nz * cz_, ytop + 12.4, 0.4, 1.2, lite, ang))
-            px, pz = at(0, 2.5); lm_parts.append(box_at(px, pz, gg - 0.3, ytop + 1.0, 14.0, 5.0, ang, cream))                # cuerpo central
-            px, pz = at(0, 5.6); lm_parts.append(box_at(px, pz, ytop - 4.4, ytop - 3.6, 15.0, 1.6, ang, lite))               # entablamento del pórtico
-            for q in (-5.0, -1.7, 1.7, 5.0):
-                px, pz = at(q, 5.4); lm_parts.append(cyl_at(px, pz, gg - 0.1, ytop - 4.4, 0.55, lite, 12))                    # cuatro columnas
-            px, pz = at(0, 2.9); lm_parts.append(box_at(px, pz, gg - 0.3, gg + 5.6, 9.0, 0.3, ang, dark))                    # acceso
-            px, pz = at(0, 5.6); lm_parts.append(box_at(px, pz, ytop - 3.6, ytop - 2.4, 15.0, 0.5, ang, lite))               # balcón corrido
-            px, pz = at(0, 4.6); lm_parts.append(box_at(px, pz, ytop + 1.0, ytop + 4.2, 3.4, 1.2, ang, lite))                # remate central
-            px, pz = at(0, 5.3); lm_parts.append(box_at(px, pz, ytop + 1.4, ytop + 3.6, 2.2, 0.2, ang, tile))               # panel de azulejo
-            px, pz = at(0, 4.6); lm_parts.append(box_at(px, pz, ytop + 4.2, ytop + 4.9, 3.8, 1.6, ang, roofc))                # tejadillo oscuro
-            for si in range(5):
-                px, pz = at(0, 8.4 + (4 - si) * 0.6); lm_parts.append(box_at(px, pz, gg - 0.3, gg + 0.2 * (si + 1), 11.0, 0.7, ang, stone))
+        # fachada principal hacia la plaza del Doctor Gómez Ulla: en OSM es el cuerpo que sobresale ~6 m entre dos torres de ~5 m que salen ~8 m
+        dx, dz = 0.686, 0.728; nx, nz = -0.728, 0.686; mid = (488.53, -1175.36); ang = -math.atan2(dz, dx); gg = float(hf(mid[0] + nx * 6, mid[1] + nz * 6))
+        def at(t, off): return mid[0] + dx * t + nx * off, mid[1] + dz * t + nz * off
+        for sg in (-1, 1):                                                                                                   # torres con loggia de tres arcos y pináculos
+            tx_, tz_ = at(sg * 8.35, 3.9)
+            lm_parts.append(box_at(tx_, tz_, gg - 0.3, ytop + 7.0, 5.4, 8.4, ang, cream))
+            lm_parts.append(box_at(tx_, tz_, ytop + 7.0, ytop + 7.6, 6.0, 9.0, ang, lite))
+            lm_parts.append(box_at(tx_, tz_, ytop + 7.6, ytop + 10.6, 5.0, 8.0, ang, cream))
+            for q in (-1.5, 0.0, 1.5):
+                px, pz = at(sg * 8.35 + q, 7.95)
+                lm_parts.append(box_at(px, pz, ytop + 8.0, ytop + 10.0, 0.95, 0.25, ang, dark))
+                lm_parts.append(cyl_at(px + nx * 0.05, pz + nz * 0.05, ytop + 9.9, ytop + 10.2, 0.47, lite, 10))
+            for y0_ in (gg + 4.5, gg + 8.3, gg + 12.0):                                                                     # ventanas de la torre hacia la plaza
+                px, pz = at(sg * 8.35, 8.13); lm_parts.append(box_at(px, pz, y0_, y0_ + 2.2, 1.3, 0.2, ang, dark))
+                lm_parts.append(box_at(px, pz, y0_ + 2.2, y0_ + 2.5, 1.9, 0.35, ang, lite))
+            lm_parts.append(box_at(tx_, tz_, ytop + 10.6, ytop + 11.5, 5.6, 8.6, ang, lite))
+            for cx_, cz_ in ((-2.5, -4.0), (2.5, -4.0), (2.5, 4.0), (-2.5, 4.0)):
+                lm_parts.append(pyramid_at(tx_ + dx * cx_ + nx * cz_, tz_ + dz * cx_ + nz * cz_, ytop + 11.5, 0.35, 1.3, lite, ang))
+        px, pz = at(0, 7.6); lm_parts.append(box_at(px, pz, gg + 6.0, gg + 6.9, 7.8, 3.4, ang, lite))                       # entablamento del pórtico
+        for q in (-2.6, 2.6):
+            px, pz = at(q, 8.6); lm_parts.append(cyl_at(px, pz, gg - 0.1, gg + 6.0, 0.42, lite, 12))                         # dos columnas
+            px, pz = at(q, 6.4); lm_parts.append(box_at(px, pz, gg - 0.1, gg + 6.0, 0.8, 0.5, ang, lite))                   # pilastras
+        px, pz = at(0, 6.08); lm_parts.append(box_at(px, pz, gg - 0.3, gg + 4.6, 3.4, 0.2, ang, dark))                      # puerta
+        px, pz = at(0, 8.9); lm_parts.append(box_at(px, pz, gg + 6.9, gg + 7.9, 8.0, 0.25, ang, lite))                       # balcón sobre el pórtico
+        px, pz = at(0, 6.15); lm_parts.append(box_at(px, pz, gg + 8.2, gg + 10.8, 2.6, 0.15, ang, tile))                    # panel de azulejo
+        px, pz = at(0, 6.2); lm_parts.append(box_at(px, pz, gg + 8.0, gg + 8.2, 3.0, 0.3, ang, lite))
+        px, pz = at(0, 4.0); lm_parts.append(box_at(px, pz, ytop - 0.3, ytop + 2.6, 5.0, 4.4, ang, cream))                   # remate central
+        px, pz = at(0, 4.0); lm_parts.append(box_at(px, pz, ytop + 2.6, ytop + 3.2, 5.6, 5.0, ang, lite))
+        for si in range(6):                                                                                                  # escalinata hacia la plaza
+            px, pz = at(0, 9.8 + (5 - si) * 0.55); lm_parts.append(box_at(px, pz, gg - 0.4, gg + 0.17 * (si + 1), 10.0, 0.6, ang, stone))
     elif eid == LM_REGATAS:
         # Real Club de Regatas (1889): muro amarillo albero con grandes huecos en arco enmarcados en blanco, sillares en las esquinas y balaustrada de óculos.
         ochre = hexrgb(0xe8c48a); white = hexrgb(0xf4efe4); stone = hexrgb(0xd9c9a4); dark = hexrgb(0x2f3438)

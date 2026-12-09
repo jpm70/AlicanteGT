@@ -480,6 +480,15 @@ export class WorldScene {
           void main(){ float y = vDir.y; float h = clamp(y, 0.0, 1.0);
             vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.28, h)); c = mix(c, uZenith, smoothstep(0.22, 0.9, h));
             c = mix(c, uGround, smoothstep(0.0, -0.25, y));
+            // silueta de ciudad en el horizonte (solo para los reflejos): bloques de altura variable con hileras de ventanas
+            float az = atan(vDir.z, vDir.x) * 38.0; float kb = floor(az); float hb = fract(sin(kb * 91.7) * 43758.5);
+            float top = 0.025 + 0.11 * hb * hb + (fract(sin(kb * 17.3) * 9631.7) < 0.12 ? 0.12 : 0.0);
+            if (y > -0.02 && y < top) {
+              vec3 bc = mix(vec3(0.78, 0.74, 0.68), vec3(0.62, 0.64, 0.66), fract(hb * 7.0)) * (0.35 + 0.65 * dot(uHorizon, vec3(0.3, 0.59, 0.11)));
+              float wv = step(0.55, fract(y * 260.0)) * step(0.35, fract(az * 6.0));
+              bc *= 1.0 - 0.35 * wv;
+              c = mix(c, bc, smoothstep(top, top - 0.004, y));
+            }
             c += pow(max(dot(normalize(vDir), uSun), 0.0), 300.0) * uSunI + pow(max(dot(normalize(vDir), uSun), 0.0), 12.0) * uSunI * 0.04;
             gl_FragColor = vec4(c, 1.0); }`,
       })
@@ -1094,7 +1103,59 @@ export class WorldScene {
           vec3 wcol = hK < 0.62 ? vec3(1.0, 0.72, 0.38) : hK < 0.84 ? vec3(1.0, 0.88, 0.66) : hK < 0.94 ? vec3(0.62, 0.78, 1.0) : vec3(0.75, 1.0, 0.85);
           float tv = (hK >= 0.84 && hK < 0.94) ? 0.78 + 0.22 * sin(uTime * 8.0 + hB * 60.0) : 1.0;
           float bright = (0.32 + 0.62 * hB) * tv * mix(0.85, 0.8, shop);
-          totalEmissiveRadiance += win * lit * uNight * wcol * bright * mix(1.0, 0.3 + 0.55 * dot(fac.rgb, vec3(0.3, 0.59, 0.11)), shop);   // en los escaparates, la luz de noche respeta los colores de la mercancía
+          // habitación detrás del cristal limpio (mapeo interior): fondo, paredes, suelo y techo en perspectiva, con muebles, persianas y cortinas distintas en cada ventana
+          vec3 ip = -vViewPosition;
+          vec3 ie1 = dFdx(ip), ie2 = dFdy(ip);
+          vec3 iN0 = normalize(cross(ie1, ie2));
+          vec2 ic1 = dFdx(cuv), ic2 = dFdy(cuv);
+          vec3 iT = cross(ie2, iN0) * ic1.x + cross(iN0, ie1) * ic2.x, iB = cross(ie2, iN0) * ic1.y + cross(iN0, ie1) * ic2.y;
+          float gp = textureGrad(uMask, auv, gx, gy).b * (1.0 - shop) * (1.0 - uLow);
+          vec3 roomC = vec3(0.0);
+          if (gp > 0.003) {
+            vec3 iN = dot(iN0, vViewPosition) < 0.0 ? -iN0 : iN0;                                   // hacia la cámara
+            iT = normalize(iT); iB = normalize(iB);
+            vec3 d = normalize(ip);
+            vec3 rd = vec3(dot(d, iT) / 3.2, dot(d, iB) / 3.1, max(dot(d, -iN), 0.03) / 4.5);         // celda de 3,2 × 3,1 m y 4,5 m de fondo
+            rd.x = abs(rd.x) < 1e-4 ? 1e-4 : rd.x; rd.y = abs(rd.y) < 1e-4 ? 1e-4 : rd.y;
+            vec3 p0 = vec3(fc, 0.0);
+            float tx = ((rd.x > 0.0 ? 1.0 : 0.0) - p0.x) / rd.x, ty = ((rd.y > 0.0 ? 1.0 : 0.0) - p0.y) / rd.y, tz = 1.0 / rd.z;
+            float t = min(tz, min(tx, ty));
+            vec3 hp = p0 + rd * t;
+            float hW = h21(wc + 3.3), hF = h21(wc + 8.7), hU = h21(wc + 12.9), hP = h21(wc + 27.1);
+            vec3 wallC = hW < 0.3 ? vec3(0.93, 0.91, 0.86) : hW < 0.5 ? vec3(0.84, 0.83, 0.80) : hW < 0.64 ? vec3(0.78, 0.85, 0.88) : hW < 0.8 ? vec3(0.92, 0.84, 0.70) : hW < 0.9 ? vec3(0.80, 0.87, 0.76) : vec3(0.95, 0.78, 0.70);
+            vec3 floorC = hF < 0.5 ? vec3(0.46, 0.30, 0.18) : hF < 0.8 ? vec3(0.76, 0.72, 0.64) : vec3(0.56, 0.54, 0.52);
+            if (t == tz) {                                                                               // pared del fondo: mueble bajo, cuadro y puerta
+              roomC = wallC * 0.8;
+              if (hU < 0.55 && hp.y < 0.3 && abs(hp.x - (0.3 + 0.4 * hP)) < 0.22 + 0.12 * hU) roomC = hU < 0.25 ? vec3(0.32, 0.22, 0.15) : hU < 0.4 ? vec3(0.55, 0.57, 0.6) : vec3(0.25, 0.3, 0.42);
+              else if (hP < 0.6 && abs(hp.y - 0.58) < 0.1 && abs(hp.x - (0.25 + 0.5 * hU)) < 0.12) roomC = hP < 0.2 ? vec3(0.75, 0.35, 0.2) : hP < 0.4 ? vec3(0.25, 0.45, 0.6) : vec3(0.85, 0.8, 0.55);
+              else if (hP > 0.75 && hp.y < 0.68 && abs(hp.x - (hU < 0.5 ? 0.12 : 0.88)) < 0.1) roomC = vec3(0.42, 0.3, 0.2);
+            } else if (t == tx) {                                                                        // paredes laterales, una más en sombra que la otra
+              roomC = wallC * (rd.x > 0.0 ? 0.62 : 0.72);
+              if (hU > 0.6 && hp.y < 0.36 && hp.z > 0.25 && hp.z < 0.7) roomC = vec3(0.3, 0.26, 0.24);   // sofá o cama contra la pared
+            } else if (rd.y < 0.0) {                                                                     // suelo con algo de veta
+              roomC = floorC * (0.55 + 0.08 * sin(hp.x * 40.0 + hF * 9.0));
+            } else {                                                                                     // techo, con la lámpara en el centro
+              roomC = vec3(0.92, 0.91, 0.88) * 0.78;
+              if (length(vec2(hp.x - 0.5, hp.z - 0.5)) < 0.06) roomC = vec3(1.0, 0.96, 0.86);
+            }
+            roomC *= mix(1.0, 0.3, clamp(hp.z, 0.0, 1.0));                                              // la luz del día entra por la ventana y se pierde hacia el fondo
+            vec2 gq = textureGrad(uHeight, auv, gx, gy).gb;                                              // posición dentro del hueco: v hacia arriba, u a lo ancho
+            float hBl = h21(wc + 31.7);
+            if (hBl < 0.32) {                                                                            // persiana veneciana bajada a medias
+              float cov = 0.15 + 0.7 * h21(wc + 33.3);
+              if (gq.x > 1.0 - cov) roomC = vec3(0.86, 0.83, 0.76) * (0.82 + 0.18 * step(0.3, fract(gq.x * 38.0)));
+            } else if (hBl < 0.58) {                                                                     // cortinas recogidas a los lados, algo translúcidas
+              float cw = 0.14 + 0.2 * h21(wc + 35.1);
+              vec3 cc = h21(wc + 36.6) < 0.6 ? vec3(0.94, 0.92, 0.86) : h21(wc + 36.6) < 0.8 ? vec3(0.78, 0.66, 0.5) : vec3(0.55, 0.62, 0.7);
+              float side = min(gq.y, 1.0 - gq.y);
+              if (side < cw) roomC = mix(roomC, cc * (0.8 + 0.2 * sin(gq.y * 90.0)), 0.85);
+              else if (h21(wc + 38.2) < 0.5) roomC = mix(roomC, vec3(0.95, 0.94, 0.9), 0.45);             // visillo
+            }
+          }
+          vec3 nightW = win * lit * uNight * wcol * bright * mix(1.0, 0.3 + 0.55 * dot(fac.rgb, vec3(0.3, 0.59, 0.11)), shop);   // en los escaparates, la luz de noche respeta los colores de la mercancía
+          totalEmissiveRadiance += mix(nightW, lit * uNight * wcol * bright * roomC * 2.4, gp);              // de noche solo se ve por dentro lo que tiene la luz encendida
+          totalEmissiveRadiance += gp * roomC * vec3(0.92, 0.97, 0.98) * (1.0 - uNight) * 0.12;                                      // de día, la habitación iluminada por la luz que entra
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.014, 0.016), gp);                          // el vidrio no tiene color propio: solo deja ver y refleja   // en los escaparates, la luz de noche respeta los colores de la mercancía
           // rótulos y toldos de tiendas (canal verde de la máscara): colores de marca por local y alguno apagado
           float sgn = clamp(textureGrad(uMask, auv, gx, gy).g - win, 0.0, 1.0);
           float sk = h21(wc + 5.5), son = step(0.18, h21(wc + 9.1));
@@ -1103,12 +1164,16 @@ export class WorldScene {
         `)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = mix(roughnessFactor, mix(0.55, 0.98, wa.a), wW);
-          roughnessFactor = mix(roughnessFactor, 0.07 + 0.06 * hB, win * 0.92);                                    // cristal: pulido, refleja el cielo (entorno) y el brillo del sol`)
+          roughnessFactor = mix(roughnessFactor, 0.07 + 0.06 * hB, win * 0.92);
+          roughnessFactor = mix(roughnessFactor, 0.035, gp);                                    // cristal: pulido, refleja el cielo (entorno) y el brillo del sol`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-          metalnessFactor = mix(metalnessFactor, 0.62, win * 0.85 * (0.75 + 0.25 * shop));                         // la reflexión del cristal se tiñe con el color del vidrio`)
+          metalnessFactor = mix(metalnessFactor, 0.62, win * 0.85 * (0.75 + 0.25 * shop));
+          metalnessFactor = mix(metalnessFactor, 0.0, gp);                                                   // vidrio dieléctrico: casi transparente de frente, espejo de lado (Fresnel)                         // la reflexión del cristal se tiñe con el color del vidrio`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           normal = reliefNormal(-vViewPosition, normal, dRelief, faceDirection);
-          if (wW > 0.001) normal = wallNormal(-vViewPosition, normal, wuv, wtn);`);
+          if (wW > 0.001) normal = wallNormal(-vViewPosition, normal, wuv, wtn);`)
+        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+          radiance *= 1.0 + gp * ((stl == 1.0 || stl == 6.0) ? 4.5 : 2.2);                                   // doble acristalamiento y vidrio con capa: refleja más que un vidrio simple (más aún en los edificios modernos)`);
     };
     return mat;
   }
