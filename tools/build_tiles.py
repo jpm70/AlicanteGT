@@ -3328,7 +3328,7 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
     elif eid == LM_MELIA:
         # Hotel Meliá Alicante (fotos del usuario): bloque largo crema de 8 plantas con cintas de ventanas turquesa y balcones corridos, torre escalonada en el extremo del Postiguet
         # y rótulo en la cubierta.
-        cream = hexrgb(0xe9e1cf); teal = hexrgb(0x3f9fae); slab = hexrgb(0xf3eee2); graye = hexrgb(0x8c8f94)
+        cream = hexrgb(0xe9e1cf); teal = hexrgb(0x5a4a42); slab = hexrgb(0xf3eee2); graye = hexrgb(0x8c8f94)
         wall_slab(poly, ytop, cream, lm_parts)
         for e in edge_list(poly):
             L = e[0]
