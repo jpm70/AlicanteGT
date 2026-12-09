@@ -8,6 +8,8 @@ export interface DeckSeg { tile: string; ax: number; az: number; ao: number; bx:
 export interface DeckLine { w: number; p: [number, number, number][] }
 
 export const DECK_CELL = 30;
+/** Profundidad (m) a partir de la cual el túnel va cubierto (como `OPEN_LIMIT` de tools/world_decks.py). */
+export const OPEN_LIMIT = 5.6;
 
 export class DeckIndex {
   readonly cells = new Map<string, DeckSeg[]>();
@@ -33,6 +35,26 @@ export class DeckIndex {
         }
       }
     }
+  }
+
+  /**
+   * ¿Cae (x,z) sobre el hueco de una trinchera abierta? Los túneles van abiertos (sin techo, con el suelo recortado) mientras la solera está a menos
+   * de `OPEN_LIMIT` bajo el terreno; más hondo van cubiertos y el suelo sigue encima. Para los peatones: por ahí no se puede andar (se les veía flotando sobre el hueco).
+   */
+  openCut(x: number, z: number): boolean {
+    const arr = this.at(x, z);
+    if (!arr) return false;
+    for (const sg of arr) {
+      if (sg.ao >= 0 && sg.bo >= 0) continue;
+      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
+      if (l2 < 1e-6) continue;
+      const t = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+      if (t < 0 || t > 1) continue;
+      if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw) continue;
+      const o = sg.ao + (sg.bo - sg.ao) * t;
+      if (o < -0.4 && o > -OPEN_LIMIT) return true;
+    }
+    return false;
   }
 
   unregister(key: string) {

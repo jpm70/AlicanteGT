@@ -339,7 +339,7 @@ export class WorldScene {
     deckHook.off = this.trafficDeckOff;
     this.police = new Police(this.scene, () => this.collision);
     this.traffic.setSignals(this.signals);
-    this.peds = new Pedestrians(this.scene, this.traffic, (x, z) => this.collision?.sidewalk(x, z) ?? true, this.signals);
+    this.peds = new Pedestrians(this.scene, this.traffic, (x, z) => (this.collision?.sidewalk(x, z) ?? true) && !this.decks.openCut(x, z), this.signals);   // ni sobre el hueco de las trincheras abiertas (se les veía flotando desde el túnel)
     this.cyclists = new Cyclists(this.scene, this.traffic, this.signals);
     this.trams = new Trams(this.scene);
     this.traffic.setLightLevel(this.lampLevel());

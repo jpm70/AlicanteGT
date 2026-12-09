@@ -121,3 +121,13 @@ describe('clampPush: pretiles del puente', () => {
   test('por la calle de debajo no hay pretil', () => expect(d.clampPush(80, 4.5, 0, 0)).toBeNull());
   test('al pie de la rampa (menos de 0,6 m de altura) no hay pretil', () => expect(d.clampPush(3, 4.5, 0, 0.45)).toBeNull());
 });
+
+describe('openCut: hueco de las trincheras abiertas (peatones)', () => {
+  const d = new DeckIndex();
+  d.register('t', [{ w: 8, p: TUNNEL }, { w: 8, p: BRIDGE.map(([x, z, o]) => [x, z + 300, o] as [number, number, number]) }]);
+  test('en la trinchera abierta (bajando, a −3 m) es hueco', () => expect(d.openCut(20, 0)).toBe(true));
+  test('en el tramo cubierto (−6 m) el suelo sigue encima', () => expect(d.openCut(80, 0)).toBe(false));
+  test('en la boca, a ras de suelo, no', () => expect(d.openCut(1, 0)).toBe(false));
+  test('junto a la trinchera, en la acera, no', () => expect(d.openCut(20, 6)).toBe(false));
+  test('sobre un puente no es hueco', () => expect(d.openCut(80, 300)).toBe(false));
+});
