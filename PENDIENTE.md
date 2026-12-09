@@ -65,7 +65,10 @@ Pipeline tras tocar datos:
   - Casa de las Brujas (Av. del Doctor Gadea 10, esquina San Fernando): muros crema rosado, pilastras verde claro, balcones de hierro, alero de madera y torre de esquina con miradores de arcos y chapitel apuntado de escamas;
   - «Representantes» (junto a la Plaza de Toros): bandas blancas de terrazas en cada planta, algunos toldos naranjas y barandilla roja de antenas en la azotea;
   - La Isleta (rotonda de la Albufereta): pirámide calada de varillas de Sempere, fuente con surtidores y el delfín (la postal antigua mostraba un edificio en la isleta que ya no existe; se modela el estado actual).
-- Pendiente de la quinta tanda: MARQ (el contorno de OSM es el peine de pabellones; falta fijar la fachada de las torres), Torre Alacant con toldos amarillos, paseo azul del Postiguet; rotondas con elementos artísticos (fotos en alacantideprofit.blogspot.com, entrada de abril de 2018).
+- **Cristales más reales**: detrás del vidrio limpio de las plantas altas hay una habitación en perspectiva (mapeo interior) con muebles, cuadros, persianas venecianas y cortinas distintas en cada ventana; vidrio dieléctrico (casi transparente de frente, espejo de lado) que refleja más en los edificios modernos; el reflejo del cielo lleva una silueta de ciudad; de noche solo se ve por dentro lo encendido.
+- **MARQ**: fachada fija hacia la plaza del Doctor Gómez Ulla (el cuerpo saliente de OSM): dos torres con loggia de tres arcos y pináculos, pórtico de dos columnas, balcón, panel de azulejo, remate central y escalinata; tono crema más cálido.
+- **Torre Alacant**: forjados blancos volados en cada planta y toldos amarillos en la mayoría de las terrazas (unos bajados y otros recogidos).
+- Pendiente de la quinta tanda: paseo azul del Postiguet; rotondas con elementos artísticos (fotos en alacantideprofit.blogspot.com, entrada de abril de 2018).
 
 ## Pendiente (por prioridad)
 1. **Cruces vía/carretera/peatones** (REVISION punto 6): el usuario dará los puntos exactos. Falta marcar pasos de peatones sobre los cruces del TRAM.
