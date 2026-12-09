@@ -9,7 +9,10 @@ export interface TramData { chains: { p: [number, number][]; t: number[] }[]; st
 interface Chain { p: [number, number][]; t: number[]; cum: number[]; len: number; stops: number[]; runs: [number, number][]; cross: [number, number][]; ped: [number, number][] }
 const BR_H = 5.4, BR_RAMP = 42, PLAT = 0.5;      // PLAT: la plataforma del tranvía en superficie va ~0,5 m por encima de la calzada, con bordillo de hormigón (Av. de Oviedo)
 const KERB_HW = 1.6;      // altura del viaducto (m) y longitud de las rampas de acceso
-interface Tram { chain: Chain; s: number; dir: 1 | -1; v: number; hold: number; lastStop: number }
+interface Tram { chain: Chain; s: number; dir: 1 | -1; v: number; hold: number; lastStop: number; /** pausa entre toques de campana (s) */ bellCd: number }
+
+/** Sonido de los tranvías para el audio: distancia y velocidad del más cercano en superficie, y distancias de las campanas que han sonado desde la última consulta. */
+export interface TramSound { d: number; v: number; bells: number[] }
 
 const CAR_LEN = 12.4, GAP = 0.5, CARS = 3, MAX_TRAMS = 5;
 const VMAX = 13;                                   // ~47 km/h en superficie
@@ -87,6 +90,10 @@ export class Trams {
   private tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
   private zero = new THREE.Matrix4().makeScale(0, 0, 0);
   private timer = 0;
+  private bells: number[] = [];
+  private snd: TramSound = { d: Infinity, v: 0, bells: [] };
+  /** Avisa cuando un tranvía se detiene en una parada (x, z): sube la gente del andén. */
+  onStop: ((x: number, z: number) => void) | null = null;
   enabled = true;
 
   constructor(private scene: THREE.Scene) {
@@ -294,7 +301,7 @@ export class Trams {
       const d = Math.hypot(q.x - px, q.z - pz);
       if (d < SPAWN_MIN || d > SPAWN_MAX) continue;
       if (this.trams.some((o) => Math.hypot(this.sample(o.chain, o.s).x - q.x, this.sample(o.chain, o.s).z - q.z) < 80)) continue;
-      this.trams.push({ chain: c, s, dir: Math.random() < 0.5 ? 1 : -1, v: VMAX * 0.7, hold: 0, lastStop: -1 });
+      this.trams.push({ chain: c, s, dir: Math.random() < 0.5 ? 1 : -1, v: VMAX * 0.7, hold: 0, lastStop: -1, bellCd: 0 });
       return;
     }
   }
@@ -316,22 +323,40 @@ export class Trams {
         if (ds > 1 && ds < dStop && k !== t.lastStop) { dStop = ds; nextStop = k; }
       }
       if (nextStop >= 0 && dStop < 60) target = Math.max(0, Math.min(VMAX, (dStop - 3) * 0.55));
-      if (nextStop >= 0 && dStop < 4 && t.v < 0.8) { t.hold = 12; t.lastStop = nextStop; }
+      if (nextStop >= 0 && dStop < 4 && t.v < 0.8) { t.hold = 12; t.lastStop = nextStop; const q = this.sample(t.chain, t.chain.stops[nextStop]); this.onStop?.(q.x, q.z); }
       const toEnd = t.dir > 0 ? t.chain.len - t.s : t.s;
       if (toEnd < 40) target = Math.min(target, Math.max(0, toEnd - 4) * 0.5);
-      // el coche del jugador sobre la vía, por delante: frena para no arrollarlo (y se queda parado mientras siga ahí)
+      // el coche del jugador sobre la vía, por delante: frena para no arrollarlo (y se queda parado mientras siga ahí) y toca la campana
+      const dHead = Math.hypot(head.x - px, head.z - pz);
+      t.bellCd -= dt;
       {
         const fx = head.tx * t.dir, fz = head.tz * t.dir;
         const rx = px - head.x, rz = pz - head.z, ahead = rx * fx + rz * fz, side = Math.abs(rx * -fz + rz * fx);
-        if (ahead > 0 && ahead < 100 && side < 2.9 && this.elev(t.chain, t.s) < 1.5) target = Math.min(target, Math.sqrt(2 * 1.1 * Math.max(0, ahead - 10)));   // frenada cómoda (1,1 m/s²) hasta quedar a 10 m
+        if (ahead > 0 && ahead < 100 && side < 2.9 && this.elev(t.chain, t.s) < 1.5) {
+          target = Math.min(target, Math.sqrt(2 * 1.1 * Math.max(0, ahead - 10)));   // frenada cómoda (1,1 m/s²) hasta quedar a 10 m
+          if (ahead < 70 && t.bellCd <= 0) { this.bells.push(dHead); t.bellCd = 3.5; }   // aviso: coche en la vía
+        }
       }
-      if (t.hold > 0) { t.hold -= dt; target = 0; }
+      if (t.hold > 0) {
+        t.hold -= dt; target = 0;
+        if (t.hold <= 0 && t.bellCd <= 0 && !head.tun) { this.bells.push(dHead); t.bellCd = 6; }   // sale de la parada: «tin-tin»
+      }
       if (toEnd < 4.5 && t.v < 0.8) { t.dir = (t.dir * -1) as 1 | -1; t.hold = 10; t.lastStop = -1; }
       t.v += Math.max(-1.3 * dt, Math.min(0.9 * dt, target - t.v));
       t.s = Math.max(0, Math.min(t.chain.len, t.s + t.dir * t.v * dt));
       keep.push(t);
     }
     this.trams = keep;
+    {
+      let d = Infinity, v = 0;
+      for (const t of this.trams) {
+        const q = this.sample(t.chain, t.s);
+        if (q.tun) continue;
+        const dd = Math.hypot(q.x - px, q.z - pz);
+        if (dd < d) { d = dd; v = t.v; }
+      }
+      this.snd.d = d; this.snd.v = v;
+    }
     let n = 0;
     for (const t of this.trams) {
       for (let k = 0; k < CARS; k++) {
@@ -350,6 +375,35 @@ export class Trams {
     }
     this.mesh.count = n; this.decal.count = n;
     this.mesh.instanceMatrix.needsUpdate = true; this.decal.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Huecos para la gente que espera en cada andén (los mismos andenes que dibuja buildTrack): [x, z, rumbo, altura sobre el terreno], repartidos por los dos andenes y mirando a la vía. */
+  waitSpots(): { x: number; z: number; spots: number[][] }[] {
+    const out: { x: number; z: number; spots: number[][] }[] = [];
+    for (const [sx, sz] of this.stops) {
+      const c0 = this.nearestChain(sx, sz);
+      if (!c0) continue;
+      const { x, z, tx, tz, tun } = this.sample(c0.c, c0.s);
+      if (tun) continue;
+      const nx = -tz, nz = tx, y = heightAt(x, z) + PLAT + 0.15;
+      const spots: number[][] = [];
+      let h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453);
+      const rnd = () => { h = (h * 9301 + 49297) % 233280; return h / 233280; };
+      for (let k = 0; k < 6; k++) {
+        const side = k % 2 ? 1 : -1, along = (rnd() - 0.5) * 22, off = 3.1 + 0.2 + rnd() * 0.8;   // lejos del borde amarillo
+        const px = x + tx * along + nx * side * off, pz = z + tz * along + nz * side * off;
+        spots.push([px, pz, Math.atan2(-nx * side, -nz * side) + (rnd() - 0.5) * 0.8, y - heightAt(px, pz) - 0.02]);
+      }
+      out.push({ x, z, spots });
+    }
+    return out;
+  }
+
+  /** Sonido para el audio: tranvía más cercano y campanas pendientes (se vacían al consultarlas). */
+  sound(): TramSound {
+    this.snd.bells = this.bells; this.bells = [];
+    if (!this.enabled) { this.snd.d = Infinity; this.snd.bells = []; }
+    return this.snd;
   }
 
   /** Choque del coche del jugador con los coches del tranvía: lo empuja fuera y le quita velocidad si va contra él. Devuelve el impacto [0..1]. */

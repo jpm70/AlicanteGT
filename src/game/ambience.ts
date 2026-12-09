@@ -4,6 +4,7 @@
  * y una radio con tres emisoras generativas.
  */
 import { toLocal } from '../world/geo';
+import type { TramSound } from '../world/trams';
 
 interface Spot { x: number; z: number; r: number }
 const sp = (lat: number, lng: number, r: number): Spot => { const l = toLocal(lat, lng); return { x: l.x, z: l.z, r }; };
@@ -36,6 +37,38 @@ export class Ambience {
     const mod = ctx.createGain(); mod.gain.value = 0.75; lfo.connect(lg); lg.connect(mod.gain);
     src.connect(bp); bp.connect(mod); mod.connect(this.crowdG); this.crowdG.connect(out); src.start(); lfo.start();
     this.worksG = ctx.createGain(); this.worksG.gain.value = 0; this.worksG.connect(out);
+    // rodar del tranvía: ruido grave (ruedas en el carril) con un zumbido de motor que sube con la velocidad
+    const ts = ctx.createBufferSource(); ts.buffer = this.noiseBuf; ts.loop = true;
+    const tl = ctx.createBiquadFilter(); tl.type = 'lowpass'; tl.frequency.value = 260;
+    this.tramHum = ctx.createOscillator(); this.tramHum.type = 'triangle'; this.tramHum.frequency.value = 90;
+    const hg = ctx.createGain(); hg.gain.value = 0.25;
+    this.tramG = ctx.createGain(); this.tramG.gain.value = 0;
+    ts.connect(tl); tl.connect(this.tramG); this.tramHum.connect(hg); hg.connect(this.tramG); this.tramG.connect(out);
+    ts.start(); this.tramHum.start();
+  }
+
+  private tramG: GainNode; private tramHum: OscillatorNode;
+
+  /** Campana del TRAM: dos toques metálicos y brillantes («tin-tin»), más flojos con la distancia. */
+  private tramBell(vol: number) {
+    const ctx = this.ctx, now = ctx.currentTime;
+    for (let s = 0; s < 2; s++) {
+      const t0 = now + s * 0.32;
+      for (const [m, a] of [[1, 1], [2.32, 0.55], [4.25, 0.3], [6.8, 0.15]]) {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 1240 * m;
+        const g = ctx.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol * a, t0 + 0.004); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.9 / Math.sqrt(m));
+        o.connect(g); g.connect(this.out); o.start(t0); o.stop(t0 + 1);
+      }
+    }
+  }
+
+  /** Tranvías: rodar continuo según la distancia y velocidad del más cercano, y la campana cuando suena. */
+  tram(s: TramSound) {
+    const now = this.ctx.currentTime;
+    const near = isFinite(s.d) ? Math.max(0, 1 - s.d / 140) : 0, sp = Math.min(1, s.v / 10);
+    this.tramG.gain.setTargetAtTime(near * near * (0.05 + 0.13 * sp), now, 0.25);
+    this.tramHum.frequency.setTargetAtTime(70 + 110 * sp, now, 0.3);
+    for (const d of s.bells) { const k = Math.max(0, 1 - d / 220); if (k > 0.02) this.tramBell(0.09 * k * k + 0.01); }
   }
 
   private gull(vol: number) {

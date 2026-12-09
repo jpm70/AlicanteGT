@@ -502,8 +502,10 @@ export class WorldScene {
       fetch(`${base}world/dem.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<DemData>),
     ]);
     this.manifest = manifest;
-    fetch(`${base}world/tram.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: TramData) => this.trams.setData(d)).catch(() => undefined);
-    fetch(`${base}world/bus_routes.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: { routes: BusRoute[] }) => this.traffic.setBusRoutes(d.routes)).catch(() => undefined);
+    fetch(`${base}world/tram.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: TramData) => { this.trams.setData(d); this.peds.setTramStops(this.trams.waitSpots()); }).catch(() => undefined);
+    fetch(`${base}world/bus_routes.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: { routes: BusRoute[] }) => { this.traffic.setBusRoutes(d.routes); this.peds.setBusStops(d.routes.flatMap((r) => r.stops)); }).catch(() => undefined);
+    this.traffic.onBusStop = (x, z) => this.peds.board(x, z);
+    this.trams.onStop = (x, z) => this.peds.board(x, z, 18);
     for (const t of manifest.tiles) this.infos.set(`${t.tx}_${t.tz}`, t);
     setDem(dem);
     this.collision = new CollisionWorld();

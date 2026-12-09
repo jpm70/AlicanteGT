@@ -669,7 +669,7 @@ export default function App() {
         if (world.police.stars !== starsRef.current) { starsRef.current = world.police.stars; setStars(starsRef.current); }
         audioRef.current?.siren(world.police.nearest);
         audioRef.current?.setTunnel(world.tunnelK);
-        { const l = toLocal(state.lat, state.lng); audioRef.current?.ambience(dt, l.x, l.z, world.isRaining); }
+        { const l = toLocal(state.lat, state.lng); audioRef.current?.ambience(dt, l.x, l.z, world.isRaining); audioRef.current?.tram(world.trams.sound()); }
         {                                                   // radares fijos: aviso previo y flash + multa al pasar rápido
           const l = toLocal(state.lat, state.lng), ev = radarRef.current?.update(l.x, l.z, state.speedKmh, state.headingDeg, performance.now() / 1000);
           if (ev?.kind === 'warn') showToast(`📷 Radar en ${Math.round(ev.dist / 10) * 10} m · límite ${ev.limit} km/h`);
