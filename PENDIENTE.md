@@ -32,6 +32,12 @@ Pipeline tras tocar datos:
   - torre de ladrillo con franjas amarillas en cada forjado y tienda blanca junto a la gasolinera;
   - muro alto de mampostería entre la pasarela y la gasolinera;
   - Concha de la Explanada: cascarón crema en capota, focos en el techo, escenario con celosías de terracota y barandilla.
+- **Centro con fotos del usuario** (segunda tanda):
+  - Plaza de Toros: fachada en arenisca con huecos en arco (galería alta con celosía de madera) y cuerpo de la puerta principal hacia la Plaza de España (torre escalonada con «PLAZA DE TOROS», escudo, portón en arco, ventanas con contraventanas, taquillas y banderolas);
+  - escultura del encierro (jinete con garrocha y cuatro toros en bronce) en la isleta de la Plaza de España, con verja y bolas de piedra;
+  - Mercado Central: la escalinata y el hastial escalonado pasan a Alfonso el Sabio (antes daban a Calderón de la Barca), con las torres de «MERCADO», bolas de remate y gran arco acristalado; ladrillo más claro;
+  - Diputación: jarrones en torres, balaustrada y pilares de la verja, cuerpo alto en las torres, frontón curvo con óculo y crema más cálido;
+  - arreglado de paso: los estadios iban en la malla de mobiliario urbano y desaparecían a partir de ~150–650 m según la calidad; ahora van con los monumentos.
 
 ## Pendiente (por prioridad)
 1. **Cruces vía/carretera/peatones** (REVISION punto 6): el usuario dará los puntos exactos. Falta marcar pasos de peatones sobre los cruces del TRAM.
@@ -49,6 +55,8 @@ Pipeline tras tocar datos:
    - parches grises de la Explanada;
    - comprobar Peret y la estatua;
    - Av. de Dénia, siguientes tandas con fotos del usuario (nunca de Street View): el gran edificio rosado detrás de la Cepsa, el bloque largo con toldos y la torre blanca redonda de la curva, el Polideportivo Padre Faustino Míguez, hospitales y clínicas; ojos de buey redondos en las torres de La Pirámide.
+   - Centro, tras la segunda tanda: Casa Carbonell (las dos cúpulas y el torreón de aguja de la esquina, como en las fotos del usuario), Federico Soto (paseo central con parque infantil y verja baja), Pintor Xavier Soler (parterres rectangulares del paseo central), Rambla y Av. de la Estación (toldos naranjas y terrazas).
+   - Vuelos históricos del IGN (1956, 1973-86, PNOA anuales; CC BY 4.0, «scne.es») para un posible modo «Alicante de ayer»: bajarlos del WMS del IGN, no de visores de terceros.
 6. **Vegetación:** arbustos, setos y parterres.
 7. **Direcciones:** más portales. OSM da unos 3.050 y la interpolación «aprox.» puede desviarse unos 180 m; se añaden a mano en `EXTRA_HOUSES` de `pbf_addresses.py`.
 8. **Verificar a mano** (el usuario):
