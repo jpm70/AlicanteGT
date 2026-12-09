@@ -168,10 +168,11 @@ export function createSignAtlas(cells: CellSpec[]): { texture: THREE.CanvasTextu
       c.fillStyle = '#111'; c.font = 'bold 40px "Arial Narrow", Arial, sans-serif'; c.textBaseline = 'middle';
       c.fillText(cell.t, x + 37 + (w - 43) / 2, oy + CELL_H / 2 + 2);
       c.textAlign = 'start';
-    } else if (cell.k === 'logo') {                                     // SubÚs: texto rojo sobre el cuerpo blanco
-      c.fillStyle = '#d8101c'; c.font = 'italic bold 40px "Arial Narrow", Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    } else if (cell.k === 'logo') {                                     // SubÚs: nombre en blanco sobre las ventanillas oscuras (como en los autobuses reales), sin logotipo copiado
+      c.fillStyle = '#05080c'; c.fillRect(cx - 128, oy, 256, CELL_H);   // fondo del color del cristal
+      c.fillStyle = '#f4f5f6'; c.font = 'italic bold 40px "Arial Narrow", Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText('SubÚs', cx, oy + 24);
-      c.fillStyle = '#666'; c.font = 'bold 15px Arial, sans-serif';
+      c.fillStyle = '#d9dde2'; c.font = 'bold 15px Arial, sans-serif';
       c.fillText('ALICANTE · TRANSPORTE URBANO', cx, oy + 52);
       c.textAlign = 'start';
     } else if (cell.k === 'wheel') {                                    // símbolo de accesibilidad: cuadrado azul con silla de ruedas

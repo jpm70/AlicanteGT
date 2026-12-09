@@ -81,6 +81,9 @@ if ((variant as string) === 'player' && q.get('front') === '1') cams.splice(0, 4
 if ((variant as string) === 'player' && q.get('rear') === '1') cams.splice(0, 4,                   // &rear=1: cuatro vistas de la cola
   { pos: [1.8, 0.8, -5.0], look: [0, 0.4, -2.2] }, { pos: [0, 0.7, -6.4], look: [0, 0.4, -2.2] },
   { pos: [-1.8, 0.6, -4.4], look: [0, 0.4, -2.2] }, { pos: [0.01, 5.0, -4.2], look: [0, 0.4, -2.2] });
+if ((variant as string) === 'bus') cams.splice(0, 4,                                                  // autobús: cuatro vistas a más distancia
+  { pos: [9.5, 2.4, 13.5], look: [0, 1.4, 1.5] }, { pos: [18, 1.6, 0], look: [0, 1.5, 0] },
+  { pos: [-9.5, 2.4, -13.5], look: [0, 1.4, -1.5] }, { pos: [0, 2.0, 15], look: [0, 1.6, 4] });
 if (peds) cams.splice(0, 4,                                                 // de frente, perfil, de espaldas y primer plano de los dos centrales
   { pos: [0, 1.2, 6.2], look: [0, 0.95, 0] }, { pos: [6.5, 1.1, 0.4], look: [0, 0.9, 0] },
   { pos: [0, 1.3, -6.2], look: [0, 0.95, 0] }, { pos: [-0.2, 1.55, 2.2], look: [-0.2, 1.3, 0] });

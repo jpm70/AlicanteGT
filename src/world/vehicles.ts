@@ -7,7 +7,7 @@ export const VARIANT_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi',
 /** Variantes que circulan (las de emergencia solo se aparcan junto a sus edificios). */
 export const MOVING_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'minivan', 'pickup', 'box', 'moto'];
 /** Largo aproximado (m) de cada variante: separaciones al seguir y colisiones. */
-export const VARIANT_LEN: Record<VariantId, number> = { sedan: 4.3, hatch: 4.0, suv: 4.55, van: 5.1, taxi: 4.3, bus: 17.8, police: 4.3, ambulance: 5.1, fire: 9.2, minivan: 4.7, pickup: 5.3, box: 5.7, moto: 2.0, tow: 5.3 };
+export const VARIANT_LEN: Record<VariantId, number> = { sedan: 4.3, hatch: 4.0, suv: 4.55, van: 5.1, taxi: 4.3, bus: 12.0, police: 4.3, ambulance: 5.1, fire: 9.2, minivan: 4.7, pickup: 5.3, box: 5.7, moto: 2.0, tow: 5.3 };
 
 /** Superelipse (esquinas redondeadas) de n puntos con semiejes a, b y exponente e. */
 function squircle(n: number, a: number, b: number, e: number): [number, number][] {
@@ -184,11 +184,11 @@ const SPECS: Record<VariantId, Spec> = {
     cab: [[0.94, -1.5, 0.98, 0.79], [1.1, -1.34, 0.8, 0.76], [1.28, -1.12, 0.55, 0.71], [1.42, -0.92, 0.34, 0.65], [1.45, -0.86, 0.28, 0.62]],
     wheelZ: [-1.38, 1.36], wheelR: 0.33, track: 0.84, hwMid: 0.91, doors: [0.35, -0.55], front: 2.15, rear: -2.15, headY: 0.72, tailY: 0.84, plateY: 0.62, mirrorZ: 0.82, mirrorY: 1.0, roofSign: true, livery: 'taxi',
   },
-  // autobús urbano articulado (Mercedes Citaro G de Masatusa/SubÚs): 17,8 m, tres ejes, fuelle entre los dos cuerpos
+  // autobús urbano rígido de 12 m (Mercedes Citaro de Masatusa, fotos del usuario): dos ejes, tres puertas, frontal casi vertical
   bus: {
-    st: [[-8.9, 1.2, 0.5, 2.6], [-8.7, 1.28, 0.4, 3.0], [-7.0, 1.28, 0.36, 3.05], [7.0, 1.28, 0.36, 3.05], [8.6, 1.2, 0.4, 2.7], [8.9, 1.0, 0.5, 2.2]],
-    cab: [[1.05, -8.6, 8.5, 1.3], [1.6, -8.6, 8.5, 1.3], [2.4, -8.55, 8.4, 1.3]],
-    wheelZ: [-6.3, -1.6, 5.6], wheelR: 0.5, track: 1.12, hwMid: 1.28, doors: [4.6, 1.2, -3.6], front: 8.9, rear: -8.9, headY: 0.85, tailY: 1.0, plateY: 0.7, mirrorZ: 8.3, mirrorY: 2.0, bus: true,
+    st: [[-6.0, 1.22, 0.5, 2.75], [-5.85, 1.28, 0.38, 3.02], [5.8, 1.28, 0.36, 3.05], [6.0, 1.22, 0.42, 2.85]],
+    cab: [[1.05, -5.7, 5.75, 1.3], [1.6, -5.7, 5.75, 1.3], [2.4, -5.65, 5.7, 1.3]],
+    wheelZ: [-2.6, 3.3], wheelR: 0.5, track: 1.12, hwMid: 1.28, doors: [4.9, 0.4, -4.0], front: 6.0, rear: -6.0, headY: 0.85, tailY: 1.0, plateY: 0.7, mirrorZ: 5.6, mirrorY: 2.0, bus: true,
   },
 };
 
@@ -240,9 +240,9 @@ function buildBusPlanes(sp: Spec): THREE.BufferGeometry {
   for (const sx of [1, -1]) {
     const ry = sx * Math.PI / 2;
     P.push(atlasPlane(0.95, 0.22, 0.3, 0.7, -2, (g) => g.rotateY(ry).translate(sx * hw, 2.28, F - 1.0)));             // número en el lateral (junto al parabrisas)
-    P.push(atlasPlane(1.9, 0.38, 0.25, 0.75, CELL_LOGO, (g) => g.rotateY(ry).translate(sx * hw, 0.84, -2.4)));        // logotipo SubÚs en el cuerpo
+    P.push(atlasPlane(1.9, 0.38, 0.25, 0.75, CELL_LOGO, (g) => g.rotateY(ry).translate(sx * hw, 2.05, -1.6)));        // logotipo SubÚs en el cuerpo
   }
-  P.push(atlasPlane(0.3, 0.3, 0.4375, 0.5625, CELL_WHEEL, (g) => g.rotateY(Math.PI / 2).translate(hw, 1.1, 5.9)));    // accesibilidad junto a la puerta delantera
+  P.push(atlasPlane(0.3, 0.3, 0.4375, 0.5625, CELL_WHEEL, (g) => g.rotateY(Math.PI / 2).translate(hw, 1.1, 3.9)));    // accesibilidad junto a la puerta delantera
   return mergeGeometries(P, false)!;
 }
 
@@ -347,13 +347,13 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
   if (id === 'moto') return buildMoto();
   const sp = SPECS[id];
   const paint: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [], lights: THREE.BufferGeometry[] = [], tail: THREE.BufferGeometry[] = [], sigL: THREE.BufferGeometry[] = [], sigR: THREE.BufferGeometry[] = [];
-  const NB = sp.bus ? 16 : 22;                                                                                          // más puntos por anillo: contorno más redondo
+  const NB = sp.bus ? 44 : 22;                                                                                          // más puntos por anillo: contorno más redondo
   const chrome: THREE.BufferGeometry[] = [];
   const K = sp.bus ? 1 : 2;                                                                                           // subdivisión de las estaciones (la carrocería sale más redondeada)
   const rings = smoothPath(sp.st, K).map(([z, hw, yb, yt]) => squircle(NB, hw, (yt - yb) / 2, sp.bus || sp.van ? 4.2 : 3.6).map(([x, y]) => [x, (yt + yb) / 2 + y, z]));
   paint.push(loft(rings, true, true));
   const cabW = sp.bus || sp.van ? 1 : 0.9;                                                                           // el habitáculo de los turismos es más estrecho que la carrocería a la altura de la cintura
-  const cr = smoothPath(sp.cab.map(([y, zr, zf, hw]) => [y, zr, zf, hw * cabW] as [number, number, number, number]), K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : sp.van ? 3 : 3.4).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
+  const cr = smoothPath(sp.cab.map(([y, zr, zf, hw]) => [y, zr, zf, hw * cabW] as [number, number, number, number]), K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 14 : sp.van ? 3 : 3.4).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
   glass.push(loft(cr, false, false));
   const roofR = cr[cr.length - 1];
   const cabL = sp.cab[sp.cab.length - 1];
@@ -539,25 +539,32 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     }
   }
   if (sp.bus) {
-    // librea de Alicante (rojo intenso: los colores de vértice son lineales, por eso el valor es tan bajo): cuerpo blanco (la «pintura» se tiñe de blanco) con frontal, zaga, zócalo y bandas de puertas en rojo
-    const RED = [0.72, 0.005, 0.012], GREYB = [0.18, 0.19, 0.21];
-    const hw = sp.hwMid + 0.012;
+    // librea de Alicante (fotos del usuario; rojo intenso: los colores de vértice son lineales, por eso el valor es tan bajo): cuerpo blanco (la «pintura» se tiñe de blanco),
+    // frontal y zaga enteros en rojo, zócalo rojo corrido bajo las ventanillas, marcos rojos en las puertas y la flecha roja y naranja junto a la zaga
+    const RED = [0.72, 0.005, 0.012], ORANGE = [0.95, 0.32, 0.02];
+    const hw = sp.hwMid + 0.012, F = sp.front, Rr = sp.rear;
     for (const sx of [-1, 1]) {
-      for (const [z0, z1] of [[3.4, 8.8], [-8.8, -5.6]]) trim.push(colorVerts(flatBox(0.03, 0.62, z1 - z0, sx * hw, 0.74, (z0 + z1) / 2), RED));      // zócalo rojo delante y detrás
-      trim.push(colorVerts(flatBox(0.03, 0.16, 17.0, sx * hw, 0.5, 0), [0.62, 0.62, 0.64]));                                                        // faldón gris
+      trim.push(colorVerts(flatBox(0.03, 0.42, F - Rr - 0.2, sx * hw, 0.66, (F + Rr) / 2), RED));                                                 // zócalo rojo corrido (encima, chapa blanca hasta las ventanillas)
+      trim.push(colorVerts(flatBox(0.03, 0.16, F - Rr - 0.3, sx * hw, 0.47, (F + Rr) / 2), [0.62, 0.62, 0.64]));                                  // faldón gris
+      trim.push(colorVerts(flatBox(0.03, 2.05, 0.9, sx * hw, 1.55, F - 0.45), RED));                                                              // el rojo del frontal envuelve la esquina
+      trim.push(colorVerts(flatBox(0.03, 2.2, 0.75, sx * hw, 1.6, Rr + 0.37), RED));                                                              // y el de la zaga
+      for (const [dy, dz, ln, col] of [[0, 0, 0.95, RED], [0.17, 0.1, 0.75, ORANGE]] as [number, number, number, number[]][]) {                   // flecha roja y naranja junto a la zaga, por encima del zócalo
+        const g = new THREE.BoxGeometry(0.02, 0.09, ln).rotateX(-0.42).translate(sx * (hw + 0.004), 1.18 + dy, Rr + 1.35 + dz).toNonIndexed(); g.deleteAttribute('uv'); trim.push(colorVerts(g, col));
+      }
     }
-    for (const dz of [4.6, 1.2, -3.6]) {                                                                                                          // puertas de viajeros (lado derecho) con bandas rojas verticales
-      trim.push(colorVerts(flatBox(0.03, 1.9, 1.15, 1.295, 1.55, dz), [0.03, 0.04, 0.05]));
-      for (const e of [-0.66, 0.66]) trim.push(colorVerts(flatBox(0.035, 2.2, 0.16, 1.3, 1.5, dz + e), RED));
+    for (const dz of sp.doors) {                                                                                                                  // puertas de viajeros (lado derecho) con marcos rojos
+      trim.push(colorVerts(flatBox(0.03, 2.0, 1.15, 1.295, 1.5, dz), [0.03, 0.04, 0.05]));
+      for (const e of [-0.62, 0.62]) trim.push(colorVerts(flatBox(0.03, 2.05, 0.08, 1.3, 1.5, dz + e), RED));
     }
-    trim.push(colorVerts(flatBox(sp.hwMid * 2.0, 1.15, 0.07, 0, 0.9, sp.front + 0.012), RED));                                                      // frontal rojo
-    trim.push(colorVerts(flatBox(sp.hwMid * 2.0, 0.6, 0.07, 0, 2.62, sp.front + 0.008), RED));                                                      // cenefa roja sobre el parabrisas
-    trim.push(colorVerts(flatBox(sp.hwMid * 2.0, 1.95, 0.07, 0, 1.5, sp.rear - 0.012), RED));                                                       // zaga roja
-    trim.push(colorVerts(flatBox(2.0, 2.2, 1.3, 0, 1.55, -0.2), GREYB));                                                                            // fuelle de la articulación
-    trim.push(colorVerts(flatBox(2.4, 0.08, 1.3, 0, 2.7, -0.2), [0.3, 0.3, 0.33]));
-    trim.push(colorVerts(flatBox(1.6, 0.3, 0.05, 0, 2.62, sp.front + 0.03), [0.02, 0.02, 0.02]));                                                  // marco del rótulo de destino (el texto LED es una malla aparte)
-    trim.push(colorVerts(flatBox(0.9, 0.12, 0.7, 0, roofR[0][1] + 0.18, -3.0), [0.7, 0.7, 0.72]));                                                // aire acondicionado en el techo
-    trim.push(colorVerts(flatBox(0.9, 0.12, 0.7, 0, roofR[0][1] + 0.18, 3.5), [0.7, 0.7, 0.72]));
+    trim.push(colorVerts(flatBox(sp.hwMid * 2.0, 1.15, 0.07, 0, 0.9, F + 0.012), RED));                                                           // frontal rojo bajo el parabrisas
+    trim.push(colorVerts(flatBox(sp.hwMid * 2.0, 0.55, 0.07, 0, 2.66, F + 0.008), RED));                                                          // cenefa roja con el rótulo
+    for (const sx of [-1, 1]) trim.push(colorVerts(flatBox(0.16, 1.3, 0.07, sx * (sp.hwMid - 0.08), 1.85, F + 0.01), RED));                      // montantes rojos del parabrisas
+    trim.push(colorVerts(flatBox(sp.hwMid * 2.0, 1.25, 0.07, 0, 1.1, Rr - 0.012), RED));                                                          // zaga roja
+    trim.push(colorVerts(flatBox(sp.hwMid * 1.7, 1.05, 0.05, 0, 2.2, Rr - 0.03), [0.04, 0.05, 0.06]));                                            // luneta trasera
+    trim.push(colorVerts(flatBox(sp.hwMid * 2.0, 0.25, 0.07, 0, 2.86, Rr - 0.012), RED));
+    trim.push(colorVerts(flatBox(1.6, 0.3, 0.05, 0, 2.62, F + 0.03), [0.02, 0.02, 0.02]));                                                       // marco del rótulo de destino (el texto LED es una malla aparte)
+    trim.push(colorVerts(flatBox(1.0, 0.3, 2.2, 0, roofR[0][1] + 0.2, -0.8), [0.88, 0.88, 0.9]));                                                 // equipo de aire acondicionado en el techo
+    trim.push(colorVerts(flatBox(1.2, 0.35, 1.4, 0, roofR[0][1] + 0.22, -4.6), [0.86, 0.86, 0.88]));                                              // carenado del motor trasero
   } else if (!sp.van) {
     trim.push(colorVerts(flatBox(0.05, 0.05, 0.2, 0, roofR[0][1] + 0.02, cabL[1] + 0.35), dark));   // antena aleta de tiburón
   }

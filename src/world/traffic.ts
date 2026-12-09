@@ -587,7 +587,7 @@ export class Traffic {
       const set = this.sets.get(a.variant)!;
       const n = counts.get(a.variant) ?? 0;
       if (n >= CAP[a.variant]) continue;
-      this.pose(this.tmpM, a.rx, a.rz, Math.sin(a.ry), Math.cos(a.ry), a.variant === 'bus' ? 6 : 1.8);
+      this.pose(this.tmpM, a.rx, a.rz, Math.sin(a.ry), Math.cos(a.ry), a.variant === 'bus' ? 4 : 1.8);
       const hex = a.variant === 'taxi' ? TAXI_PAINT : a.variant === 'bus' ? BUS_PAINT : PAINT[a.col];
       const blink = Math.floor(this.clock * 2.6) % 2 === 0 ? 1 : 0;
       if (a.variant === 'bus') { set.setSign(n, a.route ? this.busCell[a.route.i] ?? CELL_CITY : CELL_CITY); set.setPlate(n, PLATE0 + (a.uid * 7) % PLATES); } else set.setPlate(n, PLATE0 + (a.uid * 7) % PLATES);
@@ -622,7 +622,7 @@ export class Traffic {
       if (Math.abs(a.x - cx) > 9 || Math.abs(a.z - cz) > 9) continue;
       if (carY > -1e8) { const dy = carY - (heightAt(a.x, a.z) + deckHook.off(a.x, a.z, a.fx, a.fz)); if (Math.abs(dy) > 1.6) continue; }   // cada uno a su altura (los de la rampa van sobre el tablero): puente/túnel y calle de abajo no se tocan
       const bus = a.variant === 'bus';
-      const offs = bus ? [-7.6, -5, -2.4, 0.2, 2.8, 5.4, 7.6] : [-a.len * 0.3, 0, a.len * 0.3];
+      const offs = bus ? [-5.0, -2.5, 0, 2.5, 5.0] : [-a.len * 0.3, 0, a.len * 0.3];
       const min = bus ? 2.35 : 1.9;
       for (const po of [-1.7, 0, 1.7]) for (const ao of offs) {
         const ax = cx + pfx * po, az = cz + pfz * po;
