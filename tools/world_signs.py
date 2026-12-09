@@ -129,7 +129,8 @@ def draw_brand(im, idx, name, bg, fg):
     d.text((x0 + CELL_W / 2, y0 + CELL_H / 2 + 1), name, font=f, fill=fg, anchor="mm")
 
 
-BRAND_SIGN = {"cepsa": ((218, 32, 42), (255, 255, 255)), "toros": ((242, 238, 226), (44, 40, 38))}
+BRAND_SIGN = {"cepsa": ((218, 32, 42), (255, 255, 255)), "toros": ((242, 238, 226), (44, 40, 38)),
+              "terminal": ((182, 178, 171), (58, 60, 64)), "adif": ((182, 178, 171), (24, 134, 64)), "eci": ((246, 246, 243), (22, 120, 58))}
 
 
 def draw_cell(im, idx, name, catsub):

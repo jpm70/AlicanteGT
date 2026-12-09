@@ -43,6 +43,11 @@ Pipeline tras tocar datos:
   - Av. de Federico Soto: franjas de césped con las palmeras dentro y verja baja ondulada negra en el paseo central, carril bici en un lado y parque infantil;
   - Av. del Pintor Xavier Soler: paseo central de trazado formal (baldosa, parterres de césped con cabeceras de flores, fila de palmeras a cada lado, árboles de copa redonda junto a las calzadas, bancos y farolas) en vez del arbolado al azar de parque;
   - palmeras en hilera en las aceras de la Av. de la Estación y de Alfonso el Sabio.
+- **Centro con fotos del usuario** (cuarta tanda):
+  - TRAM: coches de cabeza con morro naranja entero (parabrisas claro, letrero de destino, pilotos), coches intermedios sin cabina, caja blanca con grandes cristaleras y las «A» naranjas de la librea; el rótulo del costado es solo el nombre TRAM en naranja (sin logotipo);
+  - Alacant Terminal (fachada de la Av. de Salamanca): alas bajas de granito con ventanas cuadradas, dos bloques de vidrio negro volados sobre las entradas con escalinata, torre de granito con reloj de marcas sin esfera y rótulos ALACANT TERMINAL y adif (nombre en verde); cubierta gris;
+  - Ayuntamiento: fachada de la plaza tratada como una sola línea (antes salían portadas repetidas por cada arista), tres portadas con portones verdes y columnas salomónicas en la central, cuatro banderas sobre el balcón, reloj solo en la torre derecha y medallón de piedra en la izquierda, tambor rosado de la cúpula y teja roja;
+  - El Corte Inglés de Maisonnave: placas de granito gris claro, paños de muro cortina azul, marquesina oscura sobre los escaparates y rótulo blanco con el nombre en verde.
 
 ## Pendiente (por prioridad)
 1. **Cruces vía/carretera/peatones** (REVISION punto 6): el usuario dará los puntos exactos. Falta marcar pasos de peatones sobre los cruces del TRAM.
