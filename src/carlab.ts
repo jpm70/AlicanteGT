@@ -8,6 +8,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { VehicleLib, type VariantId } from './world/vehicles';
 import { createSportsCar } from './scene/createSportsCar';
 import { CAR_PAINT_PRESETS } from './game/constants';
+import { buildPedGeometry, patchPedMaterial, randomLook } from './world/pedlook';
 
 const q = new URLSearchParams(location.search);
 const variant = (q.get('v') ?? 'sedan') as VariantId;
@@ -32,7 +33,22 @@ scene.add(sun);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.9 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-if ((variant as string) === 'player') {                                   // ?v=player: el coche del jugador (su morro mira a -z: se gira para que mire a +z como los del tráfico)
+const peds = (variant as string) === 'peds';
+if (peds) {                                                               // ?v=peds: seis peatones al azar en fila, a mitad de zancada (&t=fase, &seed=n)
+  let sd = Number(q.get('seed') ?? 1);
+  Math.random = () => ((sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const geo = buildPedGeometry(), timeU = { value: Number(q.get('t') ?? 0.35) };
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
+  patchPedMaterial(mat, timeU);
+  const N = 6, im = new THREE.InstancedMesh(geo, mat, N), aL = new Float32Array(N * 4), aM = new Float32Array(N * 4);
+  for (let i = 0; i < N; i++) {
+    const lk = randomLook();
+    im.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3((i - (N - 1) / 2) * 0.9, 0, 0), new THREE.Quaternion(), new THREE.Vector3(...lk.scale)));
+    aL.set([lk.shirt, lk.pants, lk.skin, lk.hair], i * 4); aM.set([lk.acc, lk.flags, i * 1.3, 1.1], i * 4);
+  }
+  geo.setAttribute('aLook', new THREE.InstancedBufferAttribute(aL, 4)); geo.setAttribute('aMisc', new THREE.InstancedBufferAttribute(aM, 4));
+  im.castShadow = true; im.frustumCulled = false; scene.add(im);
+} else if ((variant as string) === 'player') {                                   // ?v=player: el coche del jugador (su morro mira a -z: se gira para que mire a +z como los del tráfico)
   const rig = createSportsCar(CAR_PAINT_PRESETS[0], night ? 'night' : 'day');
   rig.root.rotation.y = Math.PI; scene.add(rig.root);
   if (q.get('dmg') || q.get('dirt')) {                                                      // &dmg=0.8: coche con ese nivel de daño (0-1)
@@ -65,6 +81,9 @@ if ((variant as string) === 'player' && q.get('front') === '1') cams.splice(0, 4
 if ((variant as string) === 'player' && q.get('rear') === '1') cams.splice(0, 4,                   // &rear=1: cuatro vistas de la cola
   { pos: [1.8, 0.8, -5.0], look: [0, 0.4, -2.2] }, { pos: [0, 0.7, -6.4], look: [0, 0.4, -2.2] },
   { pos: [-1.8, 0.6, -4.4], look: [0, 0.4, -2.2] }, { pos: [0.01, 5.0, -4.2], look: [0, 0.4, -2.2] });
+if (peds) cams.splice(0, 4,                                                 // de frente, perfil, de espaldas y primer plano de los dos centrales
+  { pos: [0, 1.2, 6.2], look: [0, 0.95, 0] }, { pos: [6.5, 1.1, 0.4], look: [0, 0.9, 0] },
+  { pos: [0, 1.3, -6.2], look: [0, 0.95, 0] }, { pos: [-0.2, 1.55, 2.2], look: [-0.2, 1.3, 0] });
 const W = innerWidth / 2, H = innerHeight / 2;
 const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 100);
 renderer.setScissorTest(true);

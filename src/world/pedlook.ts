@@ -110,26 +110,27 @@ export function buildPedGeometry(): THREE.BufferGeometry {
     P.push(part(new THREE.CylinderGeometry(0.07, 0.055, 0.42, 14).translate(x, 0.29, 0), 0, { part: 3, kind: 3, limb, pivot: HIP }));                    // pantorrilla
     P.push(part(new THREE.SphereGeometry(0.06, 12, 9).scale(0.95, 0.68, 2.15).translate(x, 0.04, 0.05), 0x1b1b1d, { part: 8, kind: 3, limb, pivot: HIP }));                      // zapato (zapatilla blanca u oscuro según el peatón)
   }
-  P.push(part(new THREE.CylinderGeometry(0.215, 0.165, 0.6, 20, 3).scale(1, 1, 0.62).translate(0, 1.2, 0), 0, { part: 1 }));                                   // torso
-  P.push(part(new THREE.CylinderGeometry(0.18, 0.19, 0.22, 18).scale(1, 1, 0.64).translate(0, 0.96, 0), 0, { part: 2 }));                                // cadera
-  P.push(part(new THREE.CylinderGeometry(0.205, 0.215, 0.24, 18).scale(1, 1, 0.66).translate(0, 1.0, 0), 0x2a2a30, { part: 1, gate: F.JACKET + 1 }));   // bajo de la chaqueta
-  for (const [x, limb] of [[-0.265, -1], [0.265, 1]] as [number, number][]) {
-    P.push(part(new THREE.CylinderGeometry(0.06, 0.05, 0.3, 12).translate(x, 1.31, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                 // brazo
-    P.push(part(new THREE.CylinderGeometry(0.052, 0.044, 0.27, 12).translate(x, 1.06, 0), 0, { part: 7, kind: 4, limb, pivot: SHOULDER }));               // antebrazo
+  const torsoProf = [[0.15, 0.92], [0.148, 1.0], [0.142, 1.07], [0.148, 1.15], [0.162, 1.26], [0.168, 1.35], [0.162, 1.43], [0.135, 1.49], [0.07, 1.53], [0.001, 1.54]].map(([r, y]) => new THREE.Vector2(r, y));
+  P.push(part(new THREE.LatheGeometry(torsoProf, 22).scale(1, 1, 0.64), 0, { part: 1 }));                                                                      // torso torneado: pecho, cintura y caída de hombros
+  P.push(part(new THREE.CylinderGeometry(0.162, 0.175, 0.22, 18).scale(1, 1, 0.66).translate(0, 0.96, 0), 0, { part: 2 }));                                // cadera
+  P.push(part(new THREE.CylinderGeometry(0.172, 0.19, 0.24, 18).scale(1, 1, 0.68).translate(0, 1.0, 0), 0x2a2a30, { part: 1, gate: F.JACKET + 1 }));   // bajo de la chaqueta
+  for (const [x, limb] of [[-0.225, -1], [0.225, 1]] as [number, number][]) {
+    P.push(part(new THREE.CylinderGeometry(0.052, 0.045, 0.3, 12).translate(x, 1.31, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                 // brazo
+    P.push(part(new THREE.CylinderGeometry(0.046, 0.04, 0.27, 12).translate(x, 1.06, 0), 0, { part: 7, kind: 4, limb, pivot: SHOULDER }));               // antebrazo
     const H = { part: 5, kind: 4, limb, pivot: SHOULDER };
     P.push(part(new THREE.CylinderGeometry(0.04, 0.036, 0.05, 10).translate(x, 0.93, 0), 0, H));                                                                              // muñeca
     P.push(part(new THREE.SphereGeometry(0.05, 12, 9).scale(0.5, 1.0, 0.95).translate(x, 0.885, 0), 0, H));                                                                   // palma (plana, con la cara hacia el muslo)
     for (let f = 0; f < 4; f++) P.push(part(new THREE.CapsuleGeometry(0.0125, 0.045 - (f === 3 ? 0.01 : 0) + (f === 1 || f === 2 ? 0.006 : 0), 3, 6).rotateX(-0.12).translate(x, 0.825, -0.033 + f * 0.022), 0, H));   // cuatro dedos ligeramente curvados
     P.push(part(new THREE.CapsuleGeometry(0.0135, 0.035, 3, 6).rotateX(0.7).translate(x - limb * 0.018, 0.865, 0.05), 0, H));                                                 // pulgar
   }
-  for (const [x, limb] of [[-0.255, -1], [0.255, 1]] as [number, number][])
-    P.push(part(new THREE.SphereGeometry(0.068, 12, 9).translate(x, 1.45, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                              // hombro: tapa la junta entre torso y brazo
-  P.push(part(new THREE.BoxGeometry(0.06, 0.12, 0.02).translate(0.265, 0.95, 0.07), 0x15171b, { kind: 4, limb: 1, pivot: SHOULDER, gate: F.PHONE + 1 }));  // móvil
+  for (const [x, limb] of [[-0.21, -1], [0.21, 1]] as [number, number][])
+    P.push(part(new THREE.SphereGeometry(0.06, 12, 9).scale(1, 0.9, 0.95).translate(x, 1.45, 0), 0, { part: 1, kind: 1, limb, pivot: SHOULDER }));                              // hombro: tapa la junta entre torso y brazo
+  P.push(part(new THREE.BoxGeometry(0.06, 0.12, 0.02).translate(0.225, 0.95, 0.07), 0x15171b, { kind: 4, limb: 1, pivot: SHOULDER, gate: F.PHONE + 1 }));  // móvil
   // faldas
   P.push(part(new THREE.CylinderGeometry(0.19, 0.27, 0.36, 12).translate(0, 0.72, 0), 0, { part: 2, gate: F.SKIRT + 1 }));
   // cabeza y cuello
   P.push(part(new THREE.CylinderGeometry(0.052, 0.062, 0.14, 14).scale(1, 1, 0.95).translate(0, 1.555, 0), 0, { part: 5, head: 1 }));                    // cuello más ancho y largo
-  P.push(part(new THREE.CylinderGeometry(0.075, 0.2, 0.08, 16).scale(1, 1, 0.6).translate(0, 1.5, 0), 0, { part: 1 }));                                       // trapecios: la línea del cuello baja hacia los hombros
+  P.push(part(new THREE.CylinderGeometry(0.075, 0.165, 0.08, 16).scale(1, 1, 0.62).translate(0, 1.5, 0), 0, { part: 1 }));                                       // trapecios: la línea del cuello baja hacia los hombros
   P.push(part(new THREE.SphereGeometry(0.014, 8, 6).translate(0, 1.55, 0.05), 0, { part: 5, head: 1 }));                                                    // nuez / bulto del cuello
   P.push(part(new THREE.SphereGeometry(0.112, 24, 16).scale(0.95, 1.18, 1.05).translate(0, 1.67, 0), 0, { part: 5, head: 1 }));
   P.push(part(new THREE.SphereGeometry(0.02, 8, 6).translate(0, 1.66, 0.12), 0, { part: 5, head: 1 }));                                                   // nariz
@@ -155,10 +156,14 @@ export function buildPedGeometry(): THREE.BufferGeometry {
   P.push(part(new THREE.BoxGeometry(0.02, 0.42, 0.02).translate(0.37, 0.66, 0.1), 0x1b1b1d, { gate: F.TROLLEY + 1 }));
   P.push(part(new THREE.BoxGeometry(0.12, 0.02, 0.02).translate(0.37, 0.88, 0.05), 0x1b1b1d, { gate: F.TROLLEY + 1 }));
   // complementos
-  P.push(part(new THREE.BoxGeometry(0.28, 0.36, 0.13).translate(0, 1.22, -0.17), 0, { part: 6, gate: F.BACKPACK + 1 }));
-  P.push(part(new THREE.BoxGeometry(0.22, 0.17, 0.08).translate(0.3, 0.98, 0.0), 0, { part: 6, gate: F.BAG + 1 }));
+  P.push(part(new THREE.BoxGeometry(0.26, 0.36, 0.13).translate(0, 1.22, -0.15), 0, { part: 6, gate: F.BACKPACK + 1 }));
+  P.push(part(new THREE.BoxGeometry(0.22, 0.17, 0.08).translate(0.27, 0.98, 0.0), 0, { part: 6, gate: F.BAG + 1 }));
   P.push(part(new THREE.BoxGeometry(0.02, 0.5, 0.02).translate(0.2, 1.22, 0.0).rotateZ(-0.35), 0x1b1b1d, { gate: F.BAG + 1 }));
-  return mergeGeometries(P, false)!;
+  const g = mergeGeometries(P, false)!;
+  // cabeza algo más pequeña (≈1/7,5 de la altura, antes ≈1/6,9): se escala todo lo marcado como cabeza desde la base del cuello
+  const pos = g.attributes.position as THREE.BufferAttribute, hd = g.attributes.aMeta2 as THREE.BufferAttribute, HS = 0.92, NY = 1.5;
+  for (let i = 0; i < pos.count; i++) if (hd.getZ(i) > 0.5) pos.setXYZ(i, pos.getX(i) * HS, NY + (pos.getY(i) - NY) * HS, pos.getZ(i) * HS);
+  return g;
 }
 
 /** Shader de vértices: colores por paleta, complementos con puerta, animación de paso (brazos, rodillas, cadera, cabeza) y escala de la cabeza en niños. */
@@ -227,7 +232,7 @@ export function patchPedMaterial(mat: THREE.MeshStandardMaterial, timeU: { value
         if (aHead > 0.5 && fbit(aFlags, 8.0) > 0.5) transformed = vec3(0.0, 1.55, 0.0) + (transformed - vec3(0.0, 1.55, 0.0)) * 1.28;
         if (aKind > 2.5 && aKind < 3.5) rotX(transformed, 0.5, seated ? 1.45 : max(0.0, -sw) * 1.25);               // rodilla: se dobla al adelantar la pierna
         if (aKind > 3.5) rotX(transformed, 1.18, phone ? -1.25 : -max(0.0, -sw) * 0.8 - 0.12 * amp - 0.2);   // codo
-        if (aKind > 0.5 && aKind < 1.5 || aKind > 3.5) rotX(transformed, aPivot, phone ? -0.5 : sw);  // hombro
+        if (aKind > 0.5 && aKind < 1.5 || aKind > 3.5) rotX(transformed, aPivot, phone ? -0.5 : sw * 0.6);  // hombro: los brazos se balancean menos que las piernas
         else if (aKind > 1.5) rotX(transformed, aPivot, seated ? -1.45 : sw);                            // cadera
         transformed.y += bob - (seated ? 0.46 : 0.0);
         if (fbit(aFlags, 14.0) > 0.5) { rotX(transformed, 0.0, -1.5708); transformed.y += 0.17; }   // tumbado boca arriba (cabeza hacia -z)`);
