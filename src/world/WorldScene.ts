@@ -775,20 +775,27 @@ export class WorldScene {
     const base = heightAt(x, z);
     const arr = this.deckCells.get(`${Math.floor(x / 30)},${Math.floor(z / 30)}`);
     if (!arr) return base;
-    let best = base, bd = Infinity;
+    // Dos clases de candidatos: tramos cuya proyección cae DENTRO del tramo (el coche va sobre él) y «remates» (el punto queda más allá de un extremo, a menos de medio ancho).
+    // Los remates solo cuentan si no hay ningún tramo interior alcanzable: antes el extremo del tramo anterior (o del tablero contiguo) quedaba siempre más cerca de la altura
+    // del fotograma anterior que el tramo de verdad, así que ganaba y el coche se quedaba enganchado a la cota del vértice hasta alejarse medio ancho: en las rampas empinadas
+    // iba ~2 m por debajo del tablero, subía a escalones y el pretil lo frenaba en seco (segunda rampa de Jovellanos, 787,−713).
+    let bestI = base, bdI = Infinity, bestC = base, bdC = Infinity;
     for (const sg of arr) {
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
-      const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / l2));
+      const tr = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+      const t = Math.max(0, Math.min(1, tr));
       if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw) continue;
       const o = sg.ao + (sg.bo - sg.ao) * t;
       if (snap && o < -1.0) continue;        // al aparecer/reiniciar nunca dentro de un túnel: se queda en la calle de arriba
       const cand = base + o;
       // al teletransportar se prefiere la vía del corredor (túnel o puente); conduciendo, solo la que está a una altura alcanzable
       const dd = snap ? Math.abs(o) : Math.abs(cand - ref);
-      if ((snap || dd < 1.0) && dd < bd) { best = cand; bd = dd; }
+      if (!snap && dd >= 1.0) continue;
+      if (tr >= 0 && tr <= 1) { if (dd < bdI) { bestI = cand; bdI = dd; } }
+      else if (dd < bdC) { bestC = cand; bdC = dd; }
     }
-    return best;
+    return bdI < Infinity ? bestI : bdC < Infinity ? bestC : base;
   }
 
   /** Pretiles y muros de puentes y trincheras: la colisión de edificios es 2D y no los conoce, así que el coche se salía del tablero y caía. Si va sobre un tablero (a su altura, con >0,6 m de desnivel sobre el terreno) lo retiene dentro del ancho útil y devuelve el golpe [0..1]. */
@@ -796,17 +803,20 @@ export class WorldScene {
   private trafficDeckOff = (x: number, z: number, fx: number, fz: number): number => {
     const arr = this.deckCells.get(`${Math.floor(x / 30)},${Math.floor(z / 30)}`);
     if (!arr) return 0;
+    let cap = 0;                                                  // remate (más allá del extremo de un tramo): solo si ningún tramo lo cubre por dentro (ver groundY)
     for (const sg of arr) {
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
-      const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / l2));
+      const tr = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+      const t = Math.max(0, Math.min(1, tr));
       const o = sg.ao + (sg.bo - sg.ao) * t;
       if (o < 0.15) continue;
       if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw - 1.0) continue;
       if (Math.abs((dx * fx + dz * fz) / Math.sqrt(l2)) < 0.8) continue;
-      return o + 0.04;
+      if (tr >= 0 && tr <= 1) return o + 0.04;
+      if (!cap) cap = o + 0.04;
     }
-    return 0;
+    return cap;
   };
 
   deckClamp(state: CarState): number {
