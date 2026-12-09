@@ -53,6 +53,10 @@ Pipeline tras tocar datos:
   - Gran Sol: terrazas corridas en los frentes largos, mural del sol de colores sobre fondo azul lila en las medianeras y el nombre en lo alto;
   - Meliá: cintas de ventanas marrón oscuro (antes turquesa) y rótulo MELIÁ ALICANTE;
   - Torre Vistamar (Av. de Villajoyosa 16): torre ovalada de ladrillo ocre de ~84 m sobre zócalo, terrazas grises en los frentes largos y franja marrón con ojos de buey en los extremos (OSM solo trae un bloque de 14 plantas).
+- **Más edificios con fotos del usuario** (sexta tanda):
+  - Casa de las Brujas (Av. del Doctor Gadea 10, esquina San Fernando): muros crema rosado, pilastras verde claro, balcones de hierro, alero de madera y torre de esquina con miradores de arcos y chapitel apuntado de escamas;
+  - «Representantes» (junto a la Plaza de Toros): bandas blancas de terrazas en cada planta, algunos toldos naranjas y barandilla roja de antenas en la azotea;
+  - La Isleta (rotonda de la Albufereta): pirámide calada de varillas de Sempere, fuente con surtidores y el delfín (la postal antigua mostraba un edificio en la isleta que ya no existe; se modela el estado actual).
 - Pendiente de la quinta tanda: MARQ (el contorno de OSM es el peine de pabellones; falta fijar la fachada de las torres), Torre Alacant con toldos amarillos, paseo azul del Postiguet; rotondas con elementos artísticos (fotos en alacantideprofit.blogspot.com, entrada de abril de 2018).
 
 ## Pendiente (por prioridad)
