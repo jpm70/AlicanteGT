@@ -27,6 +27,7 @@ import { Signals } from './signals';
 import { Rain } from './rain';
 import { Police, type PoliceEvent } from './police';
 import { createFacadeAtlas, createMosaicTexture, FACADE_STYLES } from './facades';
+import { DeckIndex, type DeckLine } from './decks';
 
 const DEG = Math.PI / 180;
 const srgbToLinear = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
@@ -166,7 +167,6 @@ const CAM: Record<CameraPreset, { dist: number; height: number; look: number; fo
 
 interface TileInfo { tx: number; tz: number; ortho: number; land: boolean; signs?: number }
 interface Manifest { tile: number; tx: [number, number]; tz: [number, number]; tiles: TileInfo[] }
-interface DeckSeg { tile: string; ax: number; az: number; ao: number; bx: number; bz: number; bo: number; hw: number }
 interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean; cx: number; cz: number; r: number }
 interface Chunk { mesh: THREE.Mesh; cx: number; cz: number; r: number; detail: boolean }
 interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lampChunks?: { ims: THREE.InstancedMesh[]; cx: number; cz: number; r: number }[]; lod?: LodSet[]; detail?: THREE.Mesh; chunks?: Chunk[] }
@@ -214,7 +214,7 @@ export class WorldScene {
   private plainMats: Record<string, THREE.Material> = {};
   private dummyTex: THREE.DataTexture | null = null;
   private palmAssets: PalmAssets | null = null;
-  private deckCells = new Map<string, DeckSeg[]>();
+  private decks = new DeckIndex();
   carY = 0;   // altura de la superficie bajo el coche (puente/túnel incluidos)
   private tunK = 0;                                  // 0 en superficie, 1 bajo tierra: acerca y baja la cámara para no atravesar el terreno
   private sky: THREE.Mesh | null = null;
@@ -773,102 +773,28 @@ export class WorldScene {
     }
   }
 
-  /** Puentes y túneles: segmentos con su altura relativa al terreno, indexados en celdas de 30 m. */
-  private registerDecks(key: string, decks: { w: number; p: [number, number, number][] }[]) {
+  /** Puentes y túneles: segmentos con su altura relativa al terreno, indexados en celdas de 30 m (ver decks.ts). */
+  private registerDecks(key: string, decks: DeckLine[]) {
     this.addTunnelSigns(key, decks);
-    const C = 30;
-    for (const d of decks) {
-      if (d.w <= 5 && d.p.some((q) => q[2] < -0.5)) continue;   // rampas de garaje/parking: el coche no baja por ellas
-      if (d.w <= 3.5) continue;                                 // pasarelas y pasos peatonales: el coche no sube por sus rampas (chocaba con sus pilares)
-      for (let i = 0; i < d.p.length - 1; i++) {
-        const [ax, az, ao] = d.p[i], [bx, bz, bo] = d.p[i + 1];
-        const seg: DeckSeg = { tile: key, ax, az, ao, bx, bz, bo, hw: d.w / 2 + 0.3 };
-        const x0 = Math.floor((Math.min(ax, bx) - seg.hw) / C), x1 = Math.floor((Math.max(ax, bx) + seg.hw) / C);
-        const z0 = Math.floor((Math.min(az, bz) - seg.hw) / C), z1 = Math.floor((Math.max(az, bz) + seg.hw) / C);
-        for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
-          const k = `${cx},${cz}`;
-          const arr = this.deckCells.get(k);
-          if (arr) arr.push(seg); else this.deckCells.set(k, [seg]);
-        }
-      }
-    }
+    this.decks.register(key, decks);
   }
 
-  private unregisterDecks(key: string) {
-    for (const [k, arr] of this.deckCells) {
-      const rest = arr.filter((sg) => sg.tile !== key);
-      if (rest.length) this.deckCells.set(k, rest); else this.deckCells.delete(k);
-    }
-  }
+  private unregisterDecks(key: string) { this.decks.unregister(key); }
 
   /** Altura de la superficie transitable: terreno, o el tablero de un puente / la solera de un túnel si el coche va sobre él (continuidad con `ref`). */
   private groundY(x: number, z: number, ref: number, snap = false): number {
-    const base = heightAt(x, z);
-    const arr = this.deckCells.get(`${Math.floor(x / 30)},${Math.floor(z / 30)}`);
-    if (!arr) return base;
-    // Dos clases de candidatos: tramos cuya proyección cae DENTRO del tramo (el coche va sobre él) y «remates» (el punto queda más allá de un extremo, a menos de medio ancho).
-    // Los remates solo cuentan si no hay ningún tramo interior alcanzable: antes el extremo del tramo anterior (o del tablero contiguo) quedaba siempre más cerca de la altura
-    // del fotograma anterior que el tramo de verdad, así que ganaba y el coche se quedaba enganchado a la cota del vértice hasta alejarse medio ancho: en las rampas empinadas
-    // iba ~2 m por debajo del tablero, subía a escalones y el pretil lo frenaba en seco (segunda rampa de Jovellanos, 787,−713).
-    let bestI = base, bdI = Infinity, bestC = base, bdC = Infinity;
-    for (const sg of arr) {
-      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
-      if (l2 < 1e-6) continue;
-      const tr = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
-      const t = Math.max(0, Math.min(1, tr));
-      if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw) continue;
-      const o = sg.ao + (sg.bo - sg.ao) * t;
-      if (snap && o < -1.0) continue;        // al aparecer/reiniciar nunca dentro de un túnel: se queda en la calle de arriba
-      const cand = base + o;
-      // al teletransportar se prefiere la vía del corredor (túnel o puente); conduciendo, solo la que está a una altura alcanzable
-      const dd = snap ? Math.abs(o) : Math.abs(cand - ref);
-      if (!snap && dd >= 1.0) continue;
-      if (tr >= 0 && tr <= 1) { if (dd < bdI) { bestI = cand; bdI = dd; } }
-      else if (dd < bdC) { bestC = cand; bdC = dd; }
-    }
-    return bdI < Infinity ? bestI : bdC < Infinity ? bestC : base;
+    return this.decks.groundY(x, z, heightAt(x, z), ref, snap);
   }
 
-  /** Pretiles y muros de puentes y trincheras: la colisión de edificios es 2D y no los conoce, así que el coche se salía del tablero y caía. Si va sobre un tablero (a su altura, con >0,6 m de desnivel sobre el terreno) lo retiene dentro del ancho útil y devuelve el golpe [0..1]. */
   /** Altura del tablero (m sobre el terreno) para un vehículo de tráfico que va por (x,z) en la dirección (fx,fz): solo si circula POR el tablero (paralelo y dentro de su ancho), no por la calle que pasa por debajo. */
-  private trafficDeckOff = (x: number, z: number, fx: number, fz: number): number => {
-    const arr = this.deckCells.get(`${Math.floor(x / 30)},${Math.floor(z / 30)}`);
-    if (!arr) return 0;
-    let cap = 0;                                                  // remate (más allá del extremo de un tramo): solo si ningún tramo lo cubre por dentro (ver groundY)
-    for (const sg of arr) {
-      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
-      if (l2 < 1e-6) continue;
-      const tr = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
-      const t = Math.max(0, Math.min(1, tr));
-      const o = sg.ao + (sg.bo - sg.ao) * t;
-      if (o < 0.15) continue;
-      if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw - 1.0) continue;
-      if (Math.abs((dx * fx + dz * fz) / Math.sqrt(l2)) < 0.8) continue;
-      if (tr >= 0 && tr <= 1) return o + 0.04;
-      if (!cap) cap = o + 0.04;
-    }
-    return cap;
-  };
+  private trafficDeckOff = (x: number, z: number, fx: number, fz: number): number => this.decks.trafficOff(x, z, fx, fz);
 
+  /** Pretiles y muros de puentes y trincheras: la colisión de edificios es 2D y no los conoce, así que el coche se salía del tablero y caía. Si va sobre un tablero (a su altura, con >0,6 m de desnivel sobre el terreno) lo retiene dentro del ancho útil y devuelve el golpe [0..1]. */
   deckClamp(state: CarState): number {
     const p = toLocal(state.lat, state.lng);
-    const arr = this.deckCells.get(`${Math.floor(p.x / 30)},${Math.floor(p.z / 30)}`);
-    if (!arr) return 0;
-    const base = heightAt(p.x, p.z);
-    let best: { d: number; vx: number; vz: number; hw: number; o: number } | null = null;
-    for (const sg of arr) {
-      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
-      if (l2 < 1e-6) continue;
-      const t = Math.max(0, Math.min(1, ((p.x - sg.ax) * dx + (p.z - sg.az) * dz) / l2));
-      const o = sg.ao + (sg.bo - sg.ao) * t;
-      if (Math.abs(base + o - this.carY) > 1.2) continue;                            // no va sobre este tablero
-      const vx = p.x - (sg.ax + dx * t), vz = p.z - (sg.az + dz * t), d = Math.hypot(vx, vz);
-      if (d <= sg.hw - 0.3 - 1.05) return 0;                                         // dentro del ancho útil de algún tramo (en las curvas cuenta el más cercano, no el primero)
-      if (!best || d < best.d) best = { d, vx, vz, hw: sg.hw, o };
-    }
-    if (!best || Math.abs(best.o) < 0.6) return 0;                                   // el tramo más cercano está a ras de suelo (inicio/fin de rampa): sin pretil
-    const maxL = best.hw - 0.3 - 1.05, push = best.d - maxL;
-    const nx = best.vx / best.d, nz = best.vz / best.d;                              // normal hacia fuera del tablero
+    const r = this.decks.clampPush(p.x, p.z, heightAt(p.x, p.z), this.carY);
+    if (!r) return 0;
+    const { push, nx, nz } = r;                                                      // nx, nz: normal hacia fuera del tablero
     const ll = toLatLng(p.x - nx * push, p.z - nz * push);
     state.lat = ll.lat; state.lng = ll.lng;
     const h = (state.headingDeg * Math.PI) / 180;
