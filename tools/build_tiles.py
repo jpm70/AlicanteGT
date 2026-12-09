@@ -79,10 +79,13 @@ BANDS = {690682599: [232, 188, 62, 255]}          # franja de color corrida en c
 REMOVE_B = {264920872, 1110501513, 838624382}                                         # torre de 12 plantas entre las calzadas de la Av. Poeta Carmelo Calvo (el usuario dice que no está ahí); marquesina de la Cepsa La Goteta (la dibuja fuel_station, abierta)
 HOSP_GEN = (9036590340, 137955550, 137955551, 137955552)         # Hospital General Universitario de Alicante (Calle Maestro Alonso)
 LM_MALL = 21620936                                  # Centro Comercial Gran Vía (Alicante)
-GV_C, GV_R = (924.1, -2887.1), 52.9
+GV_C, GV_R = (924.1, -2887.1), 52.9                # Plaza de Castalla (rotonda frente al centro comercial): centro y radio del eje de la calzada
 TOROS_FRONT = ((-272.5, -1065.5), (-269.0, -1042.0))  # Plaza de Toros: fachada principal (cuerpo saliente que mira a la Plaza de España); fotos del usuario
 MERCAT_FRONT = ((-355.1, -518.8), (-342.1, -524.9))  # Mercado Central: cara exterior del cuerpo de la escalinata (Av. Alfonso el Sabio)
-ENCIERRO_C = (-297.0, -1020.0)                       # escultura del encierro (jinete con garrocha y toros) en la isleta de la Plaza de España                # Plaza de Castalla (rotonda frente al centro comercial): centro y radio del eje de la calzada
+ENCIERRO_C = (-297.0, -1020.0)                       # escultura del encierro (jinete con garrocha y toros) en la isleta de la Plaza de España
+FORMAL_PARKS = {21131240, 21131241, 21131243}         # paseo central de la Av. del Pintor Xavier Soler (parques de OSM): trazado formal con parterres (foto aérea del usuario)
+FSOTO_PLAY = (-671.0, -160.0)                        # Federico Soto: parque infantil del paseo central (centro del jardín de OSM; foto del usuario)
+CARB_TURRET = (116.0, -156.4)                        # Casa Carbonell: torreón fino con linterna y aguja (esquina hacia la Plaza Puerta del Mar, al fondo)
 LM_COL[LM_MALL] = 0xd3c4a6
 LM_COL[LM_ECI1] = 0x1b2430; LM_COL[LM_ECI2] = 0xcdbf9f; LM_COL[LM_SABA] = 0x7894b2
 LM_COL[138298706] = 0xf4f4f2                # ADDA, Auditori de la Diputació
@@ -351,6 +354,7 @@ def _seg_dist(px, pz, a, b):
 
 WALL_STREETS = ("Jaume II", "Jaime II")      # calles con muro de piedra seca en el lado de la ladera
 BOULEVARDS = ("Rambla de M", "Gran Via", "Gran Vía")      # bulevares con arbolado denso de hoja ancha (ficus), como en la Rambla real
+PALM_STREETS = ("Avinguda de l'Estació", "Avinguda Alfons el Savi")      # avenidas con hileras de palmeras en las aceras (fotos del usuario)
 
 
 def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
@@ -367,6 +371,7 @@ def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
         return True
     for r in road_lines:
         boul = any((r.get("nm") or "").startswith(b_) for b_ in BOULEVARDS)
+        palm_st = (r.get("nm") or "") in PALM_STREETS
         if r["k"] not in ("primary", "secondary", "tertiary", "residential") and not boul: continue
         pts = r["p"]; side_off = r["w"] / 2 + 0.95
         dist = 0.0; nxt = 6.0; side = 1
@@ -384,8 +389,8 @@ def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
                     pt = Point(px, pz)
                     if not walk_t.contains(pt): continue
                     if any(bshapes[k].distance(pt) < 2.2 for k in bidx.query(pt.buffer(2.2))): continue
-                    out.append([round(px, 2), round(pz, 2), 0 if boul else tree_kind({}, px, pz)]); cell.setdefault((int(px // 8), int(pz // 8)), []).append((px, pz))
-                nxt += (8.5 if boul else 15.0 + (int(abs(cx)) % 5))
+                    out.append([round(px, 2), round(pz, 2), 1 if palm_st else (0 if boul else tree_kind({}, px, pz))]); cell.setdefault((int(px // 8), int(pz // 8)), []).append((px, pz))
+                nxt += (8.5 if boul else (9.5 if palm_st else 15.0 + (int(abs(cx)) % 5)))
             dist += L
     return out
 
@@ -909,7 +914,7 @@ def build_tile(args):
     # --- mar, muelles, parques ---
     sea = G["SEA"].intersection(tbox)
     nat = ways(gather(tx, tz, "nat"))
-    pier_geoms, park_geoms, pier_lines = [], [], []
+    pier_geoms, park_geoms, pier_lines = [], [], []; formal_geoms = []
     wild_geoms = {}
     beach_geoms = []
     for e in nat:
@@ -923,6 +928,7 @@ def build_tile(args):
                 beach_geoms.append(make_valid(Polygon(pts)).buffer(0))
             elif len(pts) >= 4 and pts[0] == pts[-1] and (t.get("leisure") in WILD_FLOOR or t.get("landuse") in WILD_FLOOR):
                 park_geoms.append(poly_of_el(e, pts))
+                if e.get("id") in FORMAL_PARKS: formal_geoms.append(poly_of_el(e, pts))
             elif len(pts) >= 4 and pts[0] == pts[-1]:
                 wk = next((t[k_] for k_ in ("natural", "landuse", "leisure") if t.get(k_) in WILD_KINDS), None)
                 if wk: wild_geoms.setdefault(wk, []).append(poly_of_el(e, pts))
@@ -1363,7 +1369,7 @@ def build_tile(args):
             lm_parts += topiary_parts(tcx_, tcz_, float(hf(tcx_, tcz_)))
             lm_obst.append({"id": -5, "h": 3, "p": [[round(tcx_ + 1.2 * math.cos(a_ * math.pi / 4), 2), round(tcz_ + 1.2 * math.sin(a_ * math.pi / 4), 2)] for a_ in range(9)]})
     if True:                                                                                                            # arbolado de parques y jardines (no sobre edificios ni sobre otros árboles)
-        for pt_ in park_vegetation(parks_t, x0, z0, x1, z1):
+        for pt_ in park_vegetation(parks_t.difference(unary_union(formal_geoms).buffer(1.0)) if formal_geoms else parks_t, x0, z0, x1, z1):   # los paseos de trazado formal llevan su propio arbolado
             q_ = Point(pt_[0], pt_[1])
             if bidx is not None and any(bshapes[k_].distance(q_) < 2.0 for k_ in bidx.query(q_.buffer(2.0))): continue
             if any(abs(pt_[0] - o_[0]) < 3.2 and abs(pt_[1] - o_[1]) < 3.2 for o_ in trees): continue
@@ -1658,7 +1664,7 @@ def build_tile(args):
     if jparts: det.add_parts(jparts)
     # --- bulevares con paseo central (Av. del Doctor Gadea, Av. de Federico Soto): entre las dos calzadas, paseo de baldosa con carril bici rojo a los lados, setos, dos filas de palmeras, bancos y farolas ---
     blv = [r_ for r_ in road_lines if r_["ow"] and any(k_ in (r_.get("nm") or "") for k_ in ("Doctor Gadea", "Federico Soto", "General Marv")) and r_["k"] in ("tertiary", "secondary", "primary", "residential")]
-    blv_taken = {}; bparts = []
+    blv_taken = {}; bparts = []; fs_play = [8.0]
     for r in blv:
         pw = r["p"]; cnt_ = 0
         for i in range(len(pw) - 1):
@@ -1681,15 +1687,36 @@ def build_tile(args):
                     if wd < 4.0: break
                     cx_, cz_ = (mx_ + q_[0]) / 2, (mz_ + q_[1]) / 2; nx2, nz2 = -fz_, fx_
                     ln_ = L_ / nb; gy_ = float(hf(cx_, cz_)); cnt_ += 1
-                    def _quad(off, w_, col):
+                    def _quad(off, w_, col, dy_=0.1):
                         a1 = (cx_ - fx_ * ln_ / 2 + nx2 * (off - w_ / 2), cz_ - fz_ * ln_ / 2 + nz2 * (off - w_ / 2)); a2 = (cx_ + fx_ * ln_ / 2 + nx2 * (off - w_ / 2), cz_ + fz_ * ln_ / 2 + nz2 * (off - w_ / 2))
                         b2 = (cx_ + fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ + fz_ * ln_ / 2 + nz2 * (off + w_ / 2)); b1 = (cx_ - fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ - fz_ * ln_ / 2 + nz2 * (off + w_ / 2))
                         if not roads_t.is_empty and roads_t.intersects(Polygon([a1, a2, b2, b1]).buffer(-0.35)): return                      # el paseo no cruza calles laterales ni rotondas: el baldosín no se pinta sobre el asfalto
-                        det.quad([(a1[0], float(hf(*a1)) + 0.1, a1[1]), (a2[0], float(hf(*a2)) + 0.1, a2[1]), (b2[0], float(hf(*b2)) + 0.1, b2[1]), (b1[0], float(hf(*b1)) + 0.1, b1[1])], (0.0, 1.0, 0.0), col)
+                        det.quad([(a1[0], float(hf(*a1)) + dy_, a1[1]), (a2[0], float(hf(*a2)) + dy_, a2[1]), (b2[0], float(hf(*b2)) + dy_, b2[1]), (b1[0], float(hf(*b1)) + dy_, b1[1])], (0.0, 1.0, 0.0), col)
                     _quad(0.0, wd, [212, 198, 176, 255])                                                                                       # paseo de baldosa
+                    fs_ = "Federico Soto" in (r.get("nm") or "") and wd >= 9.0
+                    ang_ = -math.atan2(fz_, fx_)
+                    if fs_:
+                        # Federico Soto (foto del usuario): franjas de césped junto a las calzadas con las palmeras dentro y verja baja ondulada negra hacia el paseo;
+                        # carril bici en un solo lado; parque infantil en el tramo más cercano al centro del jardín de OSM
+                        for sg in (-1, 1):
+                            _quad(sg * (wd / 2 - 1.7), 3.4, [92, 136, 66, 255], 0.16)
+                            fx3, fz3 = cx_ + nx2 * sg * (wd / 2 - 3.45), cz_ + nz2 * sg * (wd / 2 - 3.45)
+                            if roads_t.is_empty or roads_t.distance(Point(fx3, fz3)) > 0.8:
+                                for q_ in range(3):
+                                    qx_, qz_ = fx3 + fx_ * ln_ * (q_ / 3 - 0.33), fz3 + fz_ * ln_ * (q_ / 3 - 0.33)
+                                    bparts.append(box_at(qx_, qz_, gy_, gy_ + (0.55 if q_ % 2 else 0.45), 0.05, 0.05, ang_, [28, 28, 28, 255]))       # barrotes (onda alta/baja)
+                                bparts.append(box_at(fx3, fz3, gy_ + 0.42, gy_ + 0.47, ln_, 0.05, ang_, [28, 28, 28, 255]))
+                                bparts.append(box_at(fx3, fz3, gy_ + 0.12, gy_ + 0.16, ln_, 0.05, ang_, [28, 28, 28, 255]))
+                            if cnt_ % 2 == 0:
+                                px, pz = cx_ + nx2 * sg * (wd / 2 - 1.7), cz_ + nz2 * sg * (wd / 2 - 1.7)
+                                if roads_t.is_empty or roads_t.distance(Point(px, pz)) > 1.5: trees.append([round(px, 2), round(pz, 2), 1])
+                        _quad(wd / 2 - 4.5, 1.6, [158, 78, 62, 255], 0.14)
+                        dpk = math.hypot(cx_ - FSOTO_PLAY[0], cz_ - FSOTO_PLAY[1])
+                        if dpk < fs_play[0]: fs_play[:] = [dpk, cx_, cz_, fx_, fz_, wd, gy_]
+                        if cnt_ % 6 == 0: lamps.append([round(cx_, 2), round(cz_, 2), 0, round(math.atan2(fx_, fz_), 3)])
+                        break
                     if wd >= 7.0:
                         for sg in (-1, 1): _quad(sg * (wd / 2 - 0.85), 1.7, [158, 78, 62, 255])                                               # carril bici rojo
-                    ang_ = -math.atan2(fz_, fx_)
                     for sg in (-1, 1):
                         if wd >= 7.0 and cnt_ % 8 != 0:
                             hx_, hz_ = cx_ + nx2 * sg * (wd / 2 - 2.0), cz_ + nz2 * sg * (wd / 2 - 2.0)
@@ -1713,6 +1740,65 @@ def build_tile(args):
                         if cnt_ % 5 == 0 and (roads_t.is_empty or roads_t.distance(Point(cx_, cz_)) > 1.5): trees.append([round(cx_ - nx2 * (wd / 2 - 3.6), 2), round(cz_ - nz2 * (wd / 2 - 3.6), 2), 0])
                     if cnt_ % 6 == 0: lamps.append([round(cx_, 2), round(cz_, 2), 0, round(math.atan2(fx_, fz_), 3)])
                     break
+    # --- paseos centrales de trazado formal (Av. del Pintor Xavier Soler; foto aérea del usuario): baldosa, parterres rectangulares de césped en el eje,
+    #     una fila de palmeras a cada lado de los parterres, hilera de árboles de copa redonda junto a las calzadas, bancos y farolas ---
+    for fpg in formal_geoms:
+        fpg = fpg.difference(roads)
+        for pg_ in polys_of(fpg):
+            if pg_.area < 300: continue
+            mr_ = list(pg_.minimum_rotated_rectangle.exterior.coords)[:4]
+            e1_ = (mr_[1][0] - mr_[0][0], mr_[1][1] - mr_[0][1]); e2_ = (mr_[2][0] - mr_[1][0], mr_[2][1] - mr_[1][1])
+            if math.hypot(*e1_) < math.hypot(*e2_): e1_, e2_ = e2_, e1_
+            Lf = math.hypot(*e1_); Wf = math.hypot(*e2_); ux_, uz_ = e1_[0] / Lf, e1_[1] / Lf; vx_, vz_ = -uz_, ux_
+            cfx, cfz = pg_.minimum_rotated_rectangle.centroid.x, pg_.minimum_rotated_rectangle.centroid.y
+            inner_ = pg_.buffer(-0.6); shapely.prepare(inner_); angf = -math.atan2(uz_, ux_)
+            nst = int(Lf // 3.0); stp = Lf / max(1, nst)
+            for k_ in range(nst):
+                t_ = -Lf / 2 + (k_ + 0.5) * stp
+                # anchura real del paseo en esta sección (la huella no es un rectángulo perfecto)
+                sec = LineString([(cfx + ux_ * t_ - vx_ * Wf, cfz + uz_ * t_ - vz_ * Wf), (cfx + ux_ * t_ + vx_ * Wf, cfz + uz_ * t_ + vz_ * Wf)]).intersection(pg_.buffer(-0.6))
+                if sec.is_empty or sec.length < 6.0: continue
+                sp_ = list(sec.coords) if sec.geom_type == "LineString" else list(max(sec.geoms, key=lambda g_: g_.length).coords)
+                o0 = min((q_[0] - cfx) * vx_ + (q_[1] - cfz) * vz_ for q_ in sp_); o1 = max((q_[0] - cfx) * vx_ + (q_[1] - cfz) * vz_ for q_ in sp_)
+                om, wl = (o0 + o1) / 2, o1 - o0
+                def FP(o, dt=0.0): return cfx + ux_ * (t_ + dt) + vx_ * o, cfz + uz_ * (t_ + dt) + vz_ * o
+                def FQ(o_a, o_b, dy, col):
+                    c4 = [FP(o_a, -stp / 2), FP(o_a, stp / 2), FP(o_b, stp / 2), FP(o_b, -stp / 2)]
+                    if not (x0 <= c4[0][0] < x1 and z0 <= c4[0][1] < z1): return
+                    det.quad([(q_[0], float(hf(*q_)) + dy, q_[1]) for q_ in c4], (0.0, 1.0, 0.0), col)
+                FQ(o0, o1, 0.08, [214, 204, 186, 255])                                                       # baldosa
+                if wl >= 16.0 and k_ % 9 not in (0, 8):
+                    FQ(om - (wl / 2 - 7.0), om + (wl / 2 - 7.0), 0.13, [86, 138, 60, 255])                      # parterre de césped
+                    if k_ % 9 == 1: FQ(om - (wl / 2 - 7.0), om + (wl / 2 - 7.0), 0.15, [196, 72, 92, 255]) # cabecera de flores
+                for sg in (-1, 1):
+                    if wl >= 16.0 and k_ % 2 == 0:
+                        px, pz = FP(om + sg * (wl / 2 - 5.4))
+                        if inner_.contains(Point(px, pz)) and x0 <= px < x1 and z0 <= pz < z1: trees.append([round(px, 2), round(pz, 2), 1])   # palmeras junto a los parterres
+                    if k_ % 3 == 1:
+                        px, pz = FP(om + sg * (wl / 2 - 1.6))
+                        if inner_.contains(Point(px, pz)) and x0 <= px < x1 and z0 <= pz < z1: trees.append([round(px, 2), round(pz, 2), 0])   # copa redonda junto a la calzada
+                    if k_ % 6 == 3 and wl >= 16.0:
+                        bx3, bz3 = FP(om + sg * (wl / 2 - 6.6))
+                        if x0 <= bx3 < x1 and z0 <= bz3 < z1:
+                            gb_ = float(hf(bx3, bz3)); bparts.append(box_at(bx3, bz3, gb_ + 0.3, gb_ + 0.5, 1.9, 0.5, angf, hexrgb(0x6b4a30)))
+                if k_ % 5 == 2:
+                    lx2, lz2 = FP(om + (wl / 2 - 3.2))
+                    if x0 <= lx2 < x1 and z0 <= lz2 < z1: lamps.append([round(lx2, 2), round(lz2, 2), 0, round(math.atan2(ux_, uz_), 3)])
+    if len(fs_play) > 1:                                                                                   # parque infantil de Federico Soto: suelo de caucho rojo, tobogán, columpio y muelles de colores
+        _, pcx, pcz, pfx, pfz, pwd, pgy = fs_play; pnx, pnz = -pfz, pfx; pang = -math.atan2(pfz, pfx); pw_ = min(6.0, pwd - 7.5); pl_ = 11.0
+        def _pp(t, o): return pcx + pfx * t + pnx * o, pcz + pfz * t + pnz * o
+        c4 = [_pp(-pl_ / 2, -pw_ / 2), _pp(pl_ / 2, -pw_ / 2), _pp(pl_ / 2, pw_ / 2), _pp(-pl_ / 2, pw_ / 2)]
+        det.quad([(q_[0], float(hf(*q_)) + 0.14, q_[1]) for q_ in c4], (0.0, 1.0, 0.0), [178, 62, 52, 255])
+        def _pb(t, o, y0, y1, a, b, col): q_ = _pp(t, o); bparts.append(box_at(q_[0], q_[1], pgy + y0, pgy + y1, a, b, pang, col))
+        for t in (-3.4, -2.2):
+            for o in (-0.6, 0.6): _pb(t, o, 0.0, 1.6, 0.1, 0.1, [42, 110, 190, 255])                       # torre del tobogán
+        _pb(-2.8, 0, 1.0, 1.1, 1.4, 1.4, [242, 196, 40, 255]); _pb(-2.8, 0, 1.6, 1.75, 1.6, 1.6, [214, 52, 48, 255])
+        for k_ in range(5): _pb(-1.6 + k_ * 0.45, 0, 1.0 - k_ * 0.22, 1.12 - k_ * 0.22, 0.5, 0.7, [242, 196, 40, 255])   # rampa del tobogán
+        for t in (1.2, 3.6):
+            for o in (-0.9, 0.9): _pb(t, o, 0.0, 2.2, 0.1, 0.1, [42, 110, 190, 255])                       # pórtico del columpio
+        _pb(2.4, 0.9, 2.1, 2.2, 2.6, 0.1, [42, 110, 190, 255]); _pb(2.4, -0.9, 2.1, 2.2, 2.6, 0.1, [42, 110, 190, 255])
+        for t in (1.8, 3.0): _pb(t, 0, 0.45, 0.5, 0.5, 0.25, [30, 30, 30, 255]); _pb(t, 0, 0.5, 2.1, 0.03, 0.03, [120, 120, 120, 255])
+        for t, col in ((4.6, [80, 170, 80, 255]), (-4.6, [214, 52, 48, 255])): _pb(t, 1.6, 0.0, 0.5, 0.15, 0.15, [60, 60, 60, 255]); _pb(t, 1.6, 0.5, 0.95, 0.8, 0.35, col)   # muelles
     # --- paseo marítimo de la Playa de San Juan (Av. de Niça; fotos del usuario): damero de baldosa beige y gris hacia la playa, hilera de palmeras, bolardos negros, bancos de madera,
     #     carril bici de franjas rojas en la calzada y, del lado de los edificios, vallado bajo de bloque calado blanco ---
     niza_seats = []
@@ -3539,23 +3625,44 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
                 if len(cur) >= 12: runs.append(cur)
                 cur = []
         if len(cur) >= 12: runs.append(cur)
+        # (fotos del usuario) dos cúpulas grandes sobre los torreones redondos de las esquinas de la fachada de la Explanada y un torreón fino con
+        # linterna abierta y aguja en la esquina del fondo hacia la Plaza Puerta del Mar; no hay cúpula central
         done = []
         for r_ in runs:
             ax = np.array(r_); cx_, cz_ = float(ax[:, 0].mean()), float(ax[:, 1].mean())
             if any(math.hypot(cx_ - d_[0], cz_ - d_[1]) < 4.0 for d_ in done): continue
-            done.append((cx_, cz_)); rr = max(1.6, min(3.2, float(np.mean(np.hypot(ax[:, 0] - cx_, ax[:, 1] - cz_)))))
-            lm_parts.append(cyl_at(cx_, cz_, ytop - 0.5, ytop + 4.2, rr * 0.95, white, 16))
-            lm_parts.append(cyl_at(cx_, cz_, ytop + 4.2, ytop + 4.6, rr * 1.15, lite, 16))
-            lm_parts.append(dome_at(cx_, cz_, ytop + 4.6, rr * 1.05, rr * 1.3, dome))
-            lm_parts.append(cyl_at(cx_, cz_, ytop + 4.6 + rr * 1.3, ytop + 6.8 + rr * 1.3, 0.09, gold, 6))
-        le = max(edges, key=lambda q: q[0])
-        cx_, cz_ = le[3][0] - le[6] * 3.0, le[3][1] - le[7] * 3.0
-        lm_parts.append(cyl_at(cx_, cz_, ytop - 0.5, ytop + 5.5, 4.0, white, 16))                                                                 # cúpula central
-        for k_ in range(6): lm_parts.append(box_at(cx_ + math.cos(k_ * math.pi / 3) * 3.9, cz_ + math.sin(k_ * math.pi / 3) * 3.9, ytop + 1.6, ytop + 4.2, 0.9, 0.25, -k_ * math.pi / 3 - math.pi / 2, dark))
-        lm_parts.append(cyl_at(cx_, cz_, ytop + 5.5, ytop + 6.0, 4.6, lite, 16))
-        lm_parts.append(dome_at(cx_, cz_, ytop + 6.0, 4.3, 3.6, dome))
-        lm_parts.append(cyl_at(cx_, cz_, ytop + 9.2, ytop + 11.0, 0.9, white, 12))
-        lm_parts.append(dome_at(cx_, cz_, ytop + 11.0, 1.0, 1.2, dome))
+            done.append((cx_, cz_)); rr = 3.0
+            lm_parts.append(cyl_at(cx_, cz_, ytop - 0.5, ytop + 4.4, rr, white, 20))                                                  # tambor
+            for k_ in range(8):                                                                                                       # ventanas en arco del tambor
+                a_ = k_ * math.pi / 4
+                qx_, qz_ = cx_ + math.cos(a_) * (rr - 0.02), cz_ + math.sin(a_) * (rr - 0.02)
+                lm_parts.append(box_at(qx_, qz_, ytop + 0.8, ytop + 3.2, 0.8, 0.14, -a_ - math.pi / 2, dark))
+                lm_parts.append(cyl_at(cx_ + math.cos(a_ + math.pi / 8) * rr, cz_ + math.sin(a_ + math.pi / 8) * rr, ytop - 0.5, ytop + 4.4, 0.22, lite, 6))   # pilastras
+            lm_parts.append(cyl_at(cx_, cz_, ytop + 4.4, ytop + 4.9, rr * 1.15, lite, 20))                                            # cornisa
+            lm_parts.append(cyl_at(cx_, cz_, ytop + 4.9, ytop + 5.5, rr * 1.05, white, 20))                                           # peto
+            lm_parts.append(dome_at(cx_, cz_, ytop + 5.5, rr * 0.98, rr * 1.15, dome))                                                # cúpula gris
+            for k_ in range(4):                                                                                                       # buhardillas (óculos)
+                a_ = k_ * math.pi / 2 + math.pi / 4
+                lm_parts.append(box_at(cx_ + math.cos(a_) * rr * 0.72, cz_ + math.sin(a_) * rr * 0.72, ytop + 6.3, ytop + 7.3, 0.7, 0.5, -a_ - math.pi / 2, white))
+            yl_ = ytop + 5.5 + rr * 1.1
+            lm_parts.append(cyl_at(cx_, cz_, yl_ - 0.2, yl_ + 1.2, 0.6, white, 10))                                                  # linternilla
+            lm_parts.append(dome_at(cx_, cz_, yl_ + 1.2, 0.65, 0.6, dome))
+            lm_parts.append(cyl_at(cx_, cz_, yl_ + 1.7, yl_ + 5.0, 0.07, dark, 6))                                                    # aguja
+            lm_parts.append(dome_at(cx_, cz_, yl_ + 2.4, 0.18, 0.22, gold))
+        if done:                                                                                                                      # torreón fino en la esquina más alejada de las cúpulas
+            tx_, tz_ = CARB_TURRET; r2 = 1.7
+            lm_parts.append(cyl_at(tx_, tz_, ytop - 0.5, ytop + 5.6, r2, white, 16))                                                  # fuste del torreón
+            for k_ in range(6):
+                a_ = k_ * math.pi / 3
+                lm_parts.append(box_at(tx_ + math.cos(a_) * (r2 - 0.02), tz_ + math.sin(a_) * (r2 - 0.02), ytop + 1.0, ytop + 4.0, 0.55, 0.12, -a_ - math.pi / 2, dark))
+            lm_parts.append(cyl_at(tx_, tz_, ytop + 5.6, ytop + 6.0, r2 * 1.2, lite, 16))
+            for k_ in range(8):                                                                                                       # linterna abierta: columnillas
+                a_ = k_ * math.pi / 4
+                lm_parts.append(cyl_at(tx_ + math.cos(a_) * r2 * 0.85, tz_ + math.sin(a_) * r2 * 0.85, ytop + 6.0, ytop + 8.4, 0.12, white, 6))
+            lm_parts.append(cyl_at(tx_, tz_, ytop + 8.4, ytop + 8.8, r2 * 1.1, lite, 16))
+            lm_parts.append(dome_at(tx_, tz_, ytop + 8.8, r2 * 0.95, r2 * 1.4, dome))
+            lm_parts.append(cyl_at(tx_, tz_, ytop + 8.8 + r2 * 1.3, ytop + 13.5, 0.08, dark, 6))                                      # aguja alta
+            lm_parts.append(dome_at(tx_, tz_, ytop + 11.2, 0.22, 0.28, gold))
     elif eid in LM_CHURCH or eid == LM_STATION:
         mr = poly.minimum_rotated_rectangle; mc = list(mr.exterior.coords)[:4]
         e1 = (mc[1][0] - mc[0][0], mc[1][1] - mc[0][1]); ang_m = -math.atan2(e1[1], e1[0])
