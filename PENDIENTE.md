@@ -53,6 +53,14 @@ Pipeline tras tocar datos:
   - Gran Sol: terrazas corridas en los frentes largos, mural del sol de colores sobre fondo azul lila en las medianeras y el nombre en lo alto;
   - Meliá: cintas de ventanas marrón oscuro (antes turquesa) y rótulo MELIÁ ALICANTE;
   - Torre Vistamar (Av. de Villajoyosa 16): torre ovalada de ladrillo ocre de ~84 m sobre zócalo, terrazas grises en los frentes largos y franja marrón con ojos de buey en los extremos (OSM solo trae un bloque de 14 plantas).
+- **Esculturas de las rotondas de la Gran Vía** (fotos de «Alacantí de profit», abril de 2018, solo como referencia):
+  - «Barco» (rotonda de C/ México);
+  - «cañones de Navarone» (Colombia / Pintor Baeza);
+  - monumento a la paz con jaula y paloma (Sidi Ifni / Sanchís Candela);
+  - Puerta del Milenio (Plaza de Agatángelo Soler);
+  - reloj de sol (León de Nicaragua);
+  - gran fuente de la Av. de Dénia.
+  - Falta «Orestes a caballo» de Seguí (no se ha podido ubicar su rotonda).
 - Pendiente de la quinta tanda: MARQ (el contorno de OSM es el peine de pabellones; falta fijar la fachada de las torres), Torre Alacant con toldos amarillos, paseo azul del Postiguet; rotondas con elementos artísticos (fotos en alacantideprofit.blogspot.com, entrada de abril de 2018).
 
 ## Pendiente (por prioridad)
