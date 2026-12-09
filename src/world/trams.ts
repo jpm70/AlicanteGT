@@ -6,7 +6,7 @@ import type { CarState } from '../types/game';
 /** Datos del TRAM de Alicante (public/world/tram.json, tools/pbf_tram.py): cadenas de vía, con el tramo en túnel marcado, y paradas. */
 export interface TramData { chains: { p: [number, number][]; t: number[] }[]; stops: [number, number, string][] }
 
-interface Chain { p: [number, number][]; t: number[]; cum: number[]; len: number; stops: number[]; runs: [number, number][]; cross: [number, number][] }
+interface Chain { p: [number, number][]; t: number[]; cum: number[]; len: number; stops: number[]; runs: [number, number][]; cross: [number, number][]; ped: [number, number][] }
 const BR_H = 5.4, BR_RAMP = 42, PLAT = 0.5;      // PLAT: la plataforma del tranvía en superficie va ~0,5 m por encima de la calzada, con bordillo de hormigón (Av. de Oviedo)
 const KERB_HW = 1.6;      // altura del viaducto (m) y longitud de las rampas de acceso
 interface Tram { chain: Chain; s: number; dir: 1 | -1; v: number; hold: number; lastStop: number }
@@ -114,13 +114,14 @@ export class Trams {
         const last = runs[runs.length - 1];
         if (last && Math.abs(last[1] - cum[i]) < 0.5) last[1] = cum[i + 1]; else runs.push([cum[i], cum[i + 1]]);
       }
-      const cross: [number, number][] = [];                                      // cruces a nivel con calzada (flag 3): vía a ras de asfalto, sin bordillo ni valla
+      const cross: [number, number][] = [], ped: [number, number][] = [];       // cruces a nivel con calzada (flag 3) y pasos de peatones (flag 4): vía a ras de suelo, sin bordillo ni valla
       for (let i = 0; i < c.t.length; i++) {
-        if (c.t[i] !== 3) continue;
+        if (c.t[i] !== 3 && c.t[i] !== 4) continue;
         const last = cross[cross.length - 1];
         if (last && Math.abs(last[1] - cum[i]) < 0.5) last[1] = cum[i + 1]; else cross.push([cum[i], cum[i + 1]]);
+        if (c.t[i] === 4) ped.push([cum[i], cum[i + 1]]);
       }
-      return { p: c.p, t: c.t, cum, len: cum[cum.length - 1], stops: [], runs, cross };
+      return { p: c.p, t: c.t, cum, len: cum[cum.length - 1], stops: [], runs, cross, ped };
     });
     this.stops = d.stops;
     for (const [sx, sz] of d.stops) {                                     // cada parada, en la cadena que pasa a menos de 12 m
@@ -210,6 +211,16 @@ export class Trams {
         }
         prev = { x, z, nx, nz, y }; prevTun = tun;
       }
+    }
+    for (const c of this.chains) for (const [a, b] of c.ped) {             // paso de peatones sobre la vía: losa de hormigón a ras con los raíles y franjas de cebra (paralelas a la vía, como en la calzada)
+      const m = this.sample(c, (a + b) / 2);
+      if (m.tun) continue;
+      const nx = -m.tz, nz = m.tx, half = Math.max(1.6, (b - a) / 2 - 0.2);
+      const ax = m.x - m.tx * half, az = m.z - m.tz * half, bx = m.x + m.tx * half, bz = m.z + m.tz * half;
+      const ya = heightAt(ax, az) + 0.09, yb = heightAt(bx, bz) + 0.09;
+      strip(ax, az, bx, bz, nx, nz, 5.0, ya + 0.03, yb + 0.03, 0x8e8b84);                               // losa
+      for (let j = -2; j <= 2; j++) strip(m.x - m.tx * 1.6, m.z - m.tz * 1.6, m.x + m.tx * 1.6, m.z + m.tz * 1.6, nx, nz, 0.5, ya + 0.045, yb + 0.045, 0xeeeee6, j * 0.95);
+      for (const o of [-0.72, 0.72]) strip(ax, az, bx, bz, nx, nz, 0.13, ya + 0.06, yb + 0.06, 0xb4b8bd, o);   // los raíles quedan a la vista sobre la losa
     }
     for (const [sx, sz] of this.stops) {                                    // andén: losa con borde amarillo y una marquesina
       const c0 = this.nearestChain(sx, sz);

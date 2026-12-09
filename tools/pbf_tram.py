@@ -233,10 +233,40 @@ for ch in chains:
             ncross += 1; i += len(new_t) - (1 if new_t[-1] == 0 else 0)
         else: i += 1
 print("cruces a nivel con calzada (t=3):", ncross)
+# pasos de peatones sobre la vía (railway=crossing, tools/pbf_crossings.py): la plataforma baja a ras de suelo, sin bordillo ni valla, y el cliente pinta el paso de cebra (t = 4).
+# Se marcan todas las vías a < 5 m del nodo (en las dobles vías OSM a veces solo pone el nodo en una), ±2,5 m a cada lado de la proyección.
+PED_HALF, PED_R = 2.5, 5.0
+CROSS_F = "tools/data/crossings.json"
+nped = 0
+if os.path.exists(CROSS_F):
+    for c in json.load(open(CROSS_F, encoding="utf-8")):
+        if c["k"] != "rail": continue
+        q = Point(c["x"], c["z"])
+        for ch in chains:
+            best = None
+            for i in range(len(ch["t"])):
+                seg = LineString([ch["p"][i], ch["p"][i + 1]])
+                d = seg.distance(q)
+                if d < PED_R and (best is None or d < best[0]): best = (d, i, seg)
+            if best is None: continue
+            _, i, seg = best
+            if ch["t"][i] != 0: continue                                       # túnel, puente o cruce con calzada: ya no hay plataforma ni valla
+            L = seg.length; sm = seg.project(q)
+            if L < 1.0: continue
+            s0, s1 = max(0.0, sm - PED_HALF), min(L, sm + PED_HALF)
+            a, b = ch["p"][i], ch["p"][i + 1]; d = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+            pa = [round(a[0] + d[0] * s0, 1), round(a[1] + d[1] * s0, 1)]; pb = [round(a[0] + d[0] * s1, 1), round(a[1] + d[1] * s1, 1)]
+            new_p, new_t = [], []
+            if s0 > 0.5: new_p.append(pa); new_t += [0, 4]
+            else: new_t += [4]
+            if s1 < L - 0.5: new_p.append(pb); new_t += [0]
+            ch["p"][i + 1:i + 1] = new_p; ch["t"][i:i + 1] = new_t
+            nped += 1
+print("pasos de peatones sobre la vía (t=4):", nped)
 
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 json.dump({"chains": chains, "stops": stops}, open(OUT, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 tot = sum(LineString(c["p"]).length for c in chains)
-tun = sum(LineString(c["p"][i:i + 2]).length for c in chains for i, f in enumerate(c["t"]) if f)
+tun = sum(LineString(c["p"][i:i + 2]).length for c in chains for i, f in enumerate(c["t"]) if f == 1)
 print(len(chains), "cadenas;", round(tot / 1000, 1), "km (", round(tun / 1000, 1), "km en túnel );", len(stops), "paradas;", os.path.getsize(OUT) // 1024, "KB")
