@@ -7,6 +7,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { ATMOSPHERE_SPECS } from '../game/constants';
@@ -49,10 +50,10 @@ const SKY: Record<AtmosphereMode, { sky: number; fog: number; fogFar: number }> 
 const LOOK = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null }, uExp: { value: 1 }, uContrast: { value: 1.08 }, uSat: { value: 1.06 }, uBal: { value: new THREE.Vector3(1, 1, 1) }, uVig: { value: 0.2 },
-    uAspect: { value: 1 },
+    uAspect: { value: 1 }, uTime: { value: 0 }, uGrain: { value: 0.03 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uExp; uniform float uContrast; uniform float uSat; uniform vec3 uBal; uniform float uVig; uniform float uAspect; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uExp; uniform float uContrast; uniform float uSat; uniform vec3 uBal; uniform float uVig; uniform float uAspect; uniform float uTime; uniform float uGrain; varying vec2 vUv;
     void main(){ vec4 t = texture2D(tDiffuse, vUv); vec3 col = max(t.rgb, 0.0) * uExp * uBal;
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
       vec3 sh = mix(vec3(0.965, 1.005, 1.045), vec3(1.0), smoothstep(0.02, 0.60, luma));
@@ -66,6 +67,8 @@ const LOOK = {
       vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
       float radius = length(q) / length(vec2(uAspect, 1.0) * 0.5);
       col *= 1.0 - uVig * smoothstep(0.35, 1.0, radius);
+      float n = fract(sin(dot(gl_FragCoord.xy + floor(uTime * 24.0) * vec2(61.7, 37.3), vec2(12.9898, 78.233))) * 43758.5453);   // grano fino de película (cambia 24 veces por segundo): rompe el bandeado del cielo y el aspecto «demasiado limpio» de lo generado
+      col *= 1.0 + (n - 0.5) * uGrain;
       gl_FragColor = vec4(col, t.a); }`,
 };
 const LOOKS: Record<AtmosphereMode, { exp: number; contrast: number; sat: number; bal: [number, number, number]; vig: number }> = {
@@ -279,7 +282,8 @@ export class WorldScene {
     this.renderer = new THREE.WebGLRenderer({ antialias: !lowPower, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(lowPower ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    const tm = new URLSearchParams(window.location.search).get('tm');                                // ?tm=agx|neutral|aces: curva de tono (para comparar)
+    this.renderer.toneMapping = tm === 'agx' ? THREE.AgXToneMapping : tm === 'neutral' ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.shadowMap.enabled = !lowPower;
     this.renderer.shadowMap.autoUpdate = false;                                                       // el mapa de sombras se redibuja a mano (en fotogramas alternos si sobran fps): es la mitad de las llamadas de dibujo
@@ -303,8 +307,7 @@ export class WorldScene {
     this.renderer.info.autoReset = false;                                                                 // para contar las llamadas de todo el fotograma (con postproceso hay varias pasadas)
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     const fxq = new URLSearchParams(window.location.search).get('fx');
-    const firefox = /firefox\//i.test(navigator.userAgent);                                           // en Firefox el postproceso (MSAA + profundidad) dejaba el fotograma solo con cielo en algunas zonas: sin él por defecto (?fx=1 lo fuerza)
-    if (fxq === '1' || (fxq !== '0' && !lowPower && !firefox)) this.initComposer();
+    if (fxq === '1' || (fxq !== '0' && !lowPower)) this.initComposer();
 
     this.curPaint = paint;
     this.rig = createSportsCar(paint, mode);
@@ -394,7 +397,13 @@ export class WorldScene {
   private initComposer() {
     const w = Math.max(64, this.container.clientWidth), h = Math.max(64, this.container.clientHeight);   // con el contenedor aún sin tamaño, las mallas del bloom salían de 0 px (avisos GL al cargar); resize() lo ajusta enseguida
     const pr = this.renderer.getPixelRatio();
-    const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: 4 });
+    // Firefox: un render target multimuestreado (MSAA) con textura de profundidad deja el fotograma solo con cielo (reproducido en Firefox sin ventana con GPU real,
+    // ANGLE/D3D11; era el «todo azul» del #184). Allí se renderiza sin MSAA (la profundidad se escribe directamente) y el antialiasing lo hace SMAA al final.
+    // ?msaa=0 / ?msaa=1 fuerzan un camino u otro en cualquier navegador.
+    const mq = new URLSearchParams(window.location.search).get('msaa');
+    const msaa = mq === '1' || (mq !== '0' && !/firefox\//i.test(navigator.userAgent));
+    this.msaaOk = msaa;
+    const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: msaa ? 4 : 0 });
     rt.depthTexture = new THREE.DepthTexture(w * pr, h * pr);                                       // la bruma atmosférica necesita la profundidad de la escena
     const c = new EffectComposer(this.renderer, rt);
     c.addPass(new RenderPass(this.scene, this.camera));
@@ -411,6 +420,7 @@ export class WorldScene {
     const grade = new ShaderPass(LOOK);                                                                // realce en luz lineal, antes del tonemapping
     c.addPass(grade);
     c.addPass(new OutputPass());
+    if (!msaa) c.addPass(new SMAAPass());
     aero.uniforms.uAo.value = this.aoPref === 1 ? 1 : 0;
     this.composer = c; this.gtao = gtao; this.bloom = bloom; this.grade = grade; this.aero = aero;
     this.applyFx();
@@ -1713,10 +1723,11 @@ export class WorldScene {
   /** 1 en los niveles de calidad bajos (≥3): los shaders omiten detalle fino (grietas del asfalto, relieve de fachadas). Es un uniform: no recompila nada. 0 = calidad completa, idéntica a la de siempre. */
   private lowU = { value: 0 };
   /** Activa o desactiva el MSAA ×4 de los buffers del postproceso (sin tocar ningún shader). */
+  private msaaOk = true;
   private setMsaa(on: boolean) {
     if (!this.composer) return;
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
-      const s = on ? 4 : 0;
+      const s = on && this.msaaOk ? 4 : 0;                                                            // en Firefox nunca (ver initComposer): el ajuste de calidad lo volvía a encender y el fotograma quedaba solo con cielo
       if (rt.samples !== s) { rt.samples = s; rt.dispose(); }                                          // se recrea con las nuevas muestras en el siguiente fotograma
     }
   }
@@ -1933,6 +1944,7 @@ export class WorldScene {
     const t_draw = this.prof ? performance.now() : 0;
     const tCpu0 = performance.now();
     this.gpuBegin();
+    if (this.grade) this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 1000;
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     this.gpuEnd();

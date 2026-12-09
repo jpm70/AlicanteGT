@@ -657,8 +657,8 @@ def street_lamps(road_lines, walk_t, trees, bshapes, bidx, existing, x0, z0, x1,
     return out
 
 
-def road_marks(road_lines, signals, x0, z0, x1, z1, cw_out=None):
-    """Líneas de carril (discontinuas), bordes continuos y pasos de cebra en los semáforos. Devuelve (V, F, C) o None."""
+def road_marks(road_lines, signals, x0, z0, x1, z1, cw_out=None, crossings=()):
+    """Líneas de carril (discontinuas), bordes continuos y pasos de cebra (en los semáforos y en los pasos marcados de OSM, tools/pbf_crossings.py). Devuelve (V, F, C) o None."""
     V, F = [], []
     import bisect
     def off_at(r, sdist):
@@ -706,6 +706,7 @@ def road_marks(road_lines, signals, x0, z0, x1, z1, cw_out=None):
                 t = t2
             dist += L
     # pasos de cebra en semáforos
+    sig_c = []
     for (sx, sz) in signals:
         if not (x0 <= sx < x1 and z0 <= sz < z1): continue
         best = None
@@ -719,12 +720,37 @@ def road_marks(road_lines, signals, x0, z0, x1, z1, cw_out=None):
                 if d < 14 and (best is None or d < best[0]): best = (d, px, pz, dx / math.sqrt(l2), dz / math.sqrt(l2), r["w"], bool(r["ow"]), (-1.0 if r["rv"] else 1.0))
         if best is None: continue
         _, px, pz, fx, fz, w, r_ow_, r_dir_ = best; nx, nz = -fz, fx
+        sig_c.append((px, pz))
         if cw_out is not None: cw_out.append([round(px, 1), round(pz, 1), round(fx, 3), round(fz, 3), round(w, 1)])
         for dirn_, (lat0, lat1) in ((1.0, (0.25, w / 2 - 0.4)), (-1.0, (-(w / 2 - 0.4), -0.25))):                                 # lineas de detencion antes del paso, en el carril de cada sentido
             if r_ow_ and dirn_ != r_dir_: continue
             if w < 5.5: continue
             sx0 = px - fx * dirn_ * 2.7; sz0 = pz - fz * dirn_ * 2.7
             quad((sx0 + nx * lat0 - fx * 0.22, sz0 + nz * lat0 - fz * 0.22), (sx0 + nx * lat1 - fx * 0.22, sz0 + nz * lat1 - fz * 0.22), (sx0 + nx * lat1 + fx * 0.22, sz0 + nz * lat1 + fz * 0.22), (sx0 + nx * lat0 + fx * 0.22, sz0 + nz * lat0 + fz * 0.22))
+        n = int((w - 1.0) / 0.95)
+        for j in range(n):
+            lat = -((n - 1) * 0.95) / 2 + j * 0.95
+            cx, cz = px + nx * lat, pz + nz * lat
+            quad((cx - fx * 1.6 - nx * 0.25, cz - fz * 1.6 - nz * 0.25), (cx - fx * 1.6 + nx * 0.25, cz - fz * 1.6 + nz * 0.25),
+                 (cx + fx * 1.6 + nx * 0.25, cz + fz * 1.6 + nz * 0.25), (cx + fx * 1.6 - nx * 0.25, cz + fz * 1.6 - nz * 0.25))
+    # pasos de cebra marcados en OSM (highway=crossing): el nodo está sobre la calzada. Sin línea de detención (no hay semáforo) y sin duplicar los de los semáforos.
+    for c_ in crossings:
+        sx, sz = c_["x"], c_["z"]
+        if c_["k"] == "rail" or not (x0 <= sx < x1 and z0 <= sz < z1): continue
+        if any(math.hypot(sx - qx, sz - qz) < 9.0 for qx, qz in sig_c): continue
+        best = None
+        for r in road_lines:
+            if r["k"] not in ("primary", "secondary", "tertiary", "residential", "unclassified", "living_street") or r["w"] < 4.5: continue
+            if r.get("o") is not None and max(abs(v_) for v_ in r["o"]) > 0.3: continue              # puentes y túneles: la marca iría a la cota del terreno
+            pts = r["p"]
+            for i in range(len(pts) - 1):
+                ax, az = pts[i]; bx, bz = pts[i + 1]; dx, dz = bx - ax, bz - az; l2 = dx * dx + dz * dz
+                if l2 < 0.01: continue
+                t = max(0, min(1, ((sx - ax) * dx + (sz - az) * dz) / l2)); px, pz = ax + t * dx, az + t * dz; d = math.hypot(sx - px, sz - pz)
+                if d < 3.0 and (best is None or d < best[0]): best = (d, px, pz, dx / math.sqrt(l2), dz / math.sqrt(l2), r["w"])
+        if best is None: continue
+        _, px, pz, fx, fz, w = best; nx, nz = -fz, fx
+        sig_c.append((px, pz))
         n = int((w - 1.0) / 0.95)
         for j in range(n):
             lat = -((n - 1) * 0.95) / 2 + j * 0.95
@@ -2270,7 +2296,7 @@ def build_tile(args):
         m_ = dk["parts"][nm]
         if m_ is not None: parts.append((nm, m_[0], m_[1], m_[2], None))
     crosswalks = []
-    mk = road_marks(road_lines + dk["marks"], signals, x0, z0, x1, z1, crosswalks)
+    mk = road_marks(road_lines + dk["marks"], signals, x0, z0, x1, z1, crosswalks, G.get("CROSS", []))
     if mk is not None: parts.append(("Marks", mk[0], mk[1], mk[2], None))
     if ao_v: parts.append(("AO", np.array(ao_v), np.array(ao_f), np.array(ao_c).astype(np.uint8), None))
     cb = curbs(walk_t, roads_t, x0, z0, x1, z1)
@@ -3464,6 +3490,8 @@ def load_landmarks():
 
 
 def load_furniture():
+    f = D + "crossings.json"
+    G["CROSS"] = json.load(open(f, encoding="utf-8")) if os.path.exists(f) else []
     f = D + "furniture.json"
     G["FURN"] = json.load(open(f, encoding="utf-8")) if os.path.exists(f) else []
 

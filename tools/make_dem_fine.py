@@ -136,7 +136,7 @@ if os.path.exists(TRAM):
     for ci, ch in enumerate(json.load(open(TRAM, encoding="utf-8"))["chains"]):
         run, k = [], 0
         for i, f in enumerate(ch["t"]):                          # el tramo i va de p[i] a p[i+1]; solo los de superficie
-            if not f:
+            if f in (0, 4):                                    # 4: paso de peatones sobre la vía (sigue a ras de suelo)
                 if not run: run = [tuple(ch["p"][i])]
                 run.append(tuple(ch["p"][i + 1]))
             elif run:
