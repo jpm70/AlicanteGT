@@ -14,7 +14,7 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 - **Mar, costa, muelles, parques**, 738 árboles (62 palmeras *Phoenix canariensis*), farolas y semáforos de OSM.
 - **Hitos**: Castillo de Santa Bárbara (murallas con almenas, torres y torre del Homenaje), **mosaico ondulado de la Explanada**, Ayuntamiento con torres, Concatedral de San Nicolás, Basílica de Santa María, Mercado Central (cúpula con linterna, torres de esquina y portada), Auditorio La Concha, la **fuente con estatua de la Plaza de los Luceros**, la Fuente de la Aguadora y el barrio de Santa Cruz en blanco y pastel.
 - **Túneles y puentes** (OSM `tunnel=yes` / `bridge=*`): las vías bajan con rampas del 10 % a trincheras con muros y tramos cubiertos con techo y luminarias (túneles de la Av. de Dénia), o suben a puentes con tablero, pretiles y pilares (Av. Doctor Jiménez). El coche sube y baja por ellos y puede pasar por debajo de un puente.
-- **Vida en las calles**: tráfico con IA (turismos, taxis, furgonetas, monovolúmenes, pick-ups, furgones de reparto, **motos con piloto**, autobuses rojos con sus líneas reales y policía/ambulancia/bomberos), **TRAM de FGV** con sus paradas, semáforos, peatones (con perros, parejas, turistas con maleta y gente sentada en las terrazas), ciclistas y, en la playa, **bañistas con toalla y sombrilla**.
+- **Vida en las calles**: tráfico con IA (turismos, taxis, furgonetas, monovolúmenes, pick-ups, furgones de reparto, **motos con piloto**, autobuses rojos con sus líneas reales y policía/ambulancia/bomberos), **TRAM de FGV** con sus paradas, campana y rodar, semáforos, peatones (con perros, parejas, turistas con maleta, gente sentada en las terrazas y **gente esperando en las paradas de autobús y en los andenes**, que sube al llegar el autobús o el tranvía), ciclistas y, en la playa, **bañistas con toalla y sombrilla**.
 - **Imagen**: bruma atmosférica por profundidad, gradación de color por ambiente, ventanas y rótulos de tiendas que se encienden de noche, asfalto mojado con charcos y reflejo, sombras del sol que siguen al coche y follaje que se mueve con el viento. Los efectos se pueden apagar con `?fx=0`.
 - **Física y límites**: colisión con edificios, mar y troncos, y **límite de calzada** (el coche solo circula por calzada, aceras, plazas y la Explanada). Los daños por choque se ven en la carrocería y se reparan con `R`.
 - **Mapa y lugares**: minimapa (`M`) con ~150 lugares de interés filtrables y panel de lugares (`L`) para teletransportarse; salida y meta elegibles con cronómetro.
@@ -70,7 +70,24 @@ python tools/compress_tiles.py       # meshopt; con el servidor de desarrollo PA
 python tools/make_map.py             # fondo del minimapa (public/world/map.json) con la extensión actual
 ```
 
-Parámetros de la URL (útiles para depurar): `?debug=1` (expone `window.__gt`, `window.__tp(lat, lng, rumbo)` para teletransportar y el perfilador `__gt.profile()`), `?fx=0` (sin postproceso), `?ao=1` (oclusión ambiental, experimental), `?traffic=0` y `?peds=0` (sin tráfico / peatones), `?pedtest=1`, `?cartest=1` y `?cyctest=1` (bancos de pruebas de peatones, coches y ciclistas), `?zoom=N`, y `?lat=&lng=&brg=&cam=` para empezar en un punto (se salta el menú).
+Parámetros de la URL (útiles para depurar o comparar):
+
+| Parámetro | Qué hace |
+|---|---|
+| `?lat=&lng=&brg=&cam=` | empieza en ese punto con ese rumbo y cámara (`chase`, `driver`, `aerial`); se salta el menú |
+| `?zoom=N` | acerca o aleja la cámara |
+| `?debug=1` | expone `window.__gt`, `window.__tp(lat, lng, rumbo)` para teletransportar y el perfilador `__gt.profile()` (`window.__world` está siempre) |
+| `?fps=1` | contador de fotogramas y tiempos |
+| `?q=0…4` | fija la calidad gráfica (y desactiva la automática) |
+| `?fx=0` / `?fx=1` | sin postproceso / lo fuerza (en equipos de bajo consumo va apagado por defecto) |
+| `?msaa=0` / `?msaa=1` | fuerza el camino sin o con MSAA (Firefox va sin MSAA y con SMAA) |
+| `?tm=agx\|neutral\|aces` | curva de tono, para comparar |
+| `?ao=1` | oclusión ambiental propia; `?gtao=1` la GTAO de three.js (experimental, rota) |
+| `?walls=0` | sin las texturas fotográficas de fachada |
+| `?traffic=0` · `?peds=0` | sin tráfico / sin peatones |
+| `?pedtest=1` · `?cartest=1` · `?cyctest=1` | bancos de pruebas de peatones, coches y ciclistas delante del coche |
+
+`carlab.html` es el banco de modelos: `?v=sedan|hatch|suv|taxi|police|player|peds`, con `&night=1`, `&dmg=0.8` (daño), `&dirt=…`, `&pop=1` (petardeo) y, en `peds`, `&t=` (instante de la animación) y `&seed=`.
 
 - Los datos descargados quedan en `tools/data/` (en `.gitignore`); `public/world/` sí está versionado (~130 MB comprimido). Las teselas se regeneran con pequeñas diferencias entre ejecuciones: al subir un PR conviene incluir solo las que cambian de verdad.
 - `tools/world_config.py` define el origen (Explanada), el tamaño de tesela y la región. Para otra zona, cambia ahí el rango `TX_RANGE`/`TZ_RANGE` y el origen.
