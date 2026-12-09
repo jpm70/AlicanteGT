@@ -151,6 +151,51 @@ def horse_at(hx, hz, y, yaw, sc, body, dark):
     return parts
 
 
+def _seg_parts(parts, ox, oz, y, yaw, sc):
+    """Devuelve seg(c, ext, rz, col): caja en marco local (+x adelante, +y arriba, +z lateral) girada rz sobre z, escalada y orientada con yaw."""
+    def seg(c, ext, rz, col):
+        b = trimesh.creation.box(extents=list(ext))
+        b.apply_transform(trimesh.transformations.rotation_matrix(rz, [0, 0, 1])); b.apply_translation(c)
+        b.apply_scale(sc); b.apply_transform(trimesh.transformations.rotation_matrix(yaw, [0, 1, 0])); b.apply_translation([ox, y, oz])
+        V = np.asarray(b.vertices); parts.append((V, np.asarray(b.faces), _vc(V, col)))
+    return seg
+
+
+def bull_at(bx, bz, y, yaw, sc, col, horn, gait=0.0):
+    """Toro al trote: tronco con morrillo, cabeza baja con cuernos, cuatro patas abiertas (gait desfasa el paso) y cola."""
+    parts = []; seg = _seg_parts(parts, bx, bz, y, yaw, sc)
+    seg((0.0, 1.05, 0), (2.0, 0.85, 0.8), 0.04, col)                     # tronco
+    seg((0.55, 1.42, 0), (0.85, 0.42, 0.72), 0.1, col)                   # morrillo
+    seg((1.15, 1.02, 0), (0.6, 0.5, 0.48), -0.5, col)                    # cabeza baja
+    for zz in (-1, 1):
+        seg((1.25, 1.36, zz * 0.3), (0.1, 0.42, 0.08), 0.0, horn)        # cuernos hacia arriba
+        seg((1.22, 1.2, zz * 0.2), (0.08, 0.08, 0.3), 0.0, horn)
+    seg((-1.05, 0.95, 0), (0.08, 0.9, 0.08), 0.25, col)                  # cola
+    for k, (xx, zz) in enumerate(((0.7, -0.24), (0.7, 0.24), (-0.75, -0.24), (-0.75, 0.24))):
+        sw = (0.45 if k % 3 == 0 else -0.45) * (1 if gait == 0 else -1)
+        seg((xx + sw * 0.25, 0.36, zz), (0.2, 0.82, 0.2), sw, col)
+    return parts
+
+
+def rider_on_horse_at(hx, hz, y, yaw, sc, col, pole_len=4.5):
+    """Jinete (garrochista) a caballo al paso, con sombrero y garrocha larga inclinada hacia delante."""
+    parts = []; seg = _seg_parts(parts, hx, hz, y, yaw, sc)
+    seg((0.0, 1.45, 0), (2.0, 0.85, 0.75), 0.0, col)                     # tronco del caballo
+    seg((1.05, 2.05, 0), (0.5, 1.1, 0.45), -0.5, col)                    # cuello
+    seg((1.5, 2.45, 0), (0.85, 0.33, 0.33), -0.75, col)                  # cabeza
+    seg((-1.1, 1.3, 0), (0.15, 1.0, 0.2), 0.3, col)                      # cola
+    for k, (xx, zz) in enumerate(((0.75, -0.25), (0.75, 0.25), (-0.75, -0.25), (-0.75, 0.25))):
+        sw = 0.3 if k in (0, 3) else -0.3
+        seg((xx + sw * 0.3, 0.55, zz), (0.2, 1.15, 0.2), sw, col)
+    seg((-0.05, 2.45, 0), (0.42, 1.05, 0.5), 0.0, col)                   # torso del jinete
+    seg((0.0, 3.1, 0), (0.3, 0.32, 0.3), 0.0, col)                       # cabeza
+    seg((0.0, 3.3, 0), (0.7, 0.06, 0.7), 0.0, col)                       # ala del sombrero
+    seg((0.0, 3.42, 0), (0.3, 0.2, 0.3), 0.0, col)
+    for zz in (-0.3, 0.3): seg((0.1, 1.75, zz), (0.25, 0.85, 0.15), 0.3, col)   # piernas
+    seg((1.4, 2.9, 0.35), (pole_len, 0.07, 0.07), -0.2, col)            # garrocha
+    return parts
+
+
 def pagoda_kiosk(cx, cz, g, sc=1.0):
     """Quiosco de música de la Explanada: planta octogonal sobre un estrado, ocho columnas finas, balaustrada, tejado de pagoda en dos cuerpos (verde grisáceo) y remate."""
     stone = hexrgb(0xd9d3c3); cream = hexrgb(0xece4d2); roof = hexrgb(0x93ad9f); roof2 = hexrgb(0x7f998b); gold = hexrgb(0xd9b45a)
