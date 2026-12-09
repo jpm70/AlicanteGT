@@ -27,52 +27,79 @@ function colorize(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   return ng;
 }
 
-/** Logotipo del costado («T TRAM» en naranja con «FGV» debajo) como textura con transparencia. */
+/** Rótulo del costado: el nombre «TRAM» en naranja y la línea de la red debajo (texto en los colores de la marca, sin copiar el logotipo). */
 function createLogoTexture(): THREE.CanvasTexture {
   const cv = document.createElement('canvas');
   cv.width = 512; cv.height = 192;
   const c = cv.getContext('2d')!;
   c.clearRect(0, 0, 512, 192);
-  c.fillStyle = '#f0721c';
-  c.beginPath(); c.roundRect(10, 18, 96, 96, 14); c.fill();                       // cuadrado del logo con la «T»
-  c.fillStyle = '#fff'; c.fillRect(30, 34, 56, 18); c.fillRect(49, 34, 18, 62);
-  c.fillStyle = '#f0721c'; c.font = 'italic 800 108px "Arial Black", Arial, sans-serif'; c.textBaseline = 'alphabetic';
-  c.fillText('TRAM', 128, 106);
-  c.fillStyle = '#4a4d52'; c.font = 'bold 40px Arial, sans-serif';
-  c.fillText('FGV', 18, 170);
-  c.fillStyle = '#6b6f75'; c.font = '600 30px Arial, sans-serif';
-  c.fillText('Alicante · Alacant', 128, 170);
+  c.fillStyle = '#f0721c'; c.font = 'italic 800 112px "Arial Black", Arial, sans-serif'; c.textBaseline = 'alphabetic';
+  c.fillText('TRAM', 20, 110);
+  c.fillStyle = '#6b6f75'; c.font = '600 32px Arial, sans-serif';
+  c.fillText('Alicante · Alacant', 24, 168);
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
 
-/** Un coche del TRAM (mira a +Z): caja blanca con franja azul, banda de ventanillas, testeros con parabrisas y pantógrafo. */
-function buildCarGeometry(): THREE.BufferGeometry {
+const ORANGE = 0xf07a1a, WHITE = 0xf3f4f2, GLASS = 0x1f2429, GREY = 0x5a5e63;
+
+/** Caja común de un coche del TRAM (mira a +Z), según la foto del usuario: caja blanca, grandes cristaleras oscuras con montantes blancos,
+ *  puertas acristaladas, las «A» naranjas de la librea en los costados, techo gris claro con equipos y pantógrafo. */
+function carBody(P: THREE.BufferGeometry[], box: (w: number, h: number, l: number, x: number, y: number, z: number, hex: number) => void, z0: number, z1: number, panto: boolean, az?: number[]) {
+  const L = z1 - z0, zc = (z0 + z1) / 2;
+  box(2.65, 2.6, L, 0, 1.65, zc, WHITE);                              // caja blanca
+  box(2.5, 0.3, L, 0, 0.42, zc, GREY);                                // faldón gris
+  box(2.69, 1.45, L - 0.4, 0, 1.85, zc, GLASS);                       // cristaleras
+  for (let z = z0 + 0.4; z <= z1 - 0.3; z += 1.9) box(2.7, 1.45, 0.16, 0, 1.85, z, WHITE);   // montantes
+  for (const zd of [zc - L * 0.22, zc + L * 0.22]) {                  // puertas dobles acristaladas
+    box(2.71, 2.25, 1.5, 0, 1.55, zd, WHITE);
+    box(2.72, 2.05, 1.3, 0, 1.55, zd, GLASS);
+    box(2.73, 2.05, 0.05, 0, 1.55, zd, 0xb9bcbf);
+  }
+  for (const za of az ?? [zc - L * 0.36, zc + L * 0.36]) {   // «A» naranjas de la librea
+    const h = 1.0;
+    P.push(colorize(new THREE.BoxGeometry(2.74, 2.2 * h, 0.3).rotateX(0.36).translate(0, 1.55, za - 0.38), ORANGE));
+    P.push(colorize(new THREE.BoxGeometry(2.74, 2.2 * h, 0.3).rotateX(-0.36).translate(0, 1.55, za + 0.38), ORANGE));
+    box(2.74, 0.22, 0.6, 0, 1.25, za, ORANGE);
+  }
+  box(2.4, 0.22, L - 0.4, 0, 3.05, zc, 0xd6d8da);                     // techo
+  box(1.6, 0.35, L * 0.4, 0, 3.3, zc - L * 0.15, 0xc4c7ca);           // equipos de techo
+  if (panto) {
+    box(1.7, 0.06, 0.25, 0, 4.0, zc + L * 0.2, 0x3c4045);               // pantógrafo: frotador y brazos
+    P.push(colorize(new THREE.BoxGeometry(0.08, 1.0, 0.08).rotateX(0.6).translate(0.35, 3.65, zc + L * 0.2 - 0.25), 0x3c4045));
+    P.push(colorize(new THREE.BoxGeometry(0.08, 1.0, 0.08).rotateX(0.6).translate(-0.35, 3.65, zc + L * 0.2 - 0.25), 0x3c4045));
+  }
+}
+
+/** Coche de cabeza (cabina hacia +Z): morro naranja entero con parabrisas grande, letrero de destino, ventanilla lateral de la cabina,
+ *  pilotos y parachoques; por detrás, fuelle gris hacia el coche siguiente. */
+function buildCabGeometry(): THREE.BufferGeometry {
   const P: THREE.BufferGeometry[] = [];
   const box = (w: number, h: number, l: number, x: number, y: number, z: number, hex: number) => P.push(colorize(new THREE.BoxGeometry(w, h, l).translate(x, y, z), hex));
-  // librea del TRAM de Alicante (FGV): caja blanca, faldón naranja que sube en cuña hacia los testeros, franja grafito con las ventanillas y testeros ahumados
-  box(2.65, 0.62, CAR_LEN, 0, 0.68, 0, 0xf0721c);                    // faldón naranja
-  box(2.65, 1.75, CAR_LEN, 0, 1.82, 0, 0xf1f2f0);                    // caja blanca
-  box(2.69, 0.8, CAR_LEN - 0.9, 0, 2.1, 0, 0x2b2e33);                // franja grafito de ventanillas
-  box(2.4, 0.3, CAR_LEN - 0.4, 0, 2.8, 0, 0xdadcdf);                 // techo
-  for (let d = -1; d <= 1; d++) {                                    // dobles puertas acristaladas con marco blanco
-    box(2.7, 1.55, 1.5, 0, 1.78, d * 3.7, 0xf1f2f0);
-    box(2.72, 1.38, 1.28, 0, 1.8, d * 3.7, 0x2b2e33);
+  const zf = CAR_LEN / 2, zcab = zf - 2.3;
+  carBody(P, box, -zf, zcab, true, [-5.4, -1.0]);                    // «A» fuera del hueco del rótulo, entre la puerta delantera y la cabina
+  box(2.65, 2.75, 2.3, 0, 1.72, zcab + 1.15, ORANGE);                 // módulo de cabina naranja
+  box(2.45, 2.4, 0.5, 0, 1.62, zf + 0.2, ORANGE);                     // morro
+  box(2.15, 0.35, 0.8, 0, 3.12, zf - 0.3, ORANGE);                    // remate redondeado del techo
+  box(2.15, 1.35, 0.12, 0, 2.0, zf + 0.47, 0x7b909a);                 // parabrisas (claro, como en la foto)
+  box(1.5, 0.22, 0.1, 0, 2.82, zf + 0.42, 0x111111);                  // letrero de destino
+  box(1.2, 0.08, 0.1, 0, 2.82, zf + 0.48, 0xff9a2a);
+  for (const x of [1, -1]) {
+    box(0.05, 1.4, 1.0, x * 1.33, 1.95, zf - 0.6, GLASS);             // ventanilla lateral de la cabina
+    box(0.22, 0.22, 0.05, x * 0.95, 0.95, zf + 0.46, 0xc42a20);       // pilotos
+    box(0.16, 0.16, 0.05, x * 0.68, 0.95, zf + 0.46, 0xfff4d0);       // faros
   }
-  for (const s of [1, -1]) {
-    box(2.5, 1.5, 0.12, 0, 2.0, s * (CAR_LEN / 2 + 0.03), 0x2b2e33);   // testero grafito con parabrisas
-    box(2.2, 0.55, 0.12, 0, 1.0, s * (CAR_LEN / 2 + 0.05), 0xf0721c);  // cuña naranja del morro
-    box(2.5, 0.32, 0.14, 0, 0.4, s * (CAR_LEN / 2 + 0.05), 0x33383c);
-    box(0.3, 0.14, 0.05, 0.85, 0.72, s * (CAR_LEN / 2 + 0.12), 0xfff4d0);   // faros
-    box(0.3, 0.14, 0.05, -0.85, 0.72, s * (CAR_LEN / 2 + 0.12), 0xfff4d0);
-    box(0.18, 0.5, 0.9, 1.34, 0.62, s * (CAR_LEN / 2 - 1.1), 0x33383c);     // bogie visible bajo el faldón
-    box(0.18, 0.5, 0.9, -1.34, 0.62, s * (CAR_LEN / 2 - 1.1), 0x33383c);
-  }
+  box(2.35, 0.45, 0.25, 0, 0.6, zf + 0.42, ORANGE);                   // parachoques
+  box(2.3, 2.3, 0.55, 0, 1.55, -zf - 0.25, 0x3a3d42);                 // fuelle hacia el coche siguiente
+  return mergeGeometries(P, false)!;
+}
 
-  box(1.5, 0.08, 1.2, 0, 3.0, 2.2, 0x44484c);                         // pantógrafo
-  box(0.08, 0.3, 0.08, 0.5, 2.92, 2.2, 0x44484c);
-  box(0.08, 0.3, 0.08, -0.5, 2.92, 2.2, 0x44484c);
+/** Coche intermedio: solo caja, sin cabinas (antes cada coche llevaba testeros y el tren parecía tres tranvías en fila). */
+function buildMidGeometry(): THREE.BufferGeometry {
+  const P: THREE.BufferGeometry[] = [];
+  const box = (w: number, h: number, l: number, x: number, y: number, z: number, hex: number) => P.push(colorize(new THREE.BoxGeometry(w, h, l).translate(x, y, z), hex));
+  carBody(P, box, -CAR_LEN / 2, CAR_LEN / 2, false);
   return mergeGeometries(P, false)!;
 }
 
@@ -81,7 +108,8 @@ export class Trams {
   private chains: Chain[] = [];
   private stops: [number, number, string][] = [];
   private trams: Tram[] = [];
-  private mesh: THREE.InstancedMesh;
+  private mesh: THREE.InstancedMesh;          // coches de cabeza (dos por tranvía; el de cola, girado)
+  private mid: THREE.InstancedMesh;           // coches intermedios
   private decal: THREE.InstancedMesh;
   private track: THREE.Mesh | null = null;
   private tmpM = new THREE.Matrix4();
@@ -98,14 +126,19 @@ export class Trams {
 
   constructor(private scene: THREE.Scene) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 });
-    this.mesh = new THREE.InstancedMesh(buildCarGeometry(), mat, MAX_TRAMS * CARS);
+    this.mesh = new THREE.InstancedMesh(buildCabGeometry(), mat, MAX_TRAMS * 2);
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
     this.mesh.castShadow = true;
     scene.add(this.mesh);
+    this.mid = new THREE.InstancedMesh(buildMidGeometry(), mat, MAX_TRAMS * Math.max(1, CARS - 2));
+    this.mid.frustumCulled = false;
+    this.mid.count = 0;
+    this.mid.castShadow = true;
+    scene.add(this.mid);
     // rótulo «TRAM» en los dos costados de cada coche (dos planos fusionados que comparten la matriz del coche)
-    const side = (sx: number) => new THREE.PlaneGeometry(1.5, 0.56).rotateY(sx * Math.PI / 2).translate(sx * 1.372, 1.38, 1.85);
-    this.decal = new THREE.InstancedMesh(mergeGeometries([side(1), side(-1)], false)!, new THREE.MeshBasicMaterial({ map: createLogoTexture(), transparent: true, alphaTest: 0.4, toneMapped: false }), MAX_TRAMS * CARS);
+    const side = (sx: number) => new THREE.PlaneGeometry(1.4, 0.52).rotateY(sx * Math.PI / 2).translate(sx * 1.38, 0.86, 2.85);   // franja blanca baja, junto a la cabina
+    this.decal = new THREE.InstancedMesh(mergeGeometries([side(1), side(-1)], false)!, new THREE.MeshBasicMaterial({ map: createLogoTexture(), transparent: true, alphaTest: 0.4, toneMapped: false }), MAX_TRAMS * 2);   // solo en los coches de cabeza
     this.decal.frustumCulled = false;
     this.decal.count = 0;
     scene.add(this.decal);
@@ -307,7 +340,7 @@ export class Trams {
   }
 
   update(dt: number, px: number, pz: number) {
-    if (!this.enabled || !this.chains.length) { this.mesh.count = 0; this.decal.count = 0; if (this.track) this.track.visible = !!this.chains.length; return; }
+    if (!this.enabled || !this.chains.length) { this.mesh.count = 0; this.mid.count = 0; this.decal.count = 0; if (this.track) this.track.visible = !!this.chains.length; return; }
     if (this.track) this.track.visible = true;
     this.timer += dt;
     if (this.timer > 3 && this.trams.length < MAX_TRAMS) { this.timer = 0; this.spawn(px, pz); }
@@ -357,24 +390,34 @@ export class Trams {
       }
       this.snd.d = d; this.snd.v = v;
     }
-    let n = 0;
+    let n = 0, nc = 0, nm = 0;
     for (const t of this.trams) {
       for (let k = 0; k < CARS; k++) {
+        const cab = k === 0 || k === CARS - 1, back = k === CARS - 1 && CARS > 1;
         const s = t.s - t.dir * (k * (CAR_LEN + GAP) + CAR_LEN / 2);
         const out = s < 0 || s > t.chain.len;
         const q = this.sample(t.chain, Math.max(0, Math.min(t.chain.len, s)));
-        if (out || q.tun) { this.mesh.setMatrixAt(n, this.zero); this.decal.setMatrixAt(n, this.zero); n++; continue; }   // bajo tierra: no se ve
+        if (out || q.tun) {                                                                                 // bajo tierra: no se ve
+          if (cab) { this.mesh.setMatrixAt(nc++, this.zero); this.decal.setMatrixAt(n++, this.zero); } else this.mid.setMatrixAt(nm++, this.zero);
+          continue;
+        }
         const fx = q.tx * t.dir, fz = q.tz * t.dir;
         const sc_ = Math.max(0, Math.min(t.chain.len, s));
         const yf = heightAt(q.x + fx * 4, q.z + fz * 4) + this.elev(t.chain, Math.max(0, Math.min(t.chain.len, sc_ + t.dir * 4))), yb = heightAt(q.x - fx * 4, q.z - fz * 4) + this.elev(t.chain, Math.max(0, Math.min(t.chain.len, sc_ - t.dir * 4)));
+        const pos = this.tmpV.set(q.x, heightAt(q.x, q.z) + this.elev(t.chain, sc_) + 0.12, q.z);
         this.tmpE.set(-Math.atan2(yf - yb, 8), Math.atan2(fx, fz), 0);
         this.tmpQ.setFromEuler(this.tmpE);
-        this.tmpM.compose(this.tmpV.set(q.x, heightAt(q.x, q.z) + this.elev(t.chain, sc_) + 0.12, q.z), this.tmpQ, new THREE.Vector3(1, 1, 1));
-        this.mesh.setMatrixAt(n, this.tmpM); this.decal.setMatrixAt(n, this.tmpM); n++;
+        this.tmpM.compose(pos, this.tmpQ, new THREE.Vector3(1, 1, 1));
+        if (back) {                                                                                         // coche de cola: la cabina mira hacia atrás
+          this.tmpE.set(Math.atan2(yf - yb, 8), Math.atan2(fx, fz) + Math.PI, 0);
+          this.tmpQ.setFromEuler(this.tmpE);
+          this.tmpM.compose(pos, this.tmpQ, new THREE.Vector3(1, 1, 1));
+        }
+        if (cab) { this.mesh.setMatrixAt(nc++, this.tmpM); this.decal.setMatrixAt(n++, this.tmpM); } else this.mid.setMatrixAt(nm++, this.tmpM);
       }
     }
-    this.mesh.count = n; this.decal.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true; this.decal.instanceMatrix.needsUpdate = true;
+    this.mesh.count = nc; this.mid.count = nm; this.decal.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true; this.mid.instanceMatrix.needsUpdate = true; this.decal.instanceMatrix.needsUpdate = true;
   }
 
   /** Huecos para la gente que espera en cada andén (los mismos andenes que dibuja buildTrack): [x, z, rumbo, altura sobre el terreno], repartidos por los dos andenes y mirando a la vía. */
@@ -440,8 +483,8 @@ export class Trams {
   }
 
   dispose() {
-    this.scene.remove(this.mesh, this.decal);
-    this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose();
+    this.scene.remove(this.mesh, this.mid, this.decal);
+    this.mesh.geometry.dispose(); this.mid.geometry.dispose(); (this.mesh.material as THREE.Material).dispose();
     this.decal.geometry.dispose(); (this.decal.material as THREE.Material).dispose();
     if (this.track) { this.scene.remove(this.track); this.track.geometry.dispose(); (this.track.material as THREE.Material).dispose(); }
   }
