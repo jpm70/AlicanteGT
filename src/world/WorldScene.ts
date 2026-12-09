@@ -270,7 +270,27 @@ export class WorldScene {
   private gtao: GTAOPass | null = null;
   private grade: ShaderPass | null = null;
   private aero: AeroPass | null = null;
-  private wallUniforms = { uMask: { value: null as THREE.Texture | null }, uHeight: { value: null as THREE.Texture | null }, uNight: { value: 0 }, uTime: { value: 0 }, uRelief: { value: 2.2 } };
+  private wallUniforms = {
+    uMask: { value: null as THREE.Texture | null }, uHeight: { value: null as THREE.Texture | null }, uNight: { value: 0 }, uTime: { value: 0 }, uRelief: { value: 2.2 },
+    // pared con textura fotográfica (ambientCG, CC0): 4 capas apiladas en vertical en public/world/wall/ — 0 estuco pintado · 1 enlucido rugoso · 2 ladrillo caravista · 3 hormigón
+    uWallA: { value: null as THREE.Texture | null }, uWallN: { value: null as THREE.Texture | null }, uWallOn: { value: 0 },
+    uWallSize: { value: new THREE.Vector4(2.4, 2.0, 2.24, 2.4) },                // metros que abarca cada capa (el ladrillo, por sus hiladas de ~7 cm)
+    uWallMean: { value: new THREE.Vector4(0.5249, 0.6647, 0.3343, 0.4901) },     // luminancia lineal media de cada capa: el estuco y el hormigón modulan el color del edificio alrededor de 1
+  };
+
+  /** Texturas fotográficas de pared (piloto: solo con ?walls=1). Se activan al terminar de cargar. */
+  private loadWallTextures(base: string) {
+    if (new URLSearchParams(window.location.search).get('walls') !== '1') return;
+    const tl = new THREE.TextureLoader(), v = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
+    const prep = (t: THREE.Texture, srgb: boolean) => {
+      t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; t.flipY = false;   // sin voltear: la capa 0 queda arriba de la imagen (v = 0)
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true; return t;
+    };
+    Promise.all([tl.loadAsync(`${base}world/wall/albedo.webp?v=${v}`), tl.loadAsync(`${base}world/wall/normal.webp?v=${v}`)]).then(([a, n]) => {
+      const u = this.wallUniforms;
+      u.uWallA.value = prep(a, true); u.uWallN.value = prep(n, false); u.uWallOn.value = 1;
+    }).catch((err) => console.warn('[Alicante GT] texturas de pared', err));
+  }
 
   constructor(
     private container: HTMLElement,
@@ -475,6 +495,7 @@ export class WorldScene {
   /** Carga el manifiesto y el relieve global, y deja lista la tesela donde está el coche. */
   async init(base: string, startX: number, startZ: number, onProgress?: (t: string) => void): Promise<void> {
     this.base = base;
+    this.loadWallTextures(base);
     onProgress?.('Descargando el mapa de Alicante…');
     const [manifest, dem] = await Promise.all([
       fetch(`${base}world/manifest.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<Manifest>),
@@ -1049,6 +1070,7 @@ export class WorldScene {
       sh.uniforms.uLow = this.lowU;
       sh.uniforms.uNight = u.uNight;
       sh.uniforms.uTime = u.uTime;
+      sh.uniforms.uWallA = u.uWallA; sh.uniforms.uWallN = u.uWallN; sh.uniforms.uWallOn = u.uWallOn; sh.uniforms.uWallSize = u.uWallSize; sh.uniforms.uWallMean = u.uWallMean;
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D uMask;
@@ -1058,6 +1080,30 @@ export class WorldScene {
           uniform float uNight;
           uniform float uTime;
           float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          uniform sampler2D uWallA;
+          uniform sampler2D uWallN;
+          uniform float uWallOn;
+          uniform vec4 uWallSize;
+          uniform vec4 uWallMean;
+          // capa de pared según el estilo del atlas y el edificio (su color de vértice da un azar estable por edificio)
+          float wallLayer(float st, vec3 bc) {
+            float b = st < 3.5 ? st : (st == 4.0 || st == 8.0) ? 0.0 : st == 6.0 ? 1.0 : (st == 5.0 || st == 7.0) ? 3.0 : 9.0;
+            float h = h21(floor(bc.rg * 251.0) + floor(bc.b * 251.0) * 0.37);
+            if (b < 0.5) return h < 0.25 ? 1.0 : 0.0;          // ensanche: estuco pintado (y algo de enlucido)
+            if (b < 1.5) return h < 0.5 ? 3.0 : 0.0;           // moderno: la mitad, hormigón
+            if (b < 2.5) return 1.0;                           // casco antiguo: enlucido rugoso
+            if (b < 3.5) return h < 0.45 ? 2.0 : 0.0;          // bloque residencial: caravista o estuco
+            return 0.0;                                        // playa: estuco pintado
+          }
+          vec4 pick4(vec4 v, float l) { return l < 0.5 ? vec4(v.x) : l < 1.5 ? vec4(v.y) : l < 2.5 ? vec4(v.z) : vec4(v.w); }
+          // normal de la textura de pared con un marco tangente por derivadas (sin tangentes en la malla)
+          vec3 wallNormal(vec3 pos, vec3 n, vec2 uv, vec3 tn) {
+            vec3 dp1 = dFdx(pos), dp2 = dFdy(pos); vec2 du1 = dFdx(uv), du2 = dFdy(uv);
+            vec3 dp2p = cross(dp2, n), dp1p = cross(n, dp1);
+            vec3 T = dp2p * du1.x + dp1p * du2.x, B = dp2p * du1.y + dp1p * du2.y;
+            float im = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
+            return normalize(mat3(T * im, B * im, n) * tn);
+          }
           vec3 reliefNormal(vec3 pos, vec3 n, vec2 dH, float fd) {
             vec3 sx = normalize(dFdx(pos)), sy = normalize(dFdy(pos));
             vec3 r1 = cross(sy, n), r2 = cross(n, sx);
@@ -1083,6 +1129,26 @@ export class WorldScene {
           vec2 dRelief = vec2(hX - hC, hY - hC) * uRelief;
           float recess = 1.0 - smoothstep(0.05, 0.35, hC);                              // dentro del hueco de la ventana: más oscuro
           float ledge = smoothstep(0.62, 0.9, hC);                                      // molduras y balcones: algo más claros
+          // pared fotográfica (?walls=1): solo en el paño liso (no en cristal, huecos, rótulos ni toldos)
+          float wW = 0.0; vec2 wuv = vec2(0.0); vec4 wa = vec4(1.0); vec3 wtn = vec3(0.0, 0.0, 1.0);
+          if (uWallOn > 0.5 && uLow < 0.5) {
+            float lay = wallLayer(stl, vColor.rgb);
+            wuv = vec2(cuv.x * 3.2, cuv.y * 3.1) / pick4(uWallSize, lay).x;
+            vec2 wgx = dFdx(wuv), wgy = dFdy(wuv);
+            vec2 tuv = vec2(fract(wuv.x), (lay + 0.004 + fract(wuv.y) * 0.992) * 0.25);
+            vec2 tgx = vec2(wgx.x, wgx.y * 0.248), tgy = vec2(wgy.x, wgy.y * 0.248);
+            wa = textureGrad(uWallA, tuv, tgx, tgy);
+            float lumF = dot(fac.rgb, vec3(0.2126, 0.7152, 0.0722));
+            wW = (1.0 - clamp(textureGrad(uMask, auv, gx, gy).g, 0.0, 1.0)) * smoothstep(0.70, 0.86, lumF);          // el verde de la máscara cubre cristal, rótulos y toldos
+            if (lay > 1.5 && lay < 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, wa.rgb * 0.92, wW);              // caravista: el ladrillo manda sobre el color del edificio
+            else diffuseColor.rgb *= mix(1.0, clamp(1.0 + (dot(wa.rgb, vec3(0.2126, 0.7152, 0.0722)) / pick4(uWallMean, lay).x - 1.0) * 1.8, 0.55, 1.4), wW);   // grano del estuco, algo exagerado para que se lea a distancia
+            // envejecimiento: manchas grandes (~9 m) sacadas del enlucido rugoso, distintas en cada edificio
+            vec2 muv = vec2(cuv.x * 3.2, cuv.y * 3.1) / 9.0 + h21(floor(vColor.rg * 97.0)) * 7.0;
+            vec2 mgx = dFdx(muv), mgy = dFdy(muv);
+            float st = dot(textureGrad(uWallA, vec2(fract(muv.x), (1.004 + fract(muv.y) * 0.992) * 0.25), vec2(mgx.x, mgx.y * 0.248), vec2(mgy.x, mgy.y * 0.248)).rgb, vec3(0.2126, 0.7152, 0.0722)) / uWallMean.y;
+            diffuseColor.rgb *= mix(1.0, clamp(1.0 + (st - 1.0) * 2.2, 0.7, 1.15), wW);
+            wtn = mix(vec3(0.0, 0.0, 1.0), (textureGrad(uWallN, tuv, tgx, tgy).xyz * 2.0 - 1.0) * vec3(1.0, -1.0, 1.0), wW);   // la imagen va sin voltear (v hacia abajo): se invierte el verde de la normal OpenGL
+          }
           diffuseColor.rgb *= (1.0 - 0.18 * recess) * (1.0 + 0.07 * ledge);
           diffuseColor.rgb *= mix(0.58, 1.0, smoothstep(0.0, 1.5, cuv.y));              // oclusión ambiental: la base de la fachada, donde se junta con la acera, más oscura
           // ventanas encendidas de noche: más luz en las plantas bajas (tiendas), temperatura de color y brillo distintos por ventana y algún televisor parpadeando
@@ -1101,11 +1167,13 @@ export class WorldScene {
           totalEmissiveRadiance += sgn * son * uNight * scol * 1.7;
         `)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor = mix(roughnessFactor, mix(0.55, 0.98, wa.a), wW);
           roughnessFactor = mix(roughnessFactor, 0.07 + 0.06 * hB, win * 0.92);                                    // cristal: pulido, refleja el cielo (entorno) y el brillo del sol`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
           metalnessFactor = mix(metalnessFactor, 0.62, win * 0.85 * (0.75 + 0.25 * shop));                         // la reflexión del cristal se tiñe con el color del vidrio`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          normal = reliefNormal(-vViewPosition, normal, dRelief, faceDirection);`);
+          normal = reliefNormal(-vViewPosition, normal, dRelief, faceDirection);
+          if (wW > 0.001) normal = wallNormal(-vViewPosition, normal, wuv, wtn);`);
     };
     return mat;
   }
