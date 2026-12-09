@@ -160,17 +160,17 @@ const SPECS: Record<VariantId, Spec> = {
     wheelZ: [-2.2, 1.7], wheelR: 0.38, track: 0.95, hwMid: 1.0, doors: [0.7], front: 2.3, rear: -3.4, headY: 0.95, tailY: 1.1, plateY: 0.8, mirrorZ: 1.6, mirrorY: 1.45, van: true,
   },
   sedan: {
-    st: [[-2.15, 0.62, 0.42, 0.8], [-2.05, 0.78, 0.34, 0.93], [-1.75, 0.87, 0.3, 0.99], [-1.0, 0.9, 0.27, 0.99], [0.0, 0.91, 0.27, 0.96], [0.9, 0.9, 0.27, 0.94], [1.5, 0.87, 0.28, 0.88], [1.95, 0.8, 0.32, 0.77], [2.15, 0.66, 0.4, 0.64]],
-    cab: [[0.94, -1.78, 0.98, 0.79], [1.1, -1.66, 0.72, 0.75], [1.28, -1.5, 0.42, 0.7], [1.42, -1.32, 0.18, 0.63], [1.45, -1.28, 0.12, 0.6]],
+    st: [[-2.15, 0.76, 0.4, 0.86], [-2.06, 0.86, 0.33, 0.95], [-1.75, 0.9, 0.3, 0.99], [-1.0, 0.91, 0.27, 0.99], [0.0, 0.91, 0.27, 0.96], [0.9, 0.91, 0.27, 0.94], [1.5, 0.9, 0.28, 0.88], [1.95, 0.86, 0.31, 0.79], [2.15, 0.76, 0.38, 0.68]],
+    cab: [[0.94, -1.5, 0.98, 0.79], [1.1, -1.34, 0.8, 0.76], [1.28, -1.12, 0.55, 0.71], [1.42, -0.92, 0.34, 0.65], [1.45, -0.86, 0.28, 0.62]],
     wheelZ: [-1.38, 1.36], wheelR: 0.33, track: 0.84, hwMid: 0.91, doors: [0.35, -0.55], front: 2.15, rear: -2.15, headY: 0.72, tailY: 0.84, plateY: 0.62, mirrorZ: 0.82, mirrorY: 1.0,
   },
   hatch: {
-    st: [[-1.95, 0.6, 0.42, 0.82], [-1.88, 0.76, 0.34, 0.95], [-1.6, 0.86, 0.3, 1.0], [-0.8, 0.9, 0.27, 0.99], [0.1, 0.91, 0.27, 0.96], [0.9, 0.9, 0.27, 0.93], [1.45, 0.87, 0.28, 0.86], [1.85, 0.8, 0.32, 0.76], [2.05, 0.66, 0.4, 0.64]],
+    st: [[-1.95, 0.76, 0.4, 0.88], [-1.88, 0.85, 0.33, 0.97], [-1.6, 0.9, 0.3, 1.0], [-0.8, 0.9, 0.27, 0.99], [0.1, 0.91, 0.27, 0.96], [0.9, 0.9, 0.27, 0.93], [1.45, 0.9, 0.28, 0.86], [1.85, 0.86, 0.31, 0.78], [2.05, 0.76, 0.38, 0.68]],
     cab: [[0.94, -1.78, 0.92, 0.79], [1.1, -1.74, 0.66, 0.76], [1.28, -1.68, 0.4, 0.71], [1.42, -1.52, 0.1, 0.64], [1.45, -1.45, 0.03, 0.6]],
     wheelZ: [-1.25, 1.28], wheelR: 0.31, track: 0.84, hwMid: 0.91, doors: [0.3, -0.6], front: 2.05, rear: -1.95, headY: 0.7, tailY: 0.86, plateY: 0.6, mirrorZ: 0.78, mirrorY: 1.0,
   },
   suv: {
-    st: [[-2.3, 0.72, 0.5, 1.05], [-2.2, 0.88, 0.4, 1.2], [-1.8, 0.95, 0.36, 1.26], [-0.8, 0.97, 0.34, 1.24], [0.4, 0.97, 0.34, 1.2], [1.3, 0.95, 0.35, 1.14], [1.9, 0.9, 0.38, 1.02], [2.25, 0.8, 0.45, 0.9]],
+    st: [[-2.3, 0.84, 0.48, 1.1], [-2.2, 0.92, 0.4, 1.22], [-1.8, 0.95, 0.36, 1.26], [-0.8, 0.97, 0.34, 1.24], [0.4, 0.97, 0.34, 1.2], [1.3, 0.95, 0.35, 1.14], [1.9, 0.94, 0.38, 1.04], [2.25, 0.86, 0.44, 0.92]],
     cab: [[1.2, -2.12, 0.95, 0.88], [1.38, -2.08, 0.78, 0.85], [1.56, -2.0, 0.55, 0.8], [1.7, -1.9, 0.25, 0.74], [1.73, -1.86, 0.15, 0.72]],
     wheelZ: [-1.45, 1.5], wheelR: 0.38, track: 0.92, hwMid: 0.97, doors: [0.55, -0.45], front: 2.25, rear: -2.3, headY: 0.92, tailY: 1.0, plateY: 0.7, mirrorZ: 0.9, mirrorY: 1.2,
   },
@@ -180,8 +180,8 @@ const SPECS: Record<VariantId, Spec> = {
     wheelZ: [-1.55, 1.6], wheelR: 0.35, track: 0.9, hwMid: 0.97, doors: [0.55], front: 2.2, rear: -2.65, headY: 0.95, tailY: 1.0, plateY: 0.75, mirrorZ: 1.2, mirrorY: 1.3, van: true,
   },
   taxi: {
-    st: [[-2.15, 0.62, 0.42, 0.8], [-2.05, 0.78, 0.34, 0.93], [-1.75, 0.87, 0.3, 0.99], [-1.0, 0.9, 0.27, 0.99], [0.0, 0.91, 0.27, 0.96], [0.9, 0.9, 0.27, 0.94], [1.5, 0.87, 0.28, 0.88], [1.95, 0.8, 0.32, 0.77], [2.15, 0.66, 0.4, 0.64]],
-    cab: [[0.94, -1.78, 0.98, 0.79], [1.1, -1.66, 0.72, 0.75], [1.28, -1.5, 0.42, 0.7], [1.42, -1.32, 0.18, 0.63], [1.45, -1.28, 0.12, 0.6]],
+    st: [[-2.15, 0.76, 0.4, 0.86], [-2.06, 0.86, 0.33, 0.95], [-1.75, 0.9, 0.3, 0.99], [-1.0, 0.91, 0.27, 0.99], [0.0, 0.91, 0.27, 0.96], [0.9, 0.91, 0.27, 0.94], [1.5, 0.9, 0.28, 0.88], [1.95, 0.86, 0.31, 0.79], [2.15, 0.76, 0.38, 0.68]],
+    cab: [[0.94, -1.5, 0.98, 0.79], [1.1, -1.34, 0.8, 0.76], [1.28, -1.12, 0.55, 0.71], [1.42, -0.92, 0.34, 0.65], [1.45, -0.86, 0.28, 0.62]],
     wheelZ: [-1.38, 1.36], wheelR: 0.33, track: 0.84, hwMid: 0.91, doors: [0.35, -0.55], front: 2.15, rear: -2.15, headY: 0.72, tailY: 0.84, plateY: 0.62, mirrorZ: 0.82, mirrorY: 1.0, roofSign: true, livery: 'taxi',
   },
   // autobús urbano articulado (Mercedes Citaro G de Masatusa/SubÚs): 17,8 m, tres ejes, fuelle entre los dos cuerpos
@@ -350,10 +350,10 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
   const NB = sp.bus ? 16 : 22;                                                                                          // más puntos por anillo: contorno más redondo
   const chrome: THREE.BufferGeometry[] = [];
   const K = sp.bus ? 1 : 2;                                                                                           // subdivisión de las estaciones (la carrocería sale más redondeada)
-  const rings = smoothPath(sp.st, K).map(([z, hw, yb, yt]) => squircle(NB, hw, (yt - yb) / 2, sp.bus || sp.van ? 4.2 : 2.7).map(([x, y]) => [x, (yt + yb) / 2 + y, z]));
+  const rings = smoothPath(sp.st, K).map(([z, hw, yb, yt]) => squircle(NB, hw, (yt - yb) / 2, sp.bus || sp.van ? 4.2 : 3.6).map(([x, y]) => [x, (yt + yb) / 2 + y, z]));
   paint.push(loft(rings, true, true));
   const cabW = sp.bus || sp.van ? 1 : 0.9;                                                                           // el habitáculo de los turismos es más estrecho que la carrocería a la altura de la cintura
-  const cr = smoothPath(sp.cab.map(([y, zr, zf, hw]) => [y, zr, zf, hw * cabW] as [number, number, number, number]), K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : sp.van ? 3 : 2.4).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
+  const cr = smoothPath(sp.cab.map(([y, zr, zf, hw]) => [y, zr, zf, hw * cabW] as [number, number, number, number]), K).map(([y, zr, zf, hw]) => squircle(NB, (zf - zr) / 2, hw, sp.bus ? 5 : sp.van ? 3 : 3.4).map(([a, b]) => [b, y, (zf + zr) / 2 + a]));
   glass.push(loft(cr, false, false));
   const roofR = cr[cr.length - 1];
   const cabL = sp.cab[sp.cab.length - 1];
