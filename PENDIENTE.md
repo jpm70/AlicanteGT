@@ -26,6 +26,12 @@ Pipeline tras tocar datos:
 - **Coches y peatones:** modelos rehechos (#198); especies de árbol (#94); gente sentada en las terrazas y bañistas.
 - **Colisión con altura:** en un puente no frena lo de debajo, y en un túnel no frena lo de arriba. Tiene tests: 54 en total (#200, #201).
 - **README:** pipeline y tabla de parámetros de la URL (#204).
+- **Av. de Dénia y Explanada con fotos del usuario** (primera tanda):
+  - La Pirámide planta a planta con los volúmenes del Catastro: bloque de ~7 plantas al suroeste, dos cumbres (24 y 22) con muesca, locales de 2 plantas hacia la avenida, ocre y terrazas crema. Arreglado de paso: el modelo antiguo pisaba la lista de colores de azotea de la tesela;
+  - la gasolinera «la Goteta» es una Cepsa (marquesina de OSM abierta, canto rojo con «CEPSA», pilares y tótem rojos);
+  - torre de ladrillo con franjas amarillas en cada forjado y tienda blanca junto a la gasolinera;
+  - muro alto de mampostería entre la pasarela y la gasolinera;
+  - Concha de la Explanada: cascarón crema en capota, focos en el techo, escenario con celosías de terracota y barandilla.
 
 ## Pendiente (por prioridad)
 1. **Cruces vía/carretera/peatones** (REVISION punto 6): el usuario dará los puntos exactos. Falta marcar pasos de peatones sobre los cruces del TRAM.
@@ -39,10 +45,10 @@ Pipeline tras tocar datos:
    - hospital (torres, zócalo, rótulo y parada);
    - Meliá;
    - esquina redondeada del ECI de Maisonnave;
-   - La Pirámide (el lado de la cumbre y las plantas);
    - escaleras y muros de General Marvá;
    - parches grises de la Explanada;
-   - comprobar Peret, la Concha y la estatua.
+   - comprobar Peret y la estatua;
+   - Av. de Dénia, siguientes tandas con fotos del usuario (nunca de Street View): el gran edificio rosado detrás de la Cepsa, el bloque largo con toldos y la torre blanca redonda de la curva, el Polideportivo Padre Faustino Míguez, hospitales y clínicas; ojos de buey redondos en las torres de La Pirámide.
 6. **Vegetación:** arbustos, setos y parterres.
 7. **Direcciones:** más portales. OSM da unos 3.050 y la interpolación «aprox.» puede desviarse unos 180 m; se añaden a mano en `EXTRA_HOUSES` de `pbf_addresses.py`.
 8. **Verificar a mano** (el usuario):
