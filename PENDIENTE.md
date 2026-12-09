@@ -48,6 +48,12 @@ Pipeline tras tocar datos:
   - Alacant Terminal (fachada de la Av. de Salamanca): alas bajas de granito con ventanas cuadradas, dos bloques de vidrio negro volados sobre las entradas con escalinata, torre de granito con reloj de marcas sin esfera y rótulos ALACANT TERMINAL y adif (nombre en verde); cubierta gris;
   - Ayuntamiento: fachada de la plaza tratada como una sola línea (antes salían portadas repetidas por cada arista), tres portadas con portones verdes y columnas salomónicas en la central, cuatro banderas sobre el balcón, reloj solo en la torre derecha y medallón de piedra en la izquierda, tambor rosado de la cúpula y teja roja;
   - El Corte Inglés de Maisonnave: placas de granito gris claro, paños de muro cortina azul, marquesina oscura sobre los escaparates y rótulo blanco con el nombre en verde.
+- **Centro y costa con fotos del usuario** (quinta tanda; también descripciones y fotos de Alicante Vivo, CC BY-NC, solo como referencia):
+  - Teatro Principal: pórtico de seis columnas con entablamento, frontón y escalinata hacia la Plaza de Ruperto Chapí, portones gris verdoso y cuerpo alto de la sala con tejado a dos aguas y óculo;
+  - Gran Sol: terrazas corridas en los frentes largos, mural del sol de colores sobre fondo azul lila en las medianeras y el nombre en lo alto;
+  - Meliá: cintas de ventanas marrón oscuro (antes turquesa) y rótulo MELIÁ ALICANTE;
+  - Torre Vistamar (Av. de Villajoyosa 16): torre ovalada de ladrillo ocre de ~84 m sobre zócalo, terrazas grises en los frentes largos y franja marrón con ojos de buey en los extremos (OSM solo trae un bloque de 14 plantas).
+- Pendiente de la quinta tanda: MARQ (el contorno de OSM es el peine de pabellones; falta fijar la fachada de las torres), Torre Alacant con toldos amarillos, paseo azul del Postiguet; rotondas con elementos artísticos (fotos en alacantideprofit.blogspot.com, entrada de abril de 2018).
 
 ## Pendiente (por prioridad)
 1. **Cruces vía/carretera/peatones** (REVISION punto 6): el usuario dará los puntos exactos. Falta marcar pasos de peatones sobre los cruces del TRAM.
