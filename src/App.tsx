@@ -201,19 +201,6 @@ export default function App() {
     worldRef.current?.setPaint(nextPaint);
   }, []);
 
-  const teleportToLandmark = useCallback((landmark: LandmarkPreset) => {
-    setCurrentLandmarkId(landmark.id);
-    carStateRef.current = createInitialCarState(landmark.lat, landmark.lng, landmark.bearing);
-
-    if (landmark.camera && landmark.camera !== cameraPresetRef.current) {
-      cameraPresetRef.current = landmark.camera;
-      setCameraPreset(landmark.camera);
-      worldRef.current?.setCameraPreset(landmark.camera);
-    }
-    worldRef.current?.snapCamera();
-    worldRef.current?.collision?.reset();
-  }, []);
-
   /** Coloca el coche en la calzada más cercana al sitio (delante de su fachada). Las vías de la tesela de destino tardan en cargar: se reintenta unos segundos y, si no hay ninguna a menos de 80 m, se queda donde está. */
   const snapToRoadSoon = useCallback((la: number, lo: number, token: number) => {
     const w = worldRef.current;
@@ -233,6 +220,20 @@ export default function App() {
     tick();
   }, []);
   const snapToken = useRef(0);
+
+  const teleportToLandmark = useCallback((landmark: LandmarkPreset) => {
+    setCurrentLandmarkId(landmark.id);
+    carStateRef.current = createInitialCarState(landmark.lat, landmark.lng, landmark.bearing);
+
+    if (landmark.camera && landmark.camera !== cameraPresetRef.current) {
+      cameraPresetRef.current = landmark.camera;
+      setCameraPreset(landmark.camera);
+      worldRef.current?.setCameraPreset(landmark.camera);
+    }
+    worldRef.current?.snapCamera();
+    worldRef.current?.collision?.reset();
+    snapToRoadSoon(landmark.lat, landmark.lng, ++snapToken.current);                  // nunca en la arena ni en una plaza: a la calzada más cercana, con el rumbo del lugar si la vía lo permite
+  }, [snapToRoadSoon]);
 
   const teleportToPlace = useCallback((pl: Place) => {
     carStateRef.current = createInitialCarState(pl.la, pl.lo, carStateRef.current.headingDeg);
@@ -286,13 +287,14 @@ export default function App() {
     w.setDestination(cfg.dest ? toLocal(cfg.dest.la, cfg.dest.lo) : null);
     setChrono({ ms: 0, dist: 0, rel: 0 });
     setPhase(quick ? (cfg.dest ? 'racing' : 'free') : 'countdown');
-    if (quick) { raceRef.current.tStart = performance.now(); return; }
+    if (quick) { raceRef.current.tStart = performance.now(); snapToRoadSoon(cfg.start.la, cfg.start.lo, ++snapToken.current); return; }
     setCountdown(null);
     // espera a que el mundo de la salida esté dibujado (como mucho 15 s)
     await sleep(500);
     let calm = 0;
     for (let i = 0; i < 100 && calm < 3; i++) { await sleep(150); calm = w.isStreaming() ? 0 : calm + 1; }
-    if (cfg.start.b === undefined && !cfg.start.ax) {                                    // salida en un lugar cualquiera (no un punto preparado): al carril más cercano, a lo largo de la vía
+    snapToken.current++;                                                                 // anula un ajuste pendiente de una salida anterior
+    {                                                                                     // siempre al carril más cercano, a lo largo de la vía (también en los puntos preparados: el del Postiguet caía en la arena)
       const t0 = toLocal(cfg.start.la, cfg.start.lo);
       const hit = w.nearestRoad(t0.x, t0.z, 250, carStateRef.current.headingDeg);
       if (hit) { const ll = toLatLng(hit.x, hit.z); carStateRef.current = createInitialCarState(ll.lat, ll.lng, hit.headingDeg); w.snapCamera(); w.collision?.reset(); }
@@ -307,7 +309,7 @@ export default function App() {
     setPhase(cfg.dest ? 'racing' : 'free');
     await sleep(700);
     if (token === raceRef.current.token) setCountdown(null);
-  }, [applyAtmosphereMode, handlePaintChange, handleToggleAudio, setPhase]);
+  }, [applyAtmosphereMode, handlePaintChange, handleToggleAudio, setPhase, snapToRoadSoon]);
 
   /** Reparar (F): con el coche casi parado, durante 2,5 s las abolladuras se van deshaciendo; si arrancas, se cancela. */
   const starsRef = useRef(0);
