@@ -81,6 +81,7 @@ LM_COL[LM_MELIA] = 0xe9e1cf
 LM_COL[LM_SOL] = 0xb9bec3                                  # Gran Sol: hormigón gris
 LM_VISTAMAR = 43017831                                     # Torre Vistamar (Av. de Villajoyosa 16, Albufereta): OSM solo trae un bloque de 14 plantas
 LM_COL[LM_VISTAMAR] = 0xe8dfcf
+LM_COL[250304318] = 0x8c9094
 LM_BRUJAS = 22780079                                       # Casa de las Brujas (Av. del Doctor Gadea 10 / C. San Fernando, 1898): palacete modernista con torre de chapitel
 LM_COL[LM_BRUJAS] = 0xecd9c9
 BRUJAS_CORNER = (-490.8, 132.4)                            # cruce de Doctor Gadea y San Fernando: la torre está en la esquina que da a él
@@ -88,6 +89,9 @@ ISLETA_PIR = [(2991.3, -2211.6), (2990.3, -2216.1), (2994.9, -2217.1), (2995.8, 
 ISLETA_FONT = [(2982.4, -2197.5), (2985.0, -2193.7), (2988.6, -2190.3), (2992.0, -2188.6), (2996.6, -2187.7), (3000.0, -2187.8), (3004.2, -2189.7), (3006.8, -2192.6),
                (3008.2, -2195.6), (3009.3, -2199.7), (3009.8, -2202.2), (3010.1, -2204.4), (3005.1, -2206.1), (2998.3, -2206.6), (2992.8, -2205.1), (2986.9, -2201.8)]   # fuente (OSM 1112064183)
 ISLETA_DELFIN = (2984.0, -2208.0)
+ISLETA_MURO = 12                                           # el muro curvo de granito con «LA ISLETA» sigue el arco norte de la fuente (primeros puntos de ISLETA_FONT)
+DRAGON_C = (948.6, -1790.3)                               # Rotonda del Dragón (El Pla, OSM 22796604): serpiente marina de seto en un estanque, entre pilares de piedra (foto del usuario)
+LM_BUS = 250304318                                        # Estación de autobuses (Av. de Loring): caja de paneles grises con ventanas pequeñas y el letrero (fotos del usuario)
 TALA_ID = 43017825                                         # Torre Alacant (Albufereta, 16 plantas): bloque blanco con terrazas y toldos amarillos (foto del usuario)
 REP_ID = 265832868                                         # «Representantes» (C. Alcalde Alfonso de Rojas, junto a la Plaza de Toros): torre blanca de 25 plantas con bandas de terrazas
 LM_TOURIST, LM_SAMOA, LM_OLD = 1025678113, 119312919, 156841467            # Oficina de turismo, Samoa (cafe del puerto) y edificio antiguo amarillo frente al kiosco Peret
@@ -453,7 +457,7 @@ def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
         return True
     for r in road_lines:
         boul = any((r.get("nm") or "").startswith(b_) for b_ in BOULEVARDS)
-        datil = (r.get("nm") or "") in DATIL_STREETS
+        datil = (r.get("nm") or "") in DATIL_STREETS and r["p"][0][0] < 0          # solo la del centro (en San Juan hay otra «Carrer de Sant Vicent»)
         palm_st = (r.get("nm") or "") in PALM_STREETS or datil
         if r["k"] not in ("primary", "secondary", "tertiary", "residential") and not boul: continue
         if (r.get("nm") or "") in PLANTER_STREETS: continue
@@ -1294,6 +1298,7 @@ def build_tile(args):
             if e["id"] == LM_MERCAT: h = 15.0
             if e["id"] == LM_AYTO: h = 20.0
             if e["id"] == LM_BRUJAS: h = 14.0
+            if e["id"] == LM_BUS: h = 12.0
             if e["id"] == LM_VISTAMAR: h = 7.0                                                                                  # la torre la dibuja landmark_extras; esto queda dentro del zócalo
             if e["id"] == LM_TEATRO: h = 17.0
             if e["id"] == LM_MARQ: h = 13.0
@@ -1342,6 +1347,7 @@ def build_tile(args):
             if e["id"] == LM_SABA: rcol = hexrgb(0xb8b5ae)
             if e["id"] == LM_MALL: rcol = hexrgb(0xaeb3b8)
             if e["id"] == LM_IES: rcol = hexrgb(0xa5583c)
+            if e["id"] == LM_BUS: rcol = hexrgb(0x9c9a95)
             if e["id"] == LM_STATION: rcol = hexrgb(0x9a968f)                                                                  # cubierta plana gris (antes, teja)
             if e["id"] == LM_AYTO: rcol = hexrgb(0xb0664c)                                                                     # teja roja del Ayuntamiento (foto del usuario)
             if e["id"] == LM_OLD: rcol = hexrgb(0x9a5a40)
@@ -1430,7 +1436,7 @@ def build_tile(args):
             if rm is not None:
                 base = sum(len(a) for a in rv)
                 rv.append(np.asarray(rm.vertices)); rf.append(np.asarray(rm.faces) + base); rc.append(np.asarray(rm.visual.vertex_colors))
-            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_MALL, LM_IES, LM_TOURIST, LM_SAMOA, LM_OLD, LM_BIBLIO, LM_MELIA, LM_FAZ, LM_FAZ_TORRE, LM_SOL, LM_VISTAMAR, LM_BRUJAS) or e["id"] in LM_CHURCH) and pi == 0:
+            if (e["id"] in (LM_AYTO, LM_CONCA, LM_SMARIA, LM_MERCAT, LM_AUDIT, LM_STATION, LM_TEATRO, LM_CARB, LM_MARQ, LM_REGATAS, LM_DIPUT, LM_ECI1, LM_ECI2, LM_SABA, LM_MALL, LM_IES, LM_TOURIST, LM_SAMOA, LM_OLD, LM_BIBLIO, LM_MELIA, LM_FAZ, LM_FAZ_TORRE, LM_SOL, LM_VISTAMAR, LM_BRUJAS, LM_BUS) or e["id"] in LM_CHURCH) and pi == 0:
                 landmark_extras(e["id"], poly, rh, ytop, lm_parts, road_lines)
             for p_ in _restp: collid.append({"id": e["id"], "h": round(h, 1), "p": [[round(x, 2), round(z, 2)] for x, z in p_.exterior.coords]})
             if h >= 6.0 and pi == 0 and not _chir:                                                                                 # sombra de contacto con el suelo (franja negra con alfa que se desvanece)
@@ -2279,6 +2285,31 @@ def build_tile(args):
         m.apply_translation([dx_, gd + 2.1, dz_]); V_ = np.asarray(m.vertices); lm_parts.append((V_, np.asarray(m.faces), np.tile(hexrgb(0x6f7d86), (len(V_), 1))))
         lm_obst.append({"id": -5, "h": 1, "p": [[round(x_, 2), round(z_, 2)] for x_, z_ in fp.buffer(0.6).exterior.coords]})
         lm_obst.append({"id": -5, "h": 3, "p": [[round(x_, 2), round(z_, 2)] for x_, z_ in pir.buffer(0.5).exterior.coords]})
+        arc = LineString(ISLETA_FONT[:ISLETA_MURO]).parallel_offset(1.5, "left" if Polygon(ISLETA_FONT).exterior.is_ccw else "right")   # muro curvo de granito por fuera del arco norte
+        if arc.is_empty or arc.geom_type != "LineString": arc = LineString(ISLETA_FONT[:ISLETA_MURO])
+        ac_ = list(arc.coords); gran = hexrgb(0xb3a89d); gran2 = hexrgb(0x9a8f85)
+        for (xa_, za_), (xb_, zb_) in zip(ac_[:-1], ac_[1:]):
+            L_ = math.hypot(xb_ - xa_, zb_ - za_)
+            if L_ < 0.2: continue
+            gm_ = float(hf((xa_ + xb_) / 2, (za_ + zb_) / 2)); an_ = -math.atan2(zb_ - za_, xb_ - xa_)
+            lm_parts.append(box_at((xa_ + xb_) / 2, (za_ + zb_) / 2, gm_ - 0.3, gm_ + 1.35, L_ + 0.12, 0.55, an_, gran))
+            lm_parts.append(box_at((xa_ + xb_) / 2, (za_ + zb_) / 2, gm_ + 1.35, gm_ + 1.45, L_ + 0.14, 0.65, an_, gran2))
+        lm_obst.append({"id": -5, "h": 1, "p": [[round(x_, 2), round(z_, 2)] for x_, z_ in arc.buffer(0.35).exterior.coords]})
+        mpt = arc.interpolate(0.5, normalized=True); mp2 = arc.interpolate(0.52, normalized=True); tdx, tdz = mp2.x - mpt.x, mp2.y - mpt.y; tl = math.hypot(tdx, tdz) or 1
+        fc = Polygon(ISLETA_FONT).centroid; onx, onz = tdz / tl, -tdx / tl
+        if onx * (mpt.x - fc.x) + onz * (mpt.y - fc.y) < 0: onx, onz = -onx, -onz                                                  # normal hacia fuera (la calzada)
+        gm_ = float(hf(mpt.x, mpt.y))
+        for sg_ in (1, -1):                                                                                                         # «LA ISLETA» en las dos caras del muro
+            LM_SIGNS.append(("LA ISLETA", "brand|isleta", mpt.x + onx * sg_ * 0.3, mpt.y + onz * sg_ * 0.3, onx * sg_, onz * sg_, 5.2, gm_ + 0.2, "fascia", 5.2 * 60 / 320))
+    # --- Rotonda del Dragón (El Pla): estanque redondo con la serpiente marina de seto saliendo del agua en tres jorobas, y cuatro pilares de piedra ---
+    if x0 <= DRAGON_C[0] < x1 and z0 <= DRAGON_C[1] < z1:
+        cx_, cz_ = DRAGON_C; gd_ = float(hf(cx_, cz_))
+        lm_parts += dragon_parts(cx_, cz_, gd_)
+        trees[:] = [t_ for t_ in trees if math.hypot(t_[0] - cx_, t_[1] - cz_) > 13.0]                                            # la isleta queda despejada alrededor del estanque
+        lm_obst.append({"id": -5, "h": 1, "p": [[round(cx_ + 8.0 * math.cos(a_ * math.pi / 8), 2), round(cz_ + 8.0 * math.sin(a_ * math.pi / 8), 2)] for a_ in range(17)]})
+        for k_ in range(4):
+            a_ = math.pi / 4 + k_ * math.pi / 2; px_, pz_ = cx_ + math.cos(a_) * 10.0, cz_ + math.sin(a_) * 10.0
+            lm_obst.append({"id": -5, "h": 3, "p": [[round(px_ + 1.0 * math.cos(b_ * math.pi / 4), 2), round(pz_ + 1.0 * math.sin(b_ * math.pi / 4), 2)] for b_ in range(9)]})
     # --- Torre Alacant: forjados blancos volados en cada planta y toldos amarillos en la mayoría de las terrazas (unos bajados, otros recogidos) ---
     tal = [c for c in collid if c["id"] == TALA_ID and c["h"] > 30]
     if tal:
@@ -3233,6 +3264,48 @@ def planter_parts(x, z, y, ang):
     return [box_at(x, z, y, y + 0.8, 2.3, 2.3, ang, stone), box_at(x, z, y + 0.8, y + 0.92, 2.5, 2.5, ang, rim), box_at(x, z, y + 0.88, y + 0.95, 2.0, 2.0, ang, soil)]
 
 
+def ball_at(x, y, z, r, col, sy=1.0):
+    m = trimesh.creation.icosphere(subdivisions=1, radius=1.0); V = np.asarray(m.vertices) * np.array([r, r * sy, r]) + np.array([x, y, z])
+    return V, np.asarray(m.faces), np.tile(col, (len(V), 1))
+
+
+def dragon_parts(cx, cz, y):
+    """Rotonda del Dragón: estanque de borde de piedra y una serpiente marina de seto (bolas de verde recortado) que sale del agua
+    en tres jorobas, con la cola enroscada y la cabeza alta con hocico, cuernos y ojos; cuatro pilares altos de piedra alrededor."""
+    stone = [205, 192, 168, 255]; stone2 = [176, 162, 138, 255]; water = [63, 134, 184, 255]
+    greens = ([58, 112, 50, 255], [66, 124, 56, 255], [52, 102, 46, 255])
+    out = [cyl_at(cx, cz, y - 0.3, y + 0.62, 8.0, stone, 40), cyl_at(cx, cz, y + 0.62, y + 0.68, 8.15, stone2, 40), cyl_at(cx, cz, y + 0.5, y + 0.76, 7.55, water, 40)]   # el agua asoma sobre el borde
+    wl = y + 0.76; ux, uz = 0.8, 0.6                                                                                     # eje del cuerpo
+    vx, vz = -uz, ux
+    def along(t, s=0.0): return cx + ux * t + vx * s, cz + uz * t + vz * s
+    k_ = 0
+    for t0, R_, H_ in ((-5.0, 1.5, 2.8), (-1.5, 1.7, 3.4), (2.0, 1.5, 2.9)):                                          # tres jorobas
+        for q in range(9):
+            f = q / 8.0; t = t0 + (f - 0.5) * 2 * R_; hgt = math.sin(f * math.pi) * H_
+            px, pz = along(t, math.sin(t * 0.7) * 0.3)
+            out.append(ball_at(px, wl + hgt - 0.2, pz, 0.85, greens[k_ % 3])); k_ += 1
+    for q in range(10):                                                                                                  # cola que se enrosca hacia arriba
+        a = q * 0.55; px, pz = along(-7.0 - math.sin(a) * 0.9, math.cos(a) * 0.3)
+        out.append(ball_at(px, wl + 0.2 + q * 0.22, pz, max(0.18, 0.5 - q * 0.035), greens[q % 3]))
+    for q in range(6):                                                                                                   # cuello que sube
+        px, pz = along(3.8 + q * 0.35); out.append(ball_at(px, wl + 0.4 + q * 0.8, pz, 0.8, greens[q % 3]))
+    hx, hz = along(6.0); hy = wl + 5.2
+    out.append(ball_at(hx, hy, hz, 1.2, greens[1], sy=0.85))                                                          # cabeza
+    sx, sz = along(7.2); out.append(ball_at(sx, hy - 0.3, sz, 0.8, greens[0], sy=0.7))                              # hocico
+    for sd in (-1, 1):
+        ex, ez = along(6.45, sd * 0.55); out.append(ball_at(ex, hy + 0.3, ez, 0.16, [245, 240, 220, 255]))           # ojos
+        ex, ez = along(6.55, sd * 0.6); out.append(ball_at(ex, hy + 0.32, ez, 0.08, [30, 30, 28, 255]))
+        m = trimesh.creation.cone(radius=0.18, height=0.9, sections=8)                                                   # cuernos
+        m.apply_transform(trimesh.transformations.rotation_matrix(-math.pi / 2, [1, 0, 0]))
+        hx2, hz2 = along(5.6, sd * 0.45); m.apply_translation([hx2, hy + 0.6, hz2])
+        V = np.asarray(m.vertices); out.append((V, np.asarray(m.faces), np.tile(greens[2], (len(V), 1))))
+    for k in range(4):                                                                                                   # pilares de piedra
+        a = math.pi / 4 + k * math.pi / 2; px, pz = cx + math.cos(a) * 10.0, cz + math.sin(a) * 10.0; an = -a
+        out += [box_at(px, pz, y - 0.3, y + 0.6, 2.0, 2.0, an, stone2), box_at(px, pz, y + 0.6, y + 7.4, 1.4, 1.4, an, stone),
+                box_at(px, pz, y + 7.4, y + 7.8, 1.8, 1.8, an, stone2), box_at(px, pz, y + 7.8, y + 8.5, 1.1, 1.1, an, stone)]
+    return out
+
+
 def statue_parts(x, z, y):
     """Estatua sobre pedestal de piedra (plaza de Calvo Sotelo): pedestal escalonado y figura de bronce."""
     stone = hexrgb(0xcfbf9a); stone2 = hexrgb(0xb8a982); bronze = hexrgb(0x3a3a34)
@@ -3658,6 +3731,30 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
         LM_SIGNS.append(("ALACANT TERMINAL", "brand|terminal", sx, sz, nx, nz, 7.0, g + 0.66 * H, "fascia", 7.0 * 60 / 320))
         sx, sz = at(T4 + (L_ - T4) * 0.55, F0 + 0.05)
         LM_SIGNS.append(("adif", "brand|adif", sx, sz, nx, nz, 12.0, g + 0.66 * H, "fascia", 12.0 * 60 / 320))
+    elif eid == LM_BUS:
+        # Estación de autobuses: caja de paneles de chapa gris con juntas, filas de ventanas cuadradas pequeñas, planta baja acristalada
+        # bajo una visera, y el letrero bilingüe en la fachada de la Av. de Loring.
+        grey = hexrgb(0x8c9094); joint = hexrgb(0x73777b); win = hexrgb(0x1f262c); glass = hexrgb(0x2b3a44); mull = hexrgb(0x3a3f44); visor = hexrgb(0x5d6166)
+        wall_slab(poly, ytop, grey, lm_parts)
+        edges = [e for e in edge_list(poly) if e[0] >= 6.0]
+        front = max([e for e in edges if e[7] < -0.5] or edges, key=lambda e: e[0])
+        for e in edges:
+            L_, a_, b_, mid, dx, dz, nx, nz = e; ang_e = -math.atan2(dz, dx); g = float(hf(mid[0], mid[1]))
+            def at(t, off): return a_[0] + dx * t + nx * off, a_[1] + dz * t + nz * off
+            n_ = max(1, int(L_ // 3.0))
+            for k in range(1, n_):                                                                                                     # juntas verticales de los paneles
+                px_, pz_ = at(L_ * k / n_, 0.36); lm_parts.append(box_at(px_, pz_, g + 3.9, ytop, 0.08, 0.06, ang_e, joint))
+            px_, pz_ = at(L_ / 2, 0.36); lm_parts.append(box_at(px_, pz_, g + (ytop - g) * 0.62, g + (ytop - g) * 0.62 + 0.08, L_, 0.06, ang_e, joint))
+            window_rows(lm_parts, e, ytop, [(2.0, 1.1, 1.1, False), (4.6, 1.1, 1.1, False)], 2.4, win, off=0.4, margin=1.6)
+            if e is front or abs(nx) > 0.7:                                                                                            # planta baja de vidrio y visera
+                px_, pz_ = at(L_ / 2, 0.38); lm_parts.append(box_at(px_, pz_, g + 0.1, g + 3.5, L_ - 1.0, 0.1, ang_e, glass))
+                for k in range(int(L_ // 2.5) + 1):
+                    qx_, qz_ = at(0.5 + (L_ - 1.0) * k / max(1, int(L_ // 2.5)), 0.44); lm_parts.append(box_at(qx_, qz_, g + 0.1, g + 3.5, 0.1, 0.06, ang_e, mull))
+                px_, pz_ = at(L_ / 2, 1.8); lm_parts.append(box_at(px_, pz_, g + 3.6, g + 3.95, L_ - 0.4, 3.4, ang_e, visor))
+        L_, a_, b_, mid, dx, dz, nx, nz = front; g = float(hf(mid[0], mid[1]))
+        sx_, sz_ = mid[0] + nx * 0.5, mid[1] + nz * 0.5
+        LM_SIGNS.append(("ESTACIÓN DE AUTOBUSES", "brand|busest", sx_, sz_, nx, nz, 15.0, ytop - 3.2, "fascia", 15.0 * 60 / 320))
+        LM_SIGNS.append(("ESTACIÓ D'AUTOBUSOS", "brand|busest", sx_, sz_, nx, nz, 13.0, ytop - 3.2 - 2.6, "fascia", 13.0 * 60 / 320))
     elif eid == LM_TEATRO:
         # Teatro Principal (1847, neoclásico): sillería clara con cinco filas de ventanas, balcones en el piso noble, cornisa volada y la caja escénica ocre más alta.
         cream = hexrgb(0xe6d8b6); ochre = hexrgb(0xdcc99b); dark = hexrgb(0x3c4046); iron = hexrgb(0x2b2f33); lite = hexrgb(0xf0e6c8)
