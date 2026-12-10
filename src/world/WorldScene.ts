@@ -1064,11 +1064,14 @@ export class WorldScene {
           vec2 cuv = vec2(vMapUv.x - stl * 1000.0, vMapUv.y);
           float row = floor(cuv.y) < 1.0 ? 0.0 : 1.0;
           vec2 fc = fract(cuv);
+          // en cuesta, las plantas se cuentan desde el punto más alto de la acera: por debajo de esa planta baja no se repite el local, se ve el zócalo de piedra (la franja inferior de la celda de planta baja) con sus juntas
+          float plinth = cuv.y < 0.0 ? 1.0 : 0.0;
+          if (plinth > 0.5) fc.y = 0.05;
           const float NS = ${FACADE_STYLES}.0;
           const float NR = 5.0;                                                          // filas del atlas: planta baja, planta tipo, plantas bajas alternativas y los fondos de los locales de ambas
           // planta baja variada: en cada tramo de 3,2 m, según el edificio, un portal, un local cerrado, un garaje, otra tienda o una ventana con reja en vez del escaparate del estilo
           float acol = stl, arow = row;
-          if (row < 0.5) {
+          if (row < 0.5 && plinth < 0.5) {
             float bs = h21(floor(vColor.rg * 97.0) + 0.37) * 53.0;
             float hv = h21(vec2(floor(cuv.x) + bs, stl + 1.7));
             if (hv < 0.46) {
@@ -1078,11 +1081,16 @@ export class WorldScene {
             }
           }
           vec2 auv = vec2((acol + fc.x * 0.96 + 0.02) / NS, (arow + fc.y * 0.96 + 0.02) / NR);
-          vec2 gx = vec2(dFdx(cuv.x) * 0.96 / NS, dFdx(cuv.y) * 0.96 / NR);
-          vec2 gy = vec2(dFdy(cuv.x) * 0.96 / NS, dFdy(cuv.y) * 0.96 / NR);
+          vec2 gx = vec2(dFdx(cuv.x) * 0.96 / NS, dFdx(cuv.y) * 0.96 / NR * (1.0 - plinth));
+          vec2 gy = vec2(dFdy(cuv.x) * 0.96 / NS, dFdy(cuv.y) * 0.96 / NR * (1.0 - plinth));
           vec4 fac = textureGrad(map, auv, gx, gy);
           float win = textureGrad(uMask, auv, gx, gy).r;
           diffuseColor *= vec4(fac.rgb, 1.0);
+          if (plinth > 0.5) {                                                            // sillares de ~0,9 × 0,45 m a matajuntas
+            float yy = -cuv.y * 3.1, cr = floor(yy / 0.45);
+            float jn = max(step(fract(yy / 0.45), 0.06), step(fract((cuv.x * 3.2 + cr * 0.45) / 0.9), 0.03));
+            diffuseColor.rgb *= (1.0 - 0.22 * jn) * (0.96 + 0.08 * h21(vec2(floor((cuv.x * 3.2 + cr * 0.45) / 0.9), cr)));
+          }
           float hC = textureGrad(uHeight, auv, gx, gy).r;
           float hX = hC, hY = hC;
           if (uLow < 0.5) { hX = textureGrad(uHeight, auv + gx, gx, gy).r; hY = textureGrad(uHeight, auv + gy, gx, gy).r; }
