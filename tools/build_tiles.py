@@ -381,6 +381,29 @@ def furniture_positions(x, z, is_signal, road_lines, roads):
     return [(a_, b_, yaw) for (_, a_, b_) in outs]
 
 
+def _metres(v):
+    try: return float(str(v or "").split()[0].replace(",", "."))
+    except Exception: return 0.0
+
+
+# especie de un árbol monumental → código que entiende el cliente (WorldScene.MON_SPECIES)
+MON_CODES = (("ficus macrophylla", 0), ("ficus microcarpa", 1), ("ficus nitida", 1), ("ficus", 0), ("ulmus", 2), ("grevillea", 3), ("olea", 4), ("pinus", 5))
+
+
+def monumental(t):
+    """[copa m, altura m, diámetro del tronco m, especie] de un árbol del Catálogo de Árboles Monumentales (los ficus centenarios de Gabriel Miró,
+    Canalejas, Benalúa…: en OSM llevan denotation=natural_monument con diameter_crown/height/circumference), o de cualquier árbol con copa ≥ 10 m.
+    None si es un árbol normal."""
+    cd, h, cf = _metres(t.get("diameter_crown")), _metres(t.get("height")), _metres(t.get("circumference"))
+    nat = t.get("denotation") == "natural_monument"
+    if not (cd >= 10 or (nat and cd > 0)): return None
+    sp = (t.get("species", "") + " " + t.get("genus", "")).lower()
+    code = next((c for k, c in MON_CODES if k in sp), 0)
+    if not h: h = cd * 0.6
+    trunk = cf / math.pi if cf else cd * 0.06
+    return [round(min(cd, 40.0), 1), round(min(h, 30.0), 1), round(min(trunk, cd * 0.22, 4.8), 2), code]
+
+
 def tree_kind(tags, x, z):
     """1 = palmera, 0 = árbol de hoja ancha. En Alicante la mayoría son palmeras (Phoenix, Washingtonia)."""
     sp = (tags.get("species", "") + tags.get("genus", "") + tags.get("species:en", "")).lower()
@@ -1031,9 +1054,8 @@ def build_tile(args):
         t = e.get("tags", {})
         if t.get("natural") == "tree":
             tr_ = [round(x, 2), round(z, 2), tree_kind(t, x, z)]
-            try: cd_ = float(str(t.get("diameter_crown", "")).split()[0].replace(",", "."))
-            except Exception: cd_ = 0.0
-            if cd_ >= 10: tr_.append(round(min(cd_, 32.0), 1))                     # árbol monumental (ficus de la estación…): diámetro de copa en m, el cliente lo dibuja a escala
+            mon_ = monumental(t) if tr_[2] == 0 else None
+            if mon_: tr_ += mon_                                                       # árbol monumental (catálogo municipal en OSM): copa, altura, tronco y especie reales
             trees.append(tr_)
         else:
             is_sig = t.get("highway") == "traffic_signals"
@@ -1452,6 +1474,11 @@ def build_tile(args):
         trees += street_trees(road_lines, walk_t, trees, bshapes, bidx, x0, z0, x1, z1)
         lamps += street_lamps(road_lines, walk_t, trees, bshapes, bidx, lamps, x0, z0, x1, z1)
         parked, park_obst = parked_cars(road_lines, roads_t, bshapes, bidx, x0, z0, x1, z1)
+    # bajo la copa de un árbol monumental no caben otros árboles (los del relleno de parques o la alineación de la calle quedaban dentro de su tronco
+    # o atravesando la copa); tampoco el nodo duplicado del mismo árbol (el «Ficus de Benalúa» está dos veces en OSM)
+    _mons = [t_ for t_ in trees if len(t_) > 3]
+    if _mons:
+        trees = [t_ for t_ in trees if len(t_) > 3 or all(math.hypot(t_[0] - m_[0], t_[1] - m_[1]) > max(m_[3] * 0.3, m_[5] * 0.5 + 1.5) for m_ in _mons)]
     # nada sobre la huella de un túnel (árboles, farolas, coches aparcados y sus colisionadores): si no, salen palmeras dentro de la trinchera y el coche choca con troncos invisibles
     # y tampoco bajo ni dentro de la huella de un puente o rampa (tablero elevado / bajada al túnel): el tronco atravesaba la calzada de arriba y se juntaban árboles de la vía de abajo con la de arriba
     _dfu = None
@@ -2239,7 +2266,8 @@ def build_tile(args):
     DRIVE_K = ("primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "trunk", "primary_link", "secondary_link", "tertiary_link")
     roads_out = [[r["id"], r["k"], (0 if not r["ow"] else 2 if r["rv"] else 1), round(r["w"], 1), [[round(x_, 1), round(z_, 1)] for x_, z_ in r["p"]]]
                  for r in road_lines if r["k"] in DRIVE_K and len(r["p"]) >= 2]
-    tree_obst = [{"id": 0, "h": 4, "p": [[round(x + (1.0 if len(_) > 1 else 0.4) * math.cos(a * math.pi / 4), 2), round(z + (1.0 if len(_) > 1 else 0.4) * math.sin(a * math.pi / 4), 2)] for a in range(9)]} for x, z, *_ in trees]
+    _tr_r = lambda r_: max(0.5, min(r_[3] / 2, 2.4)) if len(r_) > 3 else 0.4                                 # radio del tronco (el de un ficus centenario, real)
+    tree_obst = [{"id": 0, "h": 4, "p": [[round(x + _tr_r(_) * math.cos(a * math.pi / 4), 2), round(z + _tr_r(_) * math.sin(a * math.pi / 4), 2)] for a in range(9)]} for x, z, *_ in trees]
 
     # --- puntos de interés con modelo propio: gasolineras (marquesina, surtidores, tótem, tienda) y hospitales (cruz y helipuerto en la azotea) ---
     poi_obst = []
