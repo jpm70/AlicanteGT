@@ -648,8 +648,24 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
         const g = new THREE.BoxGeometry(0.02, 0.09, ln).rotateX(-0.42).translate(sx * (hw + 0.004), 1.18 + dy, Rr + 1.35 + dz).toNonIndexed(); g.deleteAttribute('uv'); trim.push(colorVerts(g, col));
       }
     }
+    // ventanillas: antes la franja de cristal era una sola banda oscura y metalizada (se veía como un panel negro). Ahora, paños de cristal tintado
+    // (gris azulado, más claro que el negro) separados por montantes negros, con un marco fino claro arriba y abajo; el logotipo y el número quedan por fuera
+    const PANE = [0.15, 0.2, 0.25], GLINT = [0.34, 0.4, 0.46], PILLAR = [0.012, 0.012, 0.014], FRAME = [0.8, 0.8, 0.82];
+    const wx = 1.306, wy0 = 1.13, wy1 = 2.3, z0 = Rr + 0.85, z1 = F - 1.0, n = Math.round((z1 - z0) / 1.45), pitch = (z1 - z0) / n;
+    for (const sx of [-1, 1]) {
+      trim.push(colorVerts(flatBox(0.012, 0.05, z1 - z0, sx * wx, wy0 - 0.03, (z0 + z1) / 2), FRAME));                                         // marco inferior
+      trim.push(colorVerts(flatBox(0.012, 0.05, z1 - z0, sx * wx, wy1 + 0.03, (z0 + z1) / 2), FRAME));                                         // marco superior
+      for (let k = 0; k < n; k++) {
+        const zc = z0 + pitch * (k + 0.5);
+        if (sx > 0 && sp.doors.some((dz) => Math.abs(dz - zc) < 0.62 + pitch / 2 - 0.1)) continue;                                              // el lado derecho tiene las puertas
+        trim.push(colorVerts(flatBox(0.01, wy1 - wy0, pitch - 0.14, sx * wx, (wy0 + wy1) / 2, zc), PANE));
+        trim.push(colorVerts(flatBox(0.01, 0.22, pitch - 0.14, sx * (wx + 0.0005), wy1 - 0.2, zc), GLINT));                                     // reflejo del cielo en lo alto del cristal
+      }
+      for (let k = 0; k <= n; k++) trim.push(colorVerts(flatBox(0.014, wy1 - wy0 + 0.04, 0.12, sx * (wx + 0.001), (wy0 + wy1) / 2, z0 + pitch * k), PILLAR));   // montantes
+    }
     for (const dz of sp.doors) {                                                                                                                  // puertas de viajeros (lado derecho) con marcos rojos
       trim.push(colorVerts(flatBox(0.03, 2.0, 1.15, 1.295, 1.5, dz), [0.03, 0.04, 0.05]));
+      for (const e of [-0.29, 0.29]) trim.push(colorVerts(flatBox(0.01, 1.5, 0.5, 1.312, 1.62, dz + e), PANE));                                // cristales de las dos hojas
       for (const e of [-0.62, 0.62]) trim.push(colorVerts(flatBox(0.03, 2.05, 0.08, 1.3, 1.5, dz + e), RED));
     }
     trim.push(colorVerts(flatBox(sp.hwMid * 2.0, 1.15, 0.07, 0, 0.9, F + 0.012), RED));                                                           // frontal rojo bajo el parabrisas
