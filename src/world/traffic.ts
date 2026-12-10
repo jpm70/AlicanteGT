@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { heightAt, toLatLng, toLocal } from './geo';
+import { wayOnDeck } from './decks';
 
 /** Altura extra (m) de un tablero de puente/rampa bajo (x,z) para un vehículo que circula en la dirección (fx,fz); la rellena la escena. 0 = a ras de terreno. */
 export const deckHook: { off: (x: number, z: number, fx: number, fz: number) => number } = { off: () => 0 };
@@ -187,10 +188,11 @@ export class Traffic {
   }
 
   /** Coloca un vehículo: sigue la pendiente del terreno (cabeceo según la distancia entre ejes). */
-  private pose(m: THREE.Matrix4, x: number, z: number, fx: number, fz: number, half = 1.8) {
+  private pose(m: THREE.Matrix4, x: number, z: number, fx: number, fz: number, half = 1.8, deck = true) {
     const yaw = Math.atan2(fx, fz);
-    const y0 = heightAt(x, z) + deckHook.off(x, z, fx, fz);
-    const yf = heightAt(x + fx * half, z + fz * half) + deckHook.off(x + fx * half, z + fz * half, fx, fz), yb = heightAt(x - fx * half, z - fz * half) + deckHook.off(x - fx * half, z - fz * half, fx, fz);
+    const dk = (qx: number, qz: number) => (deck ? deckHook.off(qx, qz, fx, fz) : 0);
+    const y0 = heightAt(x, z) + dk(x, z);
+    const yf = heightAt(x + fx * half, z + fz * half) + dk(x + fx * half, z + fz * half), yb = heightAt(x - fx * half, z - fz * half) + dk(x - fx * half, z - fz * half);
     this.tmpE.set(-Math.atan2(yf - yb, half * 2), yaw, 0);
     this.tmpQ.setFromEuler(this.tmpE);
     m.compose(this.tmpV.set(x, y0 + 0.03, z), this.tmpQ, this.tmpS);
@@ -254,7 +256,7 @@ export class Traffic {
       if (!list.length) continue;
       const set = this.lib.makeSet(SPECIAL[t].v, list.length, true);
       list.forEach(([x, z, yaw], j) => {
-        this.pose(this.tmpM, x, z, Math.sin(yaw), Math.cos(yaw), t === 4 ? 2.6 : t >= 2 ? 4 : 1.8);
+        this.pose(this.tmpM, x, z, Math.sin(yaw), Math.cos(yaw), t === 4 ? 2.6 : t >= 2 ? 4 : 1.8, false);   // aparcados: siempre en la calle, nunca sobre un tablero
         set.set(j, this.tmpM, this.tmpC.setHex(SPECIAL[t].hex));
         set.setPlate(j, PLATE0 + (Math.round(x) * 3 + j) % PLATES);
       });
@@ -311,7 +313,7 @@ export class Traffic {
         const vi = t.v[i];
         if (counts[vi] >= POOL_CAP[POOL_VARIANTS[vi]]) continue;
         const yaw = t.yaw[i];
-        this.pose(this.tmpM, t.x[i], t.z[i], Math.sin(yaw), Math.cos(yaw), POOL_VARIANTS[vi] === 'van' ? 2 : 1.8);
+        this.pose(this.tmpM, t.x[i], t.z[i], Math.sin(yaw), Math.cos(yaw), POOL_VARIANTS[vi] === 'van' ? 2 : 1.8, false);
         const ci = counts[vi]++;
         sets[vi].set(ci, this.tmpM, this.tone(PAINT[t.col[i] % PAINT.length], (seed++) + t.col[i] + Math.round(t.x[i])));
         sets[vi].setPlate(ci, PLATE0 + Math.abs(Math.round(t.x[i]) * 3 + i * 7) % PLATES);
@@ -331,7 +333,20 @@ export class Traffic {
     }
   }
 
+  /**
+   * ¿La vía va sobre un tablero (puente o rampa) en casi toda su longitud? Solo entonces sus coches siguen la cota del tablero.
+   * Una calle que pasa por debajo o al lado de un paso elevado, en paralelo y a menos de su ancho, coincidía con el tablero en un tramo:
+   * los coches subían al puente y, al separarse unos metros, caían de golpe a la calle de abajo.
+   */
+  private deckWays = new Map<number, boolean>();
+  private onDeck(w: Way): boolean {
+    let r = this.deckWays.get(w.id);
+    if (r === undefined) { r = wayOnDeck(w.pts, deckHook.off); this.deckWays.set(w.id, r); }
+    return r;
+  }
+
   private rebuild() {
+    this.deckWays.clear();                                                 // los tableros llegan con las teselas: se recalcula al cambiar
     this.wayList = [...this.ways.values()].filter((w) => w.len > 14);
     this.ends.clear();
     for (const w of this.ways.values()) {
@@ -587,7 +602,7 @@ export class Traffic {
       const set = this.sets.get(a.variant)!;
       const n = counts.get(a.variant) ?? 0;
       if (n >= CAP[a.variant]) continue;
-      this.pose(this.tmpM, a.rx, a.rz, Math.sin(a.ry), Math.cos(a.ry), a.variant === 'bus' ? 4 : 1.8);
+      this.pose(this.tmpM, a.rx, a.rz, Math.sin(a.ry), Math.cos(a.ry), a.variant === 'bus' ? 4 : 1.8, this.onDeck(a.way));
       const hex = a.variant === 'taxi' ? TAXI_PAINT : a.variant === 'bus' ? BUS_PAINT : PAINT[a.col];
       const blink = Math.floor(this.clock * 2.6) % 2 === 0 ? 1 : 0;
       if (a.variant === 'bus') { set.setSign(n, a.route ? this.busCell[a.route.i] ?? CELL_CITY : CELL_CITY); set.setPlate(n, PLATE0 + (a.uid * 7) % PLATES); } else set.setPlate(n, PLATE0 + (a.uid * 7) % PLATES);
@@ -601,7 +616,7 @@ export class Traffic {
         const a = this.agents[i];
         const yaw = a.ry, sx = Math.sin(a.ry), sz = Math.cos(a.ry);
         this.tmpQ.setFromAxisAngle(this.tmpV.set(0, 1, 0), yaw);
-        this.tmpM.compose(this.tmpV.set(a.rx + sx * (a.len / 2 - 2.1), heightAt(a.rx, a.rz) + deckHook.off(a.rx, a.rz, sx, sz) + 0.12, a.rz + sz * (a.len / 2 - 2.1)), this.tmpQ, this.tmpS);
+        this.tmpM.compose(this.tmpV.set(a.rx + sx * (a.len / 2 - 2.1), heightAt(a.rx, a.rz) + (this.onDeck(a.way) ? deckHook.off(a.rx, a.rz, sx, sz) : 0) + 0.12, a.rz + sz * (a.len / 2 - 2.1)), this.tmpQ, this.tmpS);
         this.beams.setMatrixAt(i, this.tmpM);
       }
       this.beams.count = n;
@@ -620,7 +635,7 @@ export class Traffic {
     let cx = l.x, cz = l.z, impact = 0;
     for (const a of this.agents) {
       if (Math.abs(a.x - cx) > 9 || Math.abs(a.z - cz) > 9) continue;
-      if (carY > -1e8) { const dy = carY - (heightAt(a.x, a.z) + deckHook.off(a.x, a.z, a.fx, a.fz)); if (Math.abs(dy) > 1.6) continue; }   // cada uno a su altura (los de la rampa van sobre el tablero): puente/túnel y calle de abajo no se tocan
+      if (carY > -1e8) { const dy = carY - (heightAt(a.x, a.z) + (this.onDeck(a.way) ? deckHook.off(a.x, a.z, a.fx, a.fz) : 0)); if (Math.abs(dy) > 1.6) continue; }   // cada uno a su altura (los de la rampa van sobre el tablero): puente/túnel y calle de abajo no se tocan
       const bus = a.variant === 'bus';
       const offs = bus ? [-5.0, -2.5, 0, 2.5, 5.0] : [-a.len * 0.3, 0, a.len * 0.3];
       const min = bus ? 2.35 : 1.9;

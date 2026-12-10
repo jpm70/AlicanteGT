@@ -100,7 +100,8 @@ class AeroPass extends Pass {
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform mat4 uProjInv; uniform mat4 uCamWorld; uniform vec3 uCamPos;
       uniform vec3 uHor; uniform vec3 uMid; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uDens; uniform float uScale; uniform float uGlow; uniform float uGlowPow; uniform float uAo; uniform float uProj11; uniform float uAspect; varying vec2 vUv;
-      void main(){ vec4 c = texture2D(tDiffuse, vUv); float z = texture2D(tDepth, vUv).x;
+      vec3 fin(vec3 x) { return all(lessThanEqual(abs(x), vec3(65504.0))) ? x : vec3(0.0); }   // un píxel NaN de la escena lo difumina el bloom por toda la pantalla y el lienzo sale transparente (solo cielo CSS): se corta aquí
+      void main(){ vec4 c = texture2D(tDiffuse, vUv); c.rgb = fin(c.rgb); float z = texture2D(tDepth, vUv).x;
         if (z >= 0.99999) { gl_FragColor = c; return; }
         vec4 v = uProjInv * vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0); v.xyz /= v.w;
         float d = length(v.xyz);
@@ -134,7 +135,7 @@ class AeroPass extends Pass {
         float f = 1.0 - exp(-uDens * d * avg);
         vec3 fogc = mix(uHor, uMid, clamp(dir.y * 1.5, 0.0, 1.0) * 0.5);
         fogc += uSunCol * pow(max(dot(dir, uSunDir), 0.0), uGlowPow) * uGlow;
-        gl_FragColor = vec4(mix(c.rgb, fogc, f), c.a); }`,
+        gl_FragColor = vec4(fin(mix(c.rgb, fogc, f)), c.a); }`,
     depthTest: false, depthWrite: false,
   });
   private quad = new FullScreenQuad(this.mat);
