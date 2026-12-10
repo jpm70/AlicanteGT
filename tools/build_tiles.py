@@ -99,7 +99,8 @@ GV_C, GV_R = (924.1, -2887.1), 52.9                # Plaza de Castalla (rotonda 
 # esculturas de las rotondas de la Gran Vía (fotos y textos de «Alacantí de profit», abril de 2018, y de Alicante Vivo, solo como referencia;
 # centros: isletas de OSM y nodos tourism=artwork del extracto de Geofabrik)
 GV_ART = (("barco", -2267.9, 831.9), ("navarone", -598.7, -2331.1), ("paz", 156.5, -2478.8), ("milenio", 930.6, -2552.4),
-          ("reloj", 1299.7, -2210.4), ("fuente_denia", 1465.9, -2056.6))
+          ("reloj", 1299.7, -2210.4), ("fuente_denia", 1465.9, -2056.6),
+          ("orestes", 780.0, -2539.0))   # «Orestes a caballo»: mediana de la Av. de Juan Sanchís Candela, a ~120 m al oeste de la rotonda de Agatángelo Soler (ubicación dada por el usuario)
 TOROS_FRONT = ((-272.5, -1065.5), (-269.0, -1042.0))  # Plaza de Toros: fachada principal (cuerpo saliente que mira a la Plaza de España); fotos del usuario
 MERCAT_FRONT = ((-355.1, -518.8), (-342.1, -524.9))  # Mercado Central: cara exterior del cuerpo de la escalinata (Av. Alfonso el Sabio)
 ENCIERRO_C = (-297.0, -1020.0)                       # escultura del encierro (jinete con garrocha y toros) en la isleta de la Plaza de España
@@ -1990,6 +1991,37 @@ def build_tile(args):
             _wirebox([ax_ - 6.5, g_ + 1.6, az_ + 5.0], 3.2, 3.2, 3.2, _rot([0, 1, 0], 0.5) @ _rot([1, 0, 0], 0.55), 0.13, col)
             _wirebox([ax_ + 6.8, g_ + 1.5, az_ - 5.5], 4.0, 3.0, 2.6, _rot([0, 0, 1], 0.5), 0.13, col)
             ob_r = 4.6
+        elif kind_ == "orestes":
+            # «Orestes a caballo»: bronce oscuro de un jinete desnudo sobre un caballo encabritado, en una peana de piedra; mira hacia la rotonda (este, a lo largo de la avenida)
+            ya_ = math.atan2(-20.0, 200.0); f_ = np.array([math.cos(ya_), 0.0, math.sin(ya_)]); sd_ = np.array([-math.sin(ya_), 0.0, math.cos(ya_)]); up_ = np.array([0.0, 1.0, 0.0])
+            PH = 1.45; base_ = np.array([ax_, g_ + PH, az_])
+            W_ = lambda x, y, z: base_ + f_ * (x - 0.55) + up_ * y + sd_ * z                                       # ejes del caballo: x hacia delante, y arriba, z al costado
+            bronze = 0x4d4637
+            lm_parts.append(box_at(ax_, az_, g_ - 0.2, g_ + 0.25, 2.9, 1.9, -ya_, hexrgb(0x9f998d)))            # zócalo
+            lm_parts.append(box_at(ax_, az_, g_ + 0.25, g_ + PH, 2.5, 1.5, -ya_, hexrgb(0xbab3a5)))              # peana de piedra
+            def _blob(c, r3, tilt=0.0):                                                                          # elipsoide de bronce (tilt: cabeceo en el plano del caballo)
+                m = trimesh.creation.icosphere(subdivisions=2, radius=1.0); V0 = np.asarray(m.vertices) * np.asarray(r3)
+                ct, st = math.cos(tilt), math.sin(tilt); V0 = np.column_stack([V0[:, 0] * ct - V0[:, 1] * st, V0[:, 0] * st + V0[:, 1] * ct, V0[:, 2]])
+                V_ = np.array([W_(*(np.asarray(c) + v)) for v in V0]); lm_parts.append((V_, np.asarray(m.faces), np.tile(hexrgb(bronze), (len(V_), 1))))
+            def _limb(*pts, r=0.09):
+                for q in range(len(pts) - 1): _bar(W_(*pts[q]), W_(*pts[q + 1]), r, bronze, 7)
+            T = math.radians(36)
+            _blob((0.45, 1.32, 0.0), (0.88, 0.42, 0.36), T)                                                      # tronco encabritado
+            _blob((-0.05, 0.98, 0.0), (0.42, 0.4, 0.34), T)                                                      # grupa
+            _limb((1.02, 1.78, 0.0), (1.28, 2.42, 0.0), r=0.2)                                                   # cuello
+            _blob((1.47, 2.5, 0.0), (0.34, 0.14, 0.13), -0.55)                                                   # cabeza
+            _limb((1.2, 2.38, 0.0), (0.95, 2.05, 0.0), r=0.07)                                                   # crin
+            for z_ in (-0.2, 0.2):
+                _limb((-0.05, 0.95, z_), (0.05, 0.5, z_ * 1.1), (-0.25, 0.02, z_ * 1.1), r=0.1)                 # patas traseras apoyadas
+                _limb((0.98, 1.6, z_), (1.4, 1.52 + (0.1 if z_ > 0 else -0.05), z_), (1.32, 1.12 + (0.12 if z_ > 0 else 0.0), z_), r=0.08)   # manos al aire, dobladas
+            _limb((-0.38, 1.1, 0.0), (-0.62, 0.7, 0.0), (-0.58, 0.3, 0.0), r=0.08)                              # cola
+            _blob((0.5, 2.12, 0.0), (0.19, 0.36, 0.21), 0.25)                                                    # jinete: torso
+            _blob((0.6, 2.62, 0.0), (0.12, 0.14, 0.12))                                                          # cabeza
+            for z_ in (-0.26, 0.26):
+                _limb((0.42, 1.8, z_ * 0.7), (0.78, 1.5, z_ * 1.35), (0.62, 1.05, z_ * 1.35), r=0.085)           # piernas abrazando el caballo
+            _limb((0.55, 2.38, 0.2), (0.7, 2.7, 0.32), (0.82, 3.05, 0.3), r=0.065)                               # brazo en alto
+            _limb((0.55, 2.38, -0.2), (0.82, 2.2, -0.22), (1.05, 2.18, -0.1), r=0.065)                           # brazo con las riendas
+            ob_r = 1.7
         elif kind_ == "reloj":
             # reloj de sol: esfera circular de piedra con marcas horarias y gnomon de acero inclinado a la latitud (38,3°) hacia el norte (-z)
             lm_parts.append(cyl_at(ax_, az_, g_, g_ + 0.7, 4.2, hexrgb(0xd8d2c4), 32))
