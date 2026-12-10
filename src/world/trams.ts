@@ -227,14 +227,14 @@ export class Trams {
               const ax = prev.x + prev.nx * KERB_HW * sd, az = prev.z + prev.nz * KERB_HW * sd, bx = x + nx * KERB_HW * sd, bz = z + nz * KERB_HW * sd;
               const ga = heightAt(ax, az) - 0.05, gb = heightAt(bx, bz) - 0.05, base = pos.length / 3, cc = new THREE.Color(0xa7a49c);
               for (const v of [[ax, ga, az], [bx, gb, bz], [bx, y, bz], [ax, prev.y, az]]) { pos.push(v[0], v[1], v[2]); col.push(cc.r, cc.g, cc.b); }
-              idx.push(base, base + 1, base + 2, base, base + 2, base + 3, base, base + 2, base + 1, base, base + 3, base + 2);
+              idx.push(base, base + 1, base + 2, base, base + 2, base + 3);                                  // una sola cara: el material ya es de doble cara (con las dos caras en los mismos vértices las normales se anulaban → NaN → pantalla de cielo)
               strip(prev.x, prev.z, x, z, nx, nz, 0.3, prev.y + 0.015, y + 0.015, 0xb9b6ad, KERB_HW * sd);
               if (!this.stops.some(([sx2, sz2]) => Math.hypot(sx2 - x, sz2 - z) < 24)) {                  // valla metálica: dos barandas y un montante cada ~3 m (menos junto a las paradas)
                 const gc = new THREE.Color(0x9aa0a6);
                 const vq = (h0: number, h1: number, ax2: number, az2: number, bx2: number, bz2: number, ya: number, yb: number) => {
                   const b0 = pos.length / 3;
                   for (const v of [[ax2, ya + h0, az2], [bx2, yb + h0, bz2], [bx2, yb + h1, bz2], [ax2, ya + h1, az2]]) { pos.push(v[0], v[1], v[2]); col.push(gc.r, gc.g, gc.b); }
-                  idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3, b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2);
+                  idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
                 };
                 vq(0.95, 1.01, ax, az, bx, bz, prev.y, y); vq(0.5, 0.55, ax, az, bx, bz, prev.y, y);
                 if (Math.floor(s / STEP) % 1 === 0) vq(0.0, 1.0, bx - tx * 0.04, bz - tz * 0.04, bx + tx * 0.04, bz + tz * 0.04, y, y);
@@ -280,6 +280,7 @@ export class Trams {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
+    { const n = g.attributes.normal.array as Float32Array; for (let i = 0; i < n.length; i += 3) if (n[i] * n[i] + n[i + 1] * n[i + 1] + n[i + 2] * n[i + 2] < 1e-8) { n[i] = 0; n[i + 1] = 1; n[i + 2] = 0; } }   // triángulo degenerado (tramo de longitud 0): sin normal daría NaN al iluminar
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
     this.track = new THREE.Mesh(g, m);
     this.track.frustumCulled = false;

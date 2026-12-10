@@ -137,3 +137,15 @@ export class DeckIndex {
     return { push: best.d - maxL, nx: best.vx / best.d, nz: best.vz / best.d };
   }
 }
+
+/** Fracción del eje de una vía (muestreado cada metro) que va sobre un tablero, alineada con él: ≥ 60 % → la vía es el propio puente o rampa. */
+export function wayOnDeck(pts: number[][], off: (x: number, z: number, fx: number, fz: number) => number): boolean {
+  let tot = 0, cov = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az);
+    if (L < 0.1) continue;
+    const fx = (bx - ax) / L, fz = (bz - az) / L;
+    for (let s = 0.5; s < L; s += 1) { tot++; if (off(ax + fx * s, az + fz * s, fx, fz) > 0) cov++; }
+  }
+  return tot > 0 && cov / tot >= 0.6;
+}

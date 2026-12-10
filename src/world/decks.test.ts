@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DeckIndex, type DeckLine } from './decks';
+import { DeckIndex, type DeckLine, wayOnDeck } from './decks';
 
 /** Índice con unos tableros de prueba (todos en la tesela «t»). */
 function idx(...decks: DeckLine[]): DeckIndex {
@@ -107,6 +107,15 @@ describe('trafficOff: los coches del tráfico sobre los tableros', () => {
   test('en el arranque de la rampa (a menos de 15 cm) no cuentan', () => expect(d.trafficOff(0.5, 0, 1, 0)).toBe(0));
   test('nunca dentro de un túnel', () => expect(idx({ w: 10, p: TUNNEL }).trafficOff(80, 0, 1, 0)).toBe(0));
   test('más allá del final de un tablero elevado, el remate', () => expect(idx({ w: 10, p: [[0, 0, 6], [50, 0, 6]] }).trafficOff(51, 0, 1, 0)).toBeCloseTo(6.04, 6));
+});
+
+describe('wayOnDeck: qué vías del tráfico van sobre el tablero', () => {
+  const d = idx({ w: 10, p: BRIDGE });
+  const off = d.trafficOff.bind(d);
+  test('la vía del propio puente, sí', () => expect(wayOnDeck([[0, 0], [160, 0]], off)).toBe(true));
+  test('una calle paralela a 3 m del eje que solo coincide con el puente en un tramo, no (el autobús de Jovellanos)', () =>
+    expect(wayOnDeck([[-60, 3], [70, 3], [90, 30]], off)).toBe(false));
+  test('una calle que cruza por debajo, no', () => expect(wayOnDeck([[80, -60], [80, 60]], off)).toBe(false));
 });
 
 describe('clampPush: pretiles del puente', () => {
