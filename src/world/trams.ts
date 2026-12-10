@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { windowRiders } from './riders';
 import { heightAt, toLatLng, toLocal } from './geo';
 import type { CarState } from '../types/game';
 
@@ -42,7 +43,7 @@ function createLogoTexture(): THREE.CanvasTexture {
   return t;
 }
 
-const ORANGE = 0xf07a1a, WHITE = 0xf3f4f2, GLASS = 0x1f2429, GREY = 0x5a5e63;
+const ORANGE = 0xf07a1a, WHITE = 0xf3f4f2, GLASS = 0x4a5763, GREY = 0x5a5e63;
 
 /** Caja común de un coche del TRAM (mira a +Z), según la foto del usuario: caja blanca, grandes cristaleras oscuras con montantes blancos,
  *  puertas acristaladas, las «A» naranjas de la librea en los costados, techo gris claro con equipos y pantógrafo. */
@@ -63,6 +64,17 @@ function carBody(P: THREE.BufferGeometry[], box: (w: number, h: number, l: numbe
     P.push(colorize(new THREE.BoxGeometry(2.74, 2.2 * h, 0.3).rotateX(-0.36).translate(0, 1.55, za + 0.38), ORANGE));
     box(2.74, 0.22, 0.6, 0, 1.25, za, ORANGE);
   }
+  // viajeros tras las cristaleras: tramos entre montantes, sin las puertas ni las «A» de la librea
+  const cut: [number, number][] = [[zc - L * 0.22 - 0.8, zc - L * 0.22 + 0.8], [zc + L * 0.22 - 0.8, zc + L * 0.22 + 0.8], ...(az ?? [zc - L * 0.36, zc + L * 0.36]).map((za) => [za - 1.0, za + 1.0] as [number, number])];
+  const spans: [number, number][] = [];
+  for (let z = z0 + 0.4; z + 1.9 <= z1 - 0.3 + 1e-6; z += 1.9) {
+    let pieces: [number, number][] = [[z + 0.08, z + 1.9 - 0.08]];
+    for (const [c0, c1] of cut) pieces = pieces.flatMap(([a0, a1]) => (c1 <= a0 || c0 >= a1 ? [[a0, a1]] : [[a0, c0], [c1, a1]].filter(([u, v]) => v - u > 0.7)) as [number, number][]);
+    spans.push(...pieces);
+  }
+  const gl = new THREE.Color(GLASS);
+  const riders = windowRiders({ x: 1.345, y0: 1.125, y1: 2.575, floor: 0.35, spans: [spans, spans], glass: [gl.r, gl.g, gl.b], seated: 0.75, standing: 0.4, seed: 7 + Math.round(z0 * 10) });
+  if (riders) P.push(riders);
   box(2.4, 0.22, L - 0.4, 0, 3.05, zc, 0xd6d8da);                     // techo
   box(1.6, 0.35, L * 0.4, 0, 3.3, zc - L * 0.15, 0xc4c7ca);           // equipos de techo
   if (panto) {
