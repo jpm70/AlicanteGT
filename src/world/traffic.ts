@@ -22,6 +22,8 @@ interface Agent {
   plan?: { way: Way; atStart: boolean }; sig: -1 | 0 | 1; braking: boolean;
   /** posición y rumbo dibujados (suavizados): en los cruces el coche describe una curva en vez de saltar de una vía a otra */
   rx: number; rz: number; ry: number; rinit: boolean;
+  /** motos: inclinación lateral dibujada (rad) y rumbo del fotograma anterior (para la velocidad de giro) */
+  lean?: number; pry?: number;
   /** orden de prioridad en los cruces: el de menor número pasa primero (así nunca se bloquean dos coches entre sí) */
   uid: number;
   /** cuánto lleva esperando por una prioridad (si pasa de ~9 s, deja de ceder: nunca se atasca para siempre) */
@@ -48,7 +50,7 @@ const SPEED: Record<string, number> = { trunk: 15, primary: 13, secondary: 11.5,
 const MAX_AGENTS = 56;
 const TARGET_AGENTS = 16;
 /** Capacidad de cada variante en circulación. */
-const CAP: Record<VariantId, number> = { sedan: 40, hatch: 40, suv: 40, van: 16, taxi: 16, bus: 8, police: 0, ambulance: 0, fire: 0, minivan: 14, pickup: 10, box: 10, moto: 24, tow: 0 };
+const CAP: Record<VariantId, number> = { sedan: 40, hatch: 40, suv: 40, van: 16, taxi: 16, bus: 8, police: 0, ambulance: 0, fire: 0, minivan: 14, pickup: 10, box: 10, moto: 10, motoN: 8, motoC: 6, motoR: 8, tow: 0 };
 /** Vehículos de emergencia aparcados junto a comisarías, bomberos y hospitales: [x, z, yaw, tipo (0 policía, 1 ambulancia, 2 bomberos, 3 autobús de estación)]. */
 export type SpecialRec = number[];
 const SPECIAL: { v: VariantId; hex: number }[] = [{ v: 'police', hex: 0xf4f4f6 }, { v: 'ambulance', hex: 0xf4f4f0 }, { v: 'fire', hex: 0xc41e1e }, { v: 'bus', hex: 0xf3f3f1 }, { v: 'tow', hex: 0xe6b020 }];
@@ -188,12 +190,12 @@ export class Traffic {
   }
 
   /** Coloca un vehículo: sigue la pendiente del terreno (cabeceo según la distancia entre ejes). */
-  private pose(m: THREE.Matrix4, x: number, z: number, fx: number, fz: number, half = 1.8, deck = true) {
+  private pose(m: THREE.Matrix4, x: number, z: number, fx: number, fz: number, half = 1.8, deck = true, roll = 0) {
     const yaw = Math.atan2(fx, fz);
     const dk = (qx: number, qz: number) => (deck ? deckHook.off(qx, qz, fx, fz) : 0);
     const y0 = heightAt(x, z) + dk(x, z);
     const yf = heightAt(x + fx * half, z + fz * half) + dk(x + fx * half, z + fz * half), yb = heightAt(x - fx * half, z - fz * half) + dk(x - fx * half, z - fz * half);
-    this.tmpE.set(-Math.atan2(yf - yb, half * 2), yaw, 0);
+    this.tmpE.set(-Math.atan2(yf - yb, half * 2), yaw, roll);
     this.tmpQ.setFromEuler(this.tmpE);
     m.compose(this.tmpV.set(x, y0 + 0.03, z), this.tmpQ, this.tmpS);
   }
@@ -387,7 +389,7 @@ export class Traffic {
     const main = (w.cls === 'primary' || w.cls === 'secondary' || w.cls === 'tertiary') && w.len > 60;
     if (main && r < 0.1 && !this.busRoutes.length) return 'bus';
     if (r < 0.07) return 'taxi';
-    if (r < 0.19) return 'moto';
+    if (r < 0.19) { const q = this.rnd(); return q < 0.38 ? 'moto' : q < 0.62 ? 'motoN' : q < 0.82 ? 'motoR' : 'motoC'; }   // scooter con baúl, naked, reparto o ciclomotor
     if (r < 0.39) return 'hatch';
     if (r < 0.58) return 'sedan';
     if (r < 0.74) return 'suv';
@@ -602,11 +604,19 @@ export class Traffic {
       const set = this.sets.get(a.variant)!;
       const n = counts.get(a.variant) ?? 0;
       if (n >= CAP[a.variant]) continue;
-      this.pose(this.tmpM, a.rx, a.rz, Math.sin(a.ry), Math.cos(a.ry), a.variant === 'bus' ? 4 : 1.8, this.onDeck(a.way));
+      const moto = a.variant === 'moto' || a.variant === 'motoN' || a.variant === 'motoC' || a.variant === 'motoR';
+      const stopped = a.v < 0.35;
+      if (moto) {                                                                    // se inclina hacia dentro en las curvas (tan θ = v·ω/g); parada, cae un poco sobre el pie izquierdo
+        let w = (a.ry - (a.pry ?? a.ry)); w = Math.atan2(Math.sin(w), Math.cos(w)) / Math.max(dt, 1e-3); a.pry = a.ry;
+        const tgt = stopped ? -0.1 : Math.max(-0.55, Math.min(0.55, -Math.atan(a.v * w / 9.8)));
+        a.lean = (a.lean ?? 0) + (tgt - (a.lean ?? 0)) * (1 - Math.exp(-5 * dt));
+      }
+      this.pose(this.tmpM, a.rx, a.rz, Math.sin(a.ry), Math.cos(a.ry), a.variant === 'bus' ? 4 : 1.8, this.onDeck(a.way), moto ? a.lean ?? 0 : 0);
       const hex = a.variant === 'taxi' ? TAXI_PAINT : a.variant === 'bus' ? BUS_PAINT : PAINT[a.col];
       const blink = Math.floor(this.clock * 2.6) % 2 === 0 ? 1 : 0;
       if (a.variant === 'bus') { set.setSign(n, a.route ? this.busCell[a.route.i] ?? CELL_CITY : CELL_CITY); set.setPlate(n, PLATE0 + (a.uid * 7) % PLATES); } else set.setPlate(n, PLATE0 + (a.uid * 7) % PLATES);
       set.set(n, this.tmpM, a.variant === 'taxi' || a.variant === 'bus' ? this.tmpC.setHex(hex) : this.tone(hex, a.col + a.way.id), a.braking ? 3 : 1, a.sig < 0 || a.haz ? blink : 0, a.sig > 0 || a.haz ? blink : 0);
+      if (moto) set.setStance(n, stopped);
       counts.set(a.variant, n + 1);
     }
     for (const v of MOVING_IDS) { const s = this.sets.get(v)!; s.count = counts.get(v) ?? 0; s.flush(); }
@@ -672,6 +682,7 @@ export class Traffic {
       const dist = 16 + (v === 'bus' ? 4 : 0);
       this.pose(this.tmpM, px + hx * dist + rx * side, pz + hz * dist + rz * side, hx, hz, 1.8);   // de espaldas, para ver los pilotos
       set.set(0, this.tmpM, this.tmpC.setHex(v === 'taxi' ? TAXI_PAINT : v === 'bus' ? BUS_PAINT : v === 'police' ? 0xf4f4f6 : v === 'ambulance' ? 0xf4f4f0 : v === 'fire' ? 0xc41e1e : PAINT[(i * 3) % PAINT.length]), i % 2 ? 3 : 1, i === 1 ? 1 : 0, i === 2 ? 1 : 0);
+      set.setStance(0, false);
       set.flush(); set.addTo(this.scene);
     });
   }
