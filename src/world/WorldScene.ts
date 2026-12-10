@@ -1065,9 +1065,21 @@ export class WorldScene {
           float row = floor(cuv.y) < 1.0 ? 0.0 : 1.0;
           vec2 fc = fract(cuv);
           const float NS = ${FACADE_STYLES}.0;
-          vec2 auv = vec2((stl + fc.x * 0.96 + 0.02) / NS, (row + fc.y * 0.96 + 0.02) * 0.5);
-          vec2 gx = vec2(dFdx(cuv.x) * 0.96 / NS, dFdx(cuv.y) * 0.48);
-          vec2 gy = vec2(dFdy(cuv.x) * 0.96 / NS, dFdy(cuv.y) * 0.48);
+          const float NR = 5.0;                                                          // filas del atlas: planta baja, planta tipo, plantas bajas alternativas y los fondos de los locales de ambas
+          // planta baja variada: en cada tramo de 3,2 m, según el edificio, un portal, un local cerrado, un garaje, otra tienda o una ventana con reja en vez del escaparate del estilo
+          float acol = stl, arow = row;
+          if (row < 0.5) {
+            float bs = h21(floor(vColor.rg * 97.0) + 0.37) * 53.0;
+            float hv = h21(vec2(floor(cuv.x) + bs, stl + 1.7));
+            if (hv < 0.46) {
+              float hk = h21(vec2(floor(cuv.x) * 1.31 + bs, 9.3));
+              acol = hk < 0.36 ? floor(hk / 0.36 * 4.0) : hk < 0.46 ? 4.0 : hk < 0.52 ? 5.0 : hk < 0.88 ? 6.0 + floor((hk - 0.52) / 0.36 * 4.0) : 10.0;
+              arow = 2.0;
+            }
+          }
+          vec2 auv = vec2((acol + fc.x * 0.96 + 0.02) / NS, (arow + fc.y * 0.96 + 0.02) / NR);
+          vec2 gx = vec2(dFdx(cuv.x) * 0.96 / NS, dFdx(cuv.y) * 0.96 / NR);
+          vec2 gy = vec2(dFdy(cuv.x) * 0.96 / NS, dFdy(cuv.y) * 0.96 / NR);
           vec4 fac = textureGrad(map, auv, gx, gy);
           float win = textureGrad(uMask, auv, gx, gy).r;
           diffuseColor *= vec4(fac.rgb, 1.0);
@@ -1156,9 +1168,31 @@ export class WorldScene {
               else if (h21(wc + 38.2) < 0.5) roomC = mix(roomC, vec3(0.95, 0.94, 0.9), 0.45);             // visillo
             }
           }
+          // local detrás del escaparate (y vestíbulo tras el cristal de los portales): la pared del fondo es la mercancía de esa planta baja, en perspectiva, con suelo, techo con focos y paredes laterales
+          float gs = textureGrad(uMask, auv, gx, gy).b * shop * (1.0 - uLow);
+          if (gs > 0.003) {
+            vec3 iN = dot(iN0, vViewPosition) < 0.0 ? -iN0 : iN0;
+            iT = normalize(iT); iB = normalize(iB);
+            vec3 d = normalize(ip);
+            vec3 rd = vec3(dot(d, iT) / 2.6, dot(d, iB) / 2.3, max(dot(d, -iN), 0.03) / 4.0);           // hueco de ~2,6 × 2,3 m y 4 m de fondo
+            rd.x = abs(rd.x) < 1e-4 ? 1e-4 : rd.x; rd.y = abs(rd.y) < 1e-4 ? 1e-4 : rd.y;
+            vec2 gq2 = textureGrad(uHeight, auv, gx, gy).gb;
+            vec3 p0 = vec3(gq2.y, gq2.x, 0.0);
+            float tx = ((rd.x > 0.0 ? 1.0 : 0.0) - p0.x) / rd.x, ty = ((rd.y > 0.0 ? 1.0 : 0.0) - p0.y) / rd.y, tz = 1.0 / rd.z;
+            float t = min(tz, min(tx, ty));
+            vec3 hp = clamp(p0 + rd * t, 0.0, 1.0);
+            float bRow = arow < 0.5 ? 3.0 : 4.0;
+            vec2 bg = vec2(gx.x, gx.y) * 0.6, bh = vec2(gy.x, gy.y) * 0.6;
+            if (t == tz) roomC = textureGrad(map, vec2((acol + hp.x * 0.96 + 0.02) / NS, (bRow + hp.y * 0.96 + 0.02) / NR), bg, bh).rgb;
+            else if (t == tx) roomC = textureGrad(map, vec2((acol + (rd.x > 0.0 ? 0.95 : 0.05) * 0.96 + 0.02) / NS, (bRow + (0.45 + hp.y * 0.5) * 0.96 + 0.02) / NR), bg, bh).rgb * (rd.x > 0.0 ? 0.62 : 0.74);
+            else if (rd.y < 0.0) roomC = textureGrad(map, vec2((acol + hp.x * 0.96 + 0.02) / NS, (bRow + 0.05) / NR), bg, bh).rgb * 0.72;
+            else { roomC = vec3(0.9, 0.89, 0.86) * 0.8; if (length(vec2(fract(hp.x * 3.0) - 0.5, fract(hp.z * 3.0) - 0.5)) < 0.12) roomC = vec3(1.0, 0.97, 0.88) * 1.6; }
+            roomC *= mix(1.0, 0.6, hp.z);
+          }
+          gp += gs;
           vec3 nightW = win * lit * uNight * wcol * bright * mix(1.0, 0.3 + 0.55 * dot(fac.rgb, vec3(0.3, 0.59, 0.11)), shop);   // en los escaparates, la luz de noche respeta los colores de la mercancía
           totalEmissiveRadiance += mix(nightW, lit * uNight * wcol * bright * roomC * 2.4, gp);              // de noche solo se ve por dentro lo que tiene la luz encendida
-          totalEmissiveRadiance += gp * roomC * vec3(0.92, 0.97, 0.98) * (1.0 - uNight) * 0.12;                                      // de día, la habitación iluminada por la luz que entra
+          totalEmissiveRadiance += gp * roomC * vec3(0.92, 0.97, 0.98) * (1.0 - uNight) * mix(0.12, 0.34, shop);   // los locales tienen la luz encendida también de día                                      // de día, la habitación iluminada por la luz que entra
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.014, 0.016), gp);                          // el vidrio no tiene color propio: solo deja ver y refleja   // en los escaparates, la luz de noche respeta los colores de la mercancía
           // rótulos y toldos de tiendas (canal verde de la máscara): colores de marca por local y alguno apagado
           float sgn = clamp(textureGrad(uMask, auv, gx, gy).g - win, 0.0, 1.0);
