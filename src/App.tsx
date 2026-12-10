@@ -30,7 +30,8 @@ import {
 import { EngineAudioSynth } from './game/engineAudio';
 import { getSkyBackdropCss } from './game/sky';
 import { WorldScene } from './world/WorldScene';
-import { toLatLng, toLocal, WORLD } from './world/geo';
+import { heightAt, toLatLng, toLocal, WORLD } from './world/geo';
+import { createHeli, HARD_LANDING, stepHeli } from './game/heliPhysics';
 import { buildRadarProps, loadRadars, RadarWatcher } from './game/radars';
 import type {
   AtmosphereMode,
@@ -131,6 +132,9 @@ export default function App() {
   const phaseRef = useRef<Phase>(START_OVERRIDE ? 'free' : 'menu');
   const setPhase = useCallback((p: Phase) => { phaseRef.current = p; setPhaseState(p); }, []);
   const sessionRef = useRef<RaceConfig | null>(null);
+  /** El jugador va en helicóptero (el bucle crea o quita `state.heli` según esto, también tras reiniciar). */
+  const heliWantRef = useRef(false);
+  const [heliMode, setHeliMode] = useState(false);
   const resumeRef = useRef<'racing' | 'free' | null>(null);
   const [canResume, setCanResume] = useState(false);
   const raceRef = useRef({ tStart: 0, pausedAt: 0, token: 0 });
@@ -276,6 +280,7 @@ export default function App() {
     applyAtmosphereMode(cfg.atmosphere);
     handlePaintChange(CAR_PAINT_PRESETS.find((c) => c.id === cfg.paintId) ?? CAR_PAINT_PRESETS[0]);
     w.setModel(cfg.modelId ?? 'gt');
+    heliWantRef.current = cfg.modelId === 'heli'; setHeliMode(heliWantRef.current);
     w.setPaint(CAR_PAINT_PRESETS.find((c) => c.id === cfg.paintId) ?? CAR_PAINT_PRESETS[0]);
     cameraPresetRef.current = cfg.camera; setCameraPreset(cfg.camera); w.setCameraPreset(cfg.camera);
     w.traffic.enabled = cfg.traffic; w.peds.enabled = cfg.traffic; w.cyclists.enabled = cfg.traffic; w.trams.enabled = cfg.traffic;
@@ -418,6 +423,26 @@ export default function App() {
     else showToast(r ? `📻 ${r}` : '📻 Radio apagada');
   }, [showToast]);
 
+  /** G: sube al helicóptero donde está el coche, o vuelve al coche si el helicóptero está posado en el suelo (no en una azotea). Solo paseando, sin carrera. */
+  const handleHeli = useCallback(() => {
+    const w = worldRef.current, s = carStateRef.current;
+    if (!w) return;
+    if (phaseRef.current !== 'free') { if (phaseRef.current === 'racing') showToast('En carrera no se cambia de vehículo'); return; }
+    if (!heliWantRef.current) {
+      heliWantRef.current = true; setHeliMode(true);
+      s.heli = createHeli(w.carY); s.speedMps = 0; s.speedKmh = 0;
+      w.setModel('heli');
+      showToast('🚁 Helicóptero · Espacio sube · Mayús baja · W/S adelante/atrás · A/D gira · G: volver al coche');
+    } else if (s.heli && s.heli.landed && w.carRel(s) < 1.5) {
+      heliWantRef.current = false; setHeliMode(false);
+      s.heli = undefined; s.speedMps = 0; s.gear = 'N';
+      const m = sessionRef.current?.modelId;
+      w.setModel(m && m !== 'heli' ? m : 'gt');
+      w.collision?.reset();
+      showToast('🚗 De vuelta al coche');
+    } else showToast('Aterriza en el suelo (no en una azotea) para volver al coche');
+  }, [showToast]);
+
   const handleReset = useCallback(() => {
     worldRef.current?.police.clear();
     const cfg = sessionRef.current;
@@ -464,19 +489,20 @@ export default function App() {
   );
 
   // Mando (Gamepad API): stick izq. = dirección analógica; RT/LT = acelerar/frenar; B = freno de mano; X = reparar; Y = cámara; LB = lluvia; RB = radio; Start = menú; Back = reiniciar
-  const padRef = useRef<ControlInput>({ throttle: false, brake: false, left: false, right: false, handbrake: false, steer: 0 });
+  const padRef = useRef<ControlInput>({ throttle: false, brake: false, left: false, right: false, handbrake: false, steer: 0, ascend: false, descend: false });
   const padPrev = useRef<boolean[]>([]);
   const actionsRef = useRef<Record<number, () => void>>({});
   actionsRef.current = { 3: handleCycleCamera, 2: handleRepair, 4: handleToggleRain, 5: handleRadio, 9: toggleMenu, 8: handleReset };
   const pollPad = useCallback(() => {
     const pad = Array.from(navigator.getGamepads?.() ?? []).find((g) => g && g.connected);
     const p = padRef.current;
-    if (!pad) { p.throttle = p.brake = p.handbrake = false; p.steer = 0; return false; }
+    if (!pad) { p.throttle = p.brake = p.handbrake = p.ascend = p.descend = false; p.steer = 0; return false; }
     const dz = (v: number) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88);
     p.steer = Math.max(-1, Math.min(1, dz(pad.axes[0] ?? 0) + ((pad.buttons[15]?.pressed ? 1 : 0) - (pad.buttons[14]?.pressed ? 1 : 0))));
     p.throttle = (pad.buttons[7]?.value ?? 0) > 0.1 || !!pad.buttons[0]?.pressed;
     p.brake = (pad.buttons[6]?.value ?? 0) > 0.1;
     p.handbrake = !!pad.buttons[1]?.pressed;
+    p.ascend = (pad.axes[3] ?? 0) < -0.5; p.descend = (pad.axes[3] ?? 0) > 0.5;          // stick derecho: sube y baja el helicóptero
     const prev = padPrev.current;
     for (const k of Object.keys(actionsRef.current)) {
       const i = Number(k), down = !!pad.buttons[i]?.pressed;
@@ -508,6 +534,10 @@ export default function App() {
       } else if (code === 'Space') {
         controlsRef.current.handbrake = true;
         e.preventDefault();
+      } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
+        controlsRef.current.descend = true;              // Mayús: baja el helicóptero
+      } else if (code === 'KeyG' && !e.repeat) {
+        handleHeli();                                    // G: helicóptero ↔ coche
       } else if (code === 'Escape' && !e.repeat) {
         toggleMenu();
       } else if (code === 'KeyR' && !e.repeat) {
@@ -556,6 +586,8 @@ export default function App() {
         controlsRef.current.right = false;
       } else if (code === 'Space') {
         controlsRef.current.handbrake = false;
+      } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
+        controlsRef.current.descend = false;
       }
     };
 
@@ -567,6 +599,7 @@ export default function App() {
         right: false,
         handbrake: false,
         reverse: false,
+        descend: false,
       };
     };
 
@@ -578,7 +611,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [applyAtmosphereMode, handleCycleCamera, handleReset, toggleMenu]);
+  }, [applyAtmosphereMode, handleCycleCamera, handleHeli, handleReset, toggleMenu]);
 
   // Escena Three.js propia (mundo .glb + coche + colisiones) y bucle de juego
   useEffect(() => {
@@ -656,24 +689,31 @@ export default function App() {
       let input = live ? controlsRef.current : NO_INPUT;
       if (pollPad() && live) {                                        // mando: se suma al teclado y al táctil
         const c = controlsRef.current, pd = padRef.current;
-        input = { throttle: c.throttle || pd.throttle, brake: c.brake || pd.brake, left: c.left, right: c.right, handbrake: c.handbrake || pd.handbrake, reverse: c.reverse, steer: Math.abs(pd.steer ?? 0) > 0.02 ? pd.steer : c.steer };
+        input = { throttle: c.throttle || pd.throttle, brake: c.brake || pd.brake, left: c.left, right: c.right, handbrake: c.handbrake || pd.handbrake, reverse: c.reverse, steer: Math.abs(pd.steer ?? 0) > 0.02 ? pd.steer : c.steer, ascend: pd.ascend, descend: c.descend || pd.descend };
       }
 
       if (ph !== 'menu') {                                  // en el menú el coche queda congelado
         acc += dt;                                                  // física a paso fijo (1/120 s): mismo comportamiento con 30, 60 o 144 fps y sin dar saltos cuando un fotograma se alarga
-        let n = 0;
-        while (acc >= PHYS_STEP && n < 10) { stepCarPhysics(state, input, PHYS_STEP); acc -= PHYS_STEP; n++; }
+        let n = 0, touch = 0;
+        if (heliWantRef.current && !state.heli) { const l0 = toLocal(state.lat, state.lng); state.heli = createHeli(heightAt(l0.x, l0.z) + (world.collision?.roofAt(l0.x, l0.z) ?? 0)); }
+        else if (!heliWantRef.current && state.heli) state.heli = undefined;
+        if (state.heli) {                                   // helicóptero: Espacio / stick derecho arriba sube; Mayús, «Bajar» o stick abajo baja
+          const hin = { ...input, up: input.handbrake || !!input.ascend, down: !!input.descend || !!input.reverse };
+          const floorAt = (x: number, z: number) => Math.max(heightAt(x, z), 0.1) + (world.collision?.roofAt(x, z) ?? 0);
+          while (acc >= PHYS_STEP && n < 10) { touch = Math.max(touch, stepHeli(state, hin, PHYS_STEP, floorAt, heightAt)); acc -= PHYS_STEP; n++; }
+        } else while (acc >= PHYS_STEP && n < 10) { stepCarPhysics(state, input, PHYS_STEP); acc -= PHYS_STEP; n++; }
         if (n >= 10) acc = 0;
-        {                                                   // polvo: ~25 km de conducción lo dejan sucio; la lluvia lo va lavando
+        if (!state.heli) {                                                   // polvo: ~25 km de conducción lo dejan sucio; la lluvia lo va lavando
           const sp = Math.abs(state.speedMps), wet = worldRef.current?.isRaining ?? false;
           state.dirt = Math.max(0, Math.min(1, (state.dirt ?? 0) + sp * dt / 25000 - (wet ? dt * (0.004 + sp * 0.0006) : 0)));
         }
         if (world.police.stars !== starsRef.current) { starsRef.current = world.police.stars; setStars(starsRef.current); }
         audioRef.current?.siren(world.police.nearest);
+        audioRef.current?.heli(!!state.heli, state.heli?.rotor ?? 0, state.heli && (input.handbrake || input.throttle || input.ascend) ? 1 : 0);
         audioRef.current?.setTunnel(world.tunnelK);
         { const l = toLocal(state.lat, state.lng); audioRef.current?.ambience(dt, l.x, l.z, world.isRaining); audioRef.current?.tram(world.trams.sound()); }
         {                                                   // radares fijos: aviso previo y flash + multa al pasar rápido
-          const l = toLocal(state.lat, state.lng), ev = radarRef.current?.update(l.x, l.z, state.speedKmh, state.headingDeg, performance.now() / 1000);
+          const l = toLocal(state.lat, state.lng), ev = state.heli ? null : radarRef.current?.update(l.x, l.z, state.speedKmh, state.headingDeg, performance.now() / 1000);
           if (ev?.kind === 'warn') showToast(`📷 Radar en ${Math.round(ev.dist / 10) * 10} m · límite ${ev.limit} km/h`);
           else if (ev?.kind === 'flash') { setFlashKey((k) => k + 1); addMoney(-100); showToast(`📸 ¡Radar! ${ev.speed} km/h en zona de ${ev.limit} · multa −100 €`); }
         }
@@ -683,6 +723,16 @@ export default function App() {
           if (r === 'cancelled') { repairRef.current = null; showToast('Reparación cancelada'); }
           else if (r === 'done') { repairRef.current = null; showToast('Coche reparado y limpio ✔'); }
         }
+        if (state.heli) {                                   // helicóptero: fachadas más altas que él y aterrizajes bruscos (los coches y el tranvía quedan debajo)
+          const H = state.heli, l = toLocal(state.lat, state.lng);
+          const hit = world.collision?.resolveHeli(state, H.y - heightAt(l.x, l.z)) ?? 0;
+          const land = touch > HARD_LANDING ? Math.min(1, 0.3 + (touch - HARD_LANDING) / 6) : 0;
+          const force = Math.max(hit, land);
+          if (force > 0.12) {
+            state.shake = Math.min(1, Math.max(state.shake, force));
+            if (now - lastCrash > 350) { lastCrash = now; audioRef.current?.impact(force); addCrashDamage(state, 0, 0, force); }
+          }
+        } else {
         const lat0 = state.lat, lng0 = state.lng, vPre = Math.abs(state.speedMps);          // velocidad ANTES del choque: la colisión la frena y el golpe se mide con la de antes
         const v0 = state.speedMps;
         const impact = Math.max(world.collision?.resolve(state, world.carRel(state)) ?? 0, world.traffic.collide(state, v0, world.carY), world.trams.collide(state, world.carY), world.deckClamp(state), world.trenchClamp(state));
@@ -696,10 +746,11 @@ export default function App() {
           }
         }
         audioRef.current?.scrape(!hard && impact > 0.005 && vPre > 3 ? Math.min(1, vPre / 25) : 0);
+        }
       }
       {                                                     // misión activa
         const mi = missionRef.current;
-        if (mi && ph === 'free') {
+        if (mi && ph === 'free' && !state.heli) {                      // en helicóptero la misión queda en pausa (no vale volar por encima del tráfico)
           const acc = dt > 0 ? (state.speedMps - prevSpeedRef.current) / dt : 0; prevSpeedRef.current = state.speedMps;
           const pev = missionPoliceRef.current; missionPoliceRef.current = null;
           const prevTarget = mi.target;
@@ -714,7 +765,7 @@ export default function App() {
       const dest = sessionRef.current?.dest ?? null;
       if (ph === 'racing' && dest && distM(state.lat, state.lng, dest.la, dest.lo) < FINISH_R) {
         const timeMs = now - raceRef.current.tStart;
-        const key = routeKey(sessionRef.current!);
+        const key = routeKey(sessionRef.current!) + (state.heli ? ':heli' : '');                    // los tiempos en helicóptero van aparte
         const prevBest = loadBest(key);
         const record = saveBest(key, timeMs);
         phaseRef.current = 'finished'; setPhaseState('finished');
@@ -761,6 +812,7 @@ export default function App() {
           tilesStatus: tileHealthRef.current.status,
           tileStatusText: tileHealthRef.current.text,
           damage: state.damage,
+          altM: state.heli ? Math.max(0, Math.round(state.heli.y - heightAt(toLocal(state.lat, state.lng).x, toLocal(state.lat, state.lng).z))) : undefined,
         });
       }
 
@@ -866,7 +918,7 @@ export default function App() {
       )}
 
       {/* First-Person Sports Car Cockpit Overlay (Modo Conductor) */}
-      {phase !== 'menu' && cameraPreset === 'driver' && (
+      {phase !== 'menu' && cameraPreset === 'driver' && !heliMode && (
         <DriverCockpitOverlay
           carStateRef={carStateRef}
           controlsRef={controlsRef}
@@ -925,6 +977,7 @@ export default function App() {
         onToggleDock={() => setDockCollapsed((prev) => !prev)}
         onTouchControl={handleTouchControl}
         onTouchSteer={handleTouchSteer}
+        heli={heliMode}
       />
       {stars > 0 && (
         <div role="status" aria-label={`Nivel de búsqueda ${stars}`} className="pointer-events-none fixed left-1/2 top-3 z-40 -translate-x-1/2 animate-pulse rounded-lg border border-red-400/50 bg-[#0b1220]/80 px-3 py-1 text-lg font-bold tracking-widest text-amber-300 shadow-lg backdrop-blur">

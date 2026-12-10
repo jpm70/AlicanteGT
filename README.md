@@ -40,6 +40,17 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 | Reiniciar posición | `R` | Botón reiniciar |
 | Ocultar / mostrar panel | `H` | Pestaña superior |
 | Mapa / lugares | `M` / `L` | Botón **Lugares** |
+| Subir al helicóptero / volver al coche | `G` (para volver, posado en el suelo) | Elegir **Helicóptero** en la pantalla de inicio |
+
+**Helicóptero** (paseo libre; en carrera no se cambia de vehículo y las misiones quedan en pausa mientras se vuela):
+
+| Acción | Teclado | Táctil | Mando |
+| :--- | :--- | :--- | :--- |
+| Subir / bajar | `Espacio` / `Mayús` | **Subir** / **Bajar** | Stick derecho |
+| Adelante / atrás (inclina el morro) | `W` / `S` | **Avanzar** / **Atrás** | RT / LT |
+| Girar sobre sí mismo | `A` / `D` | Volante | Stick izquierdo |
+
+Sin tocar nada mantiene la altura; al soltar `W`/`S` se nivela y se va parando. Se puede posar en el suelo, en el agua o en una azotea, y chocar con las fachadas lo daña. El rotor tarda unos segundos en coger vueltas antes de despegar.
 
 En el móvil se pide girar el teléfono a horizontal y, si el navegador lo permite, se pasa a pantalla completa. Los mandos táctiles solo aparecen en pantallas táctiles.
 

@@ -14,6 +14,7 @@ import { ATMOSPHERE_SPECS } from '../game/constants';
 import type { AtmosphereMode, CameraPreset, CarPaintPreset, CarState } from '../types/game';
 import { createSportsCar, type SportsCarRig } from '../scene/createSportsCar';
 import { createRoadCar, type RoadModelId } from '../scene/createRoadCar';
+import { createHelicopter } from '../scene/createHelicopter';
 import { CollisionWorld, type BuildingCollider, type DriveMask } from './collision';
 import { heightAt, setDem, TILE, toLatLng, toLocal, type DemData } from './geo';
 import { createPalmAssets, type PalmAssets } from './palms';
@@ -178,6 +179,12 @@ const CAM: Record<CameraPreset, { dist: number; height: number; look: number; fo
   chase: { dist: 7.2, height: 2.7, look: 7, fov: 62 },
   driver: { dist: -0.15, height: 1.12, look: 30, fov: 74 },
   aerial: { dist: 46, height: 38, look: 8, fov: 55 },
+};
+/** Cámaras del helicóptero: detrás y algo por encima (rotor incluido), en la cabina (piloto, a la derecha) y aérea alta. */
+const CAM_HELI: Record<CameraPreset, { dist: number; height: number; look: number; fov: number }> = {
+  chase: { dist: 16, height: 6.5, look: 12, fov: 60 },
+  driver: { dist: -1.0, height: 1.75, look: 40, fov: 72 },
+  aerial: { dist: 70, height: 55, look: 10, fov: 55 },
 };
 
 interface TileInfo { tx: number; tz: number; ortho: number; land: boolean; signs?: number }
@@ -1845,7 +1852,7 @@ export class WorldScene {
     if (id === this.modelId) return;
     this.modelId = id;
     this.scene.remove(this.rig.root); this.rig.dispose();
-    this.rig = id === 'gt' ? createSportsCar(this.curPaint, this.mode) : createRoadCar(id as RoadModelId, this.curPaint, this.mode);
+    this.rig = id === 'gt' ? createSportsCar(this.curPaint, this.mode) : id === 'heli' ? createHelicopter(this.curPaint, this.mode) : createRoadCar(id as RoadModelId, this.curPaint, this.mode);
     this.prepRig();
     this.rig.setBodyVisible(this.preset !== 'driver');
     this.scene.add(this.rig.root);
@@ -2176,7 +2183,13 @@ export class WorldScene {
     this.tickBeacon(dt);
     if (this.camSnap) this.carY = heightAt(p.x, p.z);
     const hd = state.headingDeg * DEG, hx = Math.sin(hd), hz = -Math.cos(hd);
-    const gy = this.groundY(p.x, p.z, this.carY, this.camSnap, px0, pz0, relPrev);
+    const H = state.heli;
+    let gy: number;
+    if (H) {                                                                         // helicóptero: su propia altura; sin inclinación por el terreno (la pone el rig)
+      gy = H.y; this.carY = gy;
+      this.groundPitch *= Math.exp(-6 * dt); this.groundRoll *= Math.exp(-6 * dt);
+    } else {
+    gy = this.groundY(p.x, p.z, this.carY, this.camSnap, px0, pz0, relPrev);
     this.carY = gy;
     const rel = gy - heightAt(p.x, p.z);
     const ahead = this.groundY(p.x + hx * 1.9, p.z + hz * 1.9, gy, false, p.x, p.z, rel);
@@ -2186,6 +2199,7 @@ export class WorldScene {
       this.groundY(p.x - Math.cos(hd) * 0.9, p.z - Math.sin(hd) * 0.9, gy, false, p.x, p.z, rel);
     this.groundPitch += (Math.max(-0.34, Math.min(0.34, Math.atan2(ahead - behind, 3.8))) - this.groundPitch) * (1 - Math.exp(-10 * dt));
     this.groundRoll += (Math.max(-0.045, Math.min(0.045, Math.atan2(side, 1.8))) - this.groundRoll) * (1 - Math.exp(-10 * dt));   // el MDT da pendiente lateral donde la calzada real es plana (p. ej. bajo la cantera de Villajoyosa): el vuelco se limita a ±2,6°
+    }
     if (this.camSnap) this.camGround = gy;
     this.camGround += (gy - this.camGround) * (1 - Math.exp(-6 * dt));
     this.rig.root.rotation.order = 'YXZ';
@@ -2194,7 +2208,8 @@ export class WorldScene {
     this.rig.root.rotation.x = this.groundPitch;
     this.rig.root.rotation.z = this.groundRoll;
 
-    const cfg = this.preset === 'aerial' && this.aerialZoom !== 1 ? { ...CAM.aerial, dist: CAM.aerial.dist * this.aerialZoom, height: CAM.aerial.height * this.aerialZoom } : CAM[this.preset];
+    const CAMS = H ? CAM_HELI : CAM;
+    const cfg = this.preset === 'aerial' && this.aerialZoom !== 1 ? { ...CAMS.aerial, dist: CAMS.aerial.dist * this.aerialZoom, height: CAMS.aerial.height * this.aerialZoom } : CAMS[this.preset];
     const driver = this.preset === 'driver';
     const lambda = driver ? 14 : state.isDrifting ? 3 : 5.5;
     if (this.camSnap) {
@@ -2232,8 +2247,8 @@ export class WorldScene {
       this.camPos.z + Math.cos(this.camClock * 1.3) * vib);
     const lookSide = state.steerCmd * 2.2 * (driver ? 1.4 : 1);
     this.camera.up.set(0, 1, 0);
-    this.camera.lookAt(p.x + fx * cfg.look - fz * lookSide, this.camGround + (driver ? 1.1 : 1.0), p.z + fz * cfg.look + fx * lookSide);
-    this.camRoll += ((driver ? -state.bodyRollRad * 0.9 : state.bodyRollRad * 0.5) - this.camRoll) * (1 - Math.exp(-6 * dt));
+    this.camera.lookAt(p.x + fx * cfg.look - fz * lookSide, this.camGround + (H ? (driver ? 1.75 - Math.tan(H.pitch * 0.85) * cfg.look : 2.2) : driver ? 1.1 : 1.0), p.z + fz * cfg.look + fx * lookSide);
+    this.camRoll += ((H ? (driver ? H.roll : H.roll * 0.25) : driver ? -state.bodyRollRad * 0.9 : state.bodyRollRad * 0.5) - this.camRoll) * (1 - Math.exp(-6 * dt));
     this.camera.rotateZ(this.camRoll);
     const accelKick = Math.max(-1, Math.min(1, state.bodyPitchRad * -25));
     const fov = cfg.fov + spd * 8 + accelKick * 1.5 + (state.isBraking ? 0 : 0);
@@ -2262,8 +2277,9 @@ export class WorldScene {
       sx -= ea * rx + ec * hx; sz -= ea * rz + ec * hz;
     }
     if (shUpd) {
-      this.key.position.set(sx + kp[0] * 6, gy + Math.abs(kp[1]) * 6 + 40, sz + kp[2] * 6);
-      this.key.target.position.set(sx, gy, sz);
+      const sy = H ? Math.min(gy, heightAt(p.x, p.z) + 40) : gy;                    // en vuelo, el cuadro de sombras se queda cerca del suelo (si no, el de debajo se queda sin sombras)
+      this.key.position.set(sx + kp[0] * 6, sy + Math.abs(kp[1]) * 6 + 40, sz + kp[2] * 6);
+      this.key.target.position.set(sx, sy, sz);
     }
     this.rim.position.set(p.x + 14, 9, p.z + 16);
 
@@ -2290,7 +2306,7 @@ export class WorldScene {
     { const depth = heightAt(p.x, p.z) - this.carY; this.tunnelK += ((depth > 2 ? 1 : 0) - this.tunnelK) * Math.min(1, dt * 3); }
     this.rain.update(dt, this.camera.position, Math.sin(hd) * state.speedMps, -Math.cos(hd) * state.speedMps, this.mode === 'night');
     this.redCool -= dt;
-    if (this.redCool <= 0 && Math.abs(state.speedKmh) > 25) {                      // semáforo en rojo saltado: el que está ≤ 7 m delante y en rojo para tu eje
+    if (this.redCool <= 0 && !H && Math.abs(state.speedKmh) > 25) {                      // semáforo en rojo saltado: el que está ≤ 7 m delante y en rojo para tu eje
       const pr = this.signals.probe(p.x + Math.sin(hd) * 3, p.z - Math.cos(hd) * 3, Math.sin(hd), -Math.cos(hd));
       if (pr && pr.state === 'r' && pr.d < 7) { this.redCool = 10; this.police.report(0.55); this.onRedLight?.(); }
     }

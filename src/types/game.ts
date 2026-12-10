@@ -34,6 +34,9 @@ export interface ControlInput {
   reverse?: boolean;
   /** Dirección analógica (táctil), de −1 a 1; si falta o es ~0 manda left/right. */
   steer?: number;
+  /** Helicóptero: bajar (Mayús) y subir con el mando (stick derecho); en el teclado sube con Espacio (`handbrake`). */
+  descend?: boolean;
+  ascend?: boolean;
 }
 
 export interface CarState {
@@ -84,6 +87,26 @@ export interface CarState {
   dmgZ: [number, number, number, number];
   /** Suciedad y polvo acumulados al conducir [0..1]; la lluvia la lava y reparar también (opcional: el banco de pruebas no la usa) */
   dirt?: number;
+  /** Solo cuando se pilota el helicóptero: altura, velocidades y estado del rotor (sin él, es un coche). */
+  heli?: HeliState;
+}
+
+/** Estado de vuelo del helicóptero (x este, z sur, y arriba; m y m/s). */
+export interface HeliState {
+  /** Cota absoluta de los patines (m) */
+  y: number;
+  vx: number; vz: number; vy: number;
+  yawRate: number;
+  /** Morro abajo (+) o arriba (−), rad */
+  pitch: number;
+  /** Alabeo, rad (+ = ala derecha abajo) */
+  roll: number;
+  /** Vueltas del rotor [0..1]: arranca al subir al helicóptero */
+  rotor: number;
+  rotorAngle: number;
+  tailAngle: number;
+  /** Posado en el suelo, una azotea o el agua */
+  landed: boolean;
 }
 
 export interface HudTelemetry {
@@ -99,6 +122,8 @@ export interface HudTelemetry {
   tilesStatus: 'loading' | 'ready' | 'error';
   tileStatusText: string;
   damage: number;
+  /** Altura sobre el terreno (m), solo en el helicóptero */
+  altM?: number;
 }
 
 /** Un sitio elegible como salida o meta. `b` = rumbo por defecto de salida (si lo tiene). */

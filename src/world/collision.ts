@@ -194,6 +194,44 @@ export class CollisionWorld {
     return best;
   }
 
+  /** Altura (m sobre el terreno) de la azotea más alta que hay justo en (x, z), o 0: ahí se posa el helicóptero. Los obstáculos pequeños (farolas, jardineras) no cuentan. */
+  roofAt(x: number, z: number): number {
+    const td = this.tiles.get(Math.floor(x / TILE) + '_' + Math.floor(z / TILE));
+    const arr = td?.grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
+    let top = 0;
+    if (!arr) return 0;
+    for (const b of arr) {
+      if (b.h <= top || x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
+      if (b.maxX - b.minX < 4 && b.maxZ - b.minZ < 4) continue;
+      const pts = b.pts;
+      let inside = false;
+      for (let a = 0, c = pts.length - 1; a < pts.length; c = a++) {
+        const [x1, z1] = pts[c], [x2, z2] = pts[a];
+        if ((z1 > z) !== (z2 > z) && x < ((x2 - x1) * (z - z1)) / (z2 - z1) + x1) inside = !inside;
+      }
+      if (inside) top = b.h;
+    }
+    return top;
+  }
+
+  /**
+   * Helicóptero: saca el fuselaje (círculo de `r` m) de los edificios más altos que su altura `rel` sobre el terreno y anula la velocidad contra la fachada.
+   * Devuelve la fuerza del golpe [0..1] según la velocidad con la que ha chocado.
+   */
+  resolveHeli(state: CarState, rel: number, r = 2.4): number {
+    const H = state.heli;
+    if (!H) return 0;
+    const l = toLocal(state.lat, state.lng);
+    const p = { x: l.x, z: l.z };
+    const hit = this.pushOut(p, r, rel);
+    if (!hit) return 0;
+    const into = Math.max(0, -(H.vx * hit.nx + H.vz * hit.nz));                        // m/s contra la fachada
+    H.vx += hit.nx * into; H.vz += hit.nz * into;
+    const ll = toLatLng(p.x, p.z);
+    state.lat = ll.lat; state.lng = ll.lng;
+    return Math.min(1, into / 15);
+  }
+
   /**
    * Resuelve colisiones del coche con edificios y obstáculos; modifica lat/lng y speedMps. Devuelve fuerza del impacto [0..1].
    * `rel` = altura del coche sobre el terreno (m): sobre un puente no le frenan los coches aparcados, jardineras ni farolas de debajo; en un túnel, nada de la calle de arriba.

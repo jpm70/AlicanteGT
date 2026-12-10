@@ -204,6 +204,10 @@ export class EngineAudioSynth {
       return;
     }
     const now = this.ctx.currentTime;
+    if (this.heliOn) {                                                                   // en el helicóptero no suena el coche: solo el rotor (`heli`)
+      for (const g of [this.engineGain, this.intakeGain, this.rollGain, this.screechGain]) g?.gain.setTargetAtTime(0, now, 0.1);
+      return;
+    }
     const clampedRpm = Math.max(0.12, Math.min(1.0, rpm));
     const dt = Math.max(0.001, Math.min(0.1, now - this.lastUpd)); this.lastUpd = now;
     // régimen real: 850 rpm al ralentí … 7.400 rpm; frecuencia de encendido de un V8 = rpm/60 × 4
@@ -262,6 +266,39 @@ export class EngineAudioSynth {
       this.oscHarmonic.detune.setTargetAtTime((Math.random() - 0.5) * 520 * dmg, now, 0.03);
       if (Math.random() < 0.06 * dmg) this.engineGain.gain.setTargetAtTime(0.05, now, 0.01);
     } else this.oscHarmonic.detune.setTargetAtTime(0, now, 0.1);
+  }
+
+  private heliOn = false;
+  private heliNodes: { out: GainNode; lfo: OscillatorNode; lp: BiquadFilterNode; whine: OscillatorNode; wg: GainNode } | null = null;
+
+  /**
+   * Helicóptero: «flap-flap» del rotor (ruido grave modulado al paso de las palas) y silbido de la turbina.
+   * `rotor` = vueltas [0..1] (arranque), `load` = esfuerzo [0..1] (subir o avanzar). `on` = false lo apaga y devuelve el motor del coche.
+   */
+  public heli(on: boolean, rotor = 0, load = 0): void {
+    this.heliOn = on;
+    if (!this.enabled || !this.ctx || !this.masterGain || !this.noise) return;
+    const ctx = this.ctx, now = ctx.currentTime;
+    if (!this.heliNodes) {
+      if (!on) return;
+      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true; src.playbackRate.value = 0.6;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380; lp.Q.value = 0.8;
+      const am = ctx.createGain(); am.gain.value = 0.55;
+      const lfo = ctx.createOscillator(); lfo.type = 'sawtooth'; lfo.frequency.value = 4;
+      const lfoG = ctx.createGain(); lfoG.gain.value = 0.45; lfo.connect(lfoG); lfoG.connect(am.gain);
+      const out = ctx.createGain(); out.gain.value = 0;
+      src.connect(lp); lp.connect(am); am.connect(out); out.connect(this.masterGain);
+      const whine = ctx.createOscillator(); whine.type = 'sine'; whine.frequency.value = 600;
+      const wg = ctx.createGain(); wg.gain.value = 0; whine.connect(wg); wg.connect(this.masterGain);
+      src.start(); lfo.start(); whine.start();
+      this.heliNodes = { out, lfo, lp, whine, wg };
+    }
+    const n = this.heliNodes;
+    n.out.gain.setTargetAtTime(on ? (0.08 + 0.42 * rotor) * (0.8 + 0.35 * load) : 0, now, 0.2);
+    n.lfo.frequency.setTargetAtTime(3 + rotor * 19 + load * 2, now, 0.25);                   // paso de palas: ~22 golpes/s a pleno régimen
+    n.lp.frequency.setTargetAtTime(260 + rotor * 260 + load * 220, now, 0.2);
+    n.whine.frequency.setTargetAtTime(500 + rotor * 1700, now, 0.4);
+    n.wg.gain.setTargetAtTime(on ? rotor * 0.022 : 0, now, 0.3);
   }
 
   /** Golpe: chasquido de chapa y un golpe sordo; `strength` en [0..1]. */
