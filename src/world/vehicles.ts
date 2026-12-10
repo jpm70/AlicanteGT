@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { buildSignCells, CELL_AMB, CELL_BADGE, CELL_BOM, CELL_BOMC, CELL_GRUA, CELL_TAXI, CELL_TAXI2, CELL_CHECK, CELL_GOIR, CELL_LIFE, CELL_LOGO, CELL_POL, CELL_STAR, CELL_SVA, CELL_WHEEL, createSignAtlas, SIGN_COLS, type CellSpec } from './busSigns';
-export type VariantId = 'sedan' | 'hatch' | 'suv' | 'van' | 'taxi' | 'bus' | 'police' | 'ambulance' | 'fire' | 'minivan' | 'pickup' | 'box' | 'moto' | 'tow';
-export const VARIANT_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'police', 'ambulance', 'fire', 'minivan', 'pickup', 'box', 'moto', 'tow'];
+export type VariantId = 'sedan' | 'hatch' | 'suv' | 'van' | 'taxi' | 'bus' | 'police' | 'ambulance' | 'fire' | 'minivan' | 'pickup' | 'box' | 'moto' | 'motoN' | 'motoC' | 'motoR' | 'tow';
+export const VARIANT_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'police', 'ambulance', 'fire', 'minivan', 'pickup', 'box', 'moto', 'motoN', 'motoC', 'motoR', 'tow'];
 /** Variantes que circulan (las de emergencia solo se aparcan junto a sus edificios). */
-export const MOVING_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'minivan', 'pickup', 'box', 'moto'];
+export const MOVING_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'minivan', 'pickup', 'box', 'moto', 'motoN', 'motoC', 'motoR'];
 /** Largo aproximado (m) de cada variante: separaciones al seguir y colisiones. */
-export const VARIANT_LEN: Record<VariantId, number> = { sedan: 4.3, hatch: 4.0, suv: 4.55, van: 5.1, taxi: 4.3, bus: 12.0, police: 4.3, ambulance: 5.1, fire: 9.2, minivan: 4.7, pickup: 5.3, box: 5.7, moto: 2.0, tow: 5.3 };
+export const VARIANT_LEN: Record<VariantId, number> = { sedan: 4.3, hatch: 4.0, suv: 4.55, van: 5.1, taxi: 4.3, bus: 12.0, police: 4.3, ambulance: 5.1, fire: 9.2, minivan: 4.7, pickup: 5.3, box: 5.7, moto: 2.0, motoN: 2.1, motoC: 1.75, motoR: 2.0, tow: 5.3 };
 
 /** Superelipse (esquinas redondeadas) de n puntos con semiejes a, b y exponente e. */
 function squircle(n: number, a: number, b: number, e: number): [number, number][] {
@@ -140,7 +140,7 @@ interface Spec {
 }
 
 const SPECS: Record<VariantId, Spec> = {
-  tow: null as unknown as Spec, police: null as unknown as Spec, ambulance: null as unknown as Spec, fire: null as unknown as Spec, moto: null as unknown as Spec,
+  tow: null as unknown as Spec, police: null as unknown as Spec, ambulance: null as unknown as Spec, fire: null as unknown as Spec, moto: null as unknown as Spec, motoN: null as unknown as Spec, motoC: null as unknown as Spec, motoR: null as unknown as Spec,
   // monovolumen (tipo Renault Espace / Citroën Berlingo): techo alto y cabina larga
   minivan: {
     st: [[-2.35, 0.7, 0.46, 1.0], [-2.25, 0.86, 0.38, 1.18], [-1.9, 0.94, 0.34, 1.24], [-0.8, 0.96, 0.32, 1.2], [0.5, 0.96, 0.32, 1.12], [1.4, 0.93, 0.34, 1.0], [2.0, 0.86, 0.38, 0.88], [2.35, 0.74, 0.44, 0.78]],
@@ -211,6 +211,8 @@ interface VariantGeo {
   /** rótulo LED de destino (autobús) o matrículas con texto (coches: plateOnly) */ sign: THREE.BufferGeometry | null;
   /** cromados reales (llantas, tapacubos, tiradores, tiras de parachoques y parrilla): material metálico aparte */ chrome: THREE.BufferGeometry | null;
   plateOnly?: boolean;
+  /** motos: pierna izquierda del piloto sobre el apoyo (en marcha) o en el suelo (parado) */
+  legUp?: THREE.BufferGeometry; legDown?: THREE.BufferGeometry;
 }
 
 /**
@@ -246,46 +248,140 @@ function buildBusPlanes(sp: Spec): THREE.BufferGeometry {
   return mergeGeometries(P, false)!;
 }
 
-/** Scooter con piloto (eje largo +Z, ruedas pequeñas, escudo delantero, asiento, casco y chaqueta): la moto típica de las calles de Alicante. Mallas aparte como el resto de variantes. */
-function buildMoto(): VariantGeo {
-  const dark = [0.03, 0.03, 0.035], jeans = [0.05, 0.08, 0.17], jacket = [0.07, 0.075, 0.1], helmet = [0.82, 0.82, 0.8], metal = [0.5, 0.52, 0.55], skin = [0.62, 0.45, 0.35];
-  // carrocería (se tiñe con el color de la moto): escudo delantero, plataforma y flancos, cola, guardabarros y baúl trasero
-  const paint = [
-    ellipsoid(0.19, 0.36, 0.1, 0, 0.74, 0.5), ellipsoid(0.2, 0.17, 0.42, 0, 0.44, 0.02), ellipsoid(0.19, 0.2, 0.42, 0, 0.62, -0.5),
-    flatBox(0.15, 0.035, 0.42, 0, 0.55, 0.72), flatBox(0.15, 0.035, 0.34, 0, 0.5, -0.68),
-    flatBox(0.38, 0.3, 0.4, 0, 1.0, -0.82), flatBox(0.34, 0.04, 0.38, 0, 1.17, -0.82),                                   // baúl (top case)
-  ];
-  const trim = [
-    tire(0.26, 0.11, 0, 0.26, 0.7, 14), tire(0.26, 0.13, 0, 0.26, -0.68, 14),                                            // ruedas con neumático
-    cyl(0.1, 0.14, 0, 0.26, 0.7, 8), cyl(0.1, 0.16, 0, 0.26, -0.68, 8),                                                  // llantas
-    flatBox(0.06, 0.55, 0.06, 0.07, 0.55, 0.64), flatBox(0.06, 0.55, 0.06, -0.07, 0.55, 0.64),                           // horquilla
-    flatBox(0.36, 0.09, 0.62, 0, 0.8, -0.36), flatBox(0.34, 0.04, 0.5, 0, 0.3, 0.05),                                    // asiento y suelo
-    flatBox(0.66, 0.045, 0.05, 0, 1.06, 0.44), flatBox(0.18, 0.14, 0.14, 0, 1.12, 0.44),                                 // manillar y cuadro de instrumentos
-    flatBox(0.07, 0.07, 0.28, -0.2, 0.74, -0.7),                                                                          // amortiguador
-    flatBox(0.08, 0.06, 0.04, -0.32, 1.12, 0.48), flatBox(0.08, 0.06, 0.04, 0.32, 1.12, 0.48),                           // retrovisores
-  ].map((g) => colorVerts(g, dark));
-  trim.push(colorVerts(flatBox(0.09, 0.09, 0.5, 0.2, 0.34, -0.58), metal));                                                 // escape
-  trim.push(colorVerts(ellipsoid(0.09, 0.09, 0.2, 0.19, 0.34, -0.8), metal));
-  for (const sx of [-1, 1]) {
-    trim.push(colorVerts(flatBox(0.14, 0.18, 0.5, sx * 0.13, 0.98, -0.12), jeans));                                       // muslos
-    trim.push(colorVerts(flatBox(0.12, 0.5, 0.15, sx * 0.14, 0.6, 0.18), jeans));                                         // piernas hacia el escudo
-    trim.push(colorVerts(flatBox(0.1, 0.07, 0.24, sx * 0.14, 0.34, 0.22), dark));                                         // zapatillas
-    trim.push(colorVerts(flatBox(0.09, 0.09, 0.5, sx * 0.22, 1.25, 0.14), jacket));                                       // brazos
-    trim.push(colorVerts(ellipsoid(0.05, 0.05, 0.06, sx * 0.25, 1.1, 0.42), dark));                                       // guantes
+/** Barra redondeada (cápsula) de a a b con radio r: brazos, piernas, horquillas y tubos del chasis. */
+function limb(a: number[], b: number[], r: number, rz = 1): THREE.BufferGeometry {
+  const A = new THREE.Vector3(a[0], a[1], a[2]), B = new THREE.Vector3(b[0], b[1], b[2]);
+  const d = B.clone().sub(A), L = d.length();
+  const g = new THREE.CapsuleGeometry(r, Math.max(L, 1e-3), 3, 10).scale(1, 1, rz);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+  g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  const ng = g.toNonIndexed(); ng.deleteAttribute('uv');
+  return ng;
+}
+
+type MotoKind = 'moto' | 'motoN' | 'motoC' | 'motoR';
+/** Postura del piloto: asiento (cadera), manillar, apoyo de los pies y cuánto se echa hacia delante. */
+interface Seat { hz: number; hy: number; bz: number; by: number; bw: number; fz: number; fy: number; fx: number; kz: number; ky: number; lean: number }
+
+/** Piloto sentado con forma de persona: cadera, espalda, hombros, brazos doblados hasta los puños, piernas hasta las plataformas o las estriberas, casco con visera.
+ La pierna izquierda (+x) va aparte (sobre el apoyo o en el suelo, según la moto esté en marcha o parada). */
+function rider(s: Seat, o: { jacket: number[]; pants: number[]; helmet: number[] | null; open: boolean; shoes: number[] }) {
+  const trim: THREE.BufferGeometry[] = [], paint: THREE.BufferGeometry[] = [];
+  const skin = [0.6, 0.43, 0.33], glove = [0.05, 0.05, 0.055], visor = [0.04, 0.05, 0.07];
+  const hip = [0, s.hy + 0.12, s.hz];
+  const sh = [0, s.hy + 0.62, s.hz + s.lean];                                                          // hombros
+  trim.push(colorVerts(ellipsoid(0.17, 0.11, 0.13, 0, s.hy + 0.1, s.hz - 0.02), o.pants));               // cadera y nalgas
+  trim.push(colorVerts(limb([0, s.hy + 0.2, s.hz - 0.02 + s.lean * 0.15], [0, s.hy + 0.5, s.hz + s.lean * 0.8], 0.13, 0.75), o.jacket));   // espalda y vientre
+  trim.push(colorVerts(ellipsoid(0.2, 0.13, 0.12, sh[0], sh[1] - 0.06, sh[2] - 0.01), o.jacket));      // pecho y hombros
+  trim.push(colorVerts(limb([0, sh[1] + 0.02, sh[2] - 0.02], [0, sh[1] + 0.1, sh[2] + 0.01], 0.05), skin));                          // cuello
+  const hy = sh[1] + 0.25, hz = sh[2] + 0.03;
+  const hc = o.helmet ?? [0.82, 0.82, 0.8];
+  const shell = ellipsoid(0.145, 0.15, 0.165, 0, hy, hz);
+  if (o.helmet) trim.push(colorVerts(shell, hc)); else paint.push(shell);                              // sin color fijo: casco del color de la moto
+  if (o.open) {                                                                                         // casco jet: cara al aire y visera corta
+    trim.push(colorVerts(ellipsoid(0.1, 0.105, 0.07, 0, hy - 0.03, hz + 0.1), skin));
+    trim.push(colorVerts(ellipsoid(0.12, 0.03, 0.06, 0, hy + 0.07, hz + 0.13), visor));
+  } else {
+    trim.push(colorVerts(ellipsoid(0.115, 0.06, 0.07, 0, hy + 0.0, hz + 0.115), visor));                  // pantalla del integral
+    trim.push(colorVerts(ellipsoid(0.1, 0.045, 0.06, 0, hy - 0.09, hz + 0.1), o.helmet ? hc.map((c) => c * 0.8) : [0.08, 0.08, 0.09])); // mentonera
   }
-  trim.push(colorVerts(ellipsoid(0.2, 0.3, 0.14, 0, 1.38, -0.3), jacket));                                                // torso inclinado
-  trim.push(colorVerts(ellipsoid(0.055, 0.06, 0.055, 0, 1.69, -0.24), skin));                                              // cuello
-  trim.push(colorVerts(ellipsoid(0.15, 0.16, 0.18, 0, 1.82, -0.25), helmet));                                              // casco integral
-  trim.push(colorVerts(ellipsoid(0.13, 0.055, 0.1, 0, 1.8, -0.1), dark));                                                // visera
-  const glass = [flatBox(0.3, 0.2, 0.03, 0, 1.2, 0.42)];                                                                  // parabrisas
-  const lights = [colorVerts(ellipsoid(0.07, 0.06, 0.04, 0, 0.9, 0.6), [0.95, 0.95, 0.85])];
-  const tail = [colorVerts(flatBox(0.2, 0.06, 0.05, 0, 0.7, -0.93), [0.85, 0.06, 0.06]), colorVerts(flatBox(0.2, 0.05, 0.05, 0, 1.0, -1.02), [0.85, 0.06, 0.06])];
-  const sigL = [colorVerts(flatBox(0.07, 0.05, 0.05, -0.2, 0.9, 0.56), [1, 0.62, 0.08]), colorVerts(flatBox(0.07, 0.05, 0.05, -0.17, 0.66, -0.9), [1, 0.62, 0.08])];
-  const sigR = [colorVerts(flatBox(0.07, 0.05, 0.05, 0.2, 0.9, 0.56), [1, 0.62, 0.08]), colorVerts(flatBox(0.07, 0.05, 0.05, 0.17, 0.66, -0.9), [1, 0.62, 0.08])];
+  for (const sx of [-1, 1]) {
+    const S = [sx * 0.19, sh[1] - 0.03, sh[2]], H = [sx * s.bw, s.by + 0.02, s.bz];
+    const E = [sx * (0.25 + s.bw * 0.15), (S[1] + H[1]) / 2 - 0.08, (S[2] + H[2]) / 2 - 0.04];           // codo abierto y algo bajo
+    trim.push(colorVerts(limb(S, E, 0.055), o.jacket), colorVerts(limb(E, H, 0.045), o.jacket));
+    trim.push(colorVerts(ellipsoid(0.05, 0.045, 0.06, H[0], H[1], H[2]), glove));                       // guante sobre el puño
+  }
+  const leg = (sx: number, down: boolean) => {
+    const out: THREE.BufferGeometry[] = [];
+    const Hh = [sx * 0.1, hip[1] - 0.03, hip[2] + 0.04];
+    const K = down ? [sx * 0.24, s.hy - 0.08, s.hz + 0.2] : [sx * s.fx * 1.12, s.ky, s.kz];
+    const F = down ? [sx * 0.36, 0.06, s.hz + 0.18] : [sx * s.fx, s.fy, s.fz];
+    out.push(colorVerts(limb(Hh, K, 0.075), o.pants), colorVerts(limb(K, F, 0.06), o.pants));
+    out.push(colorVerts(flatBox(0.1, 0.08, 0.25, F[0], F[1] - 0.02, F[2] + 0.06), o.shoes));
+    return out;
+  };
+  trim.push(...leg(-1, false));                                                                       // -x es la derecha del piloto (mira hacia +z)
+  return { trim, paint, legUp: leg(1, false), legDown: leg(1, true) };
+}
+
+/** Motos del tráfico, cada una con su piloto: scooter con baúl (la típica de Alicante), naked, ciclomotor pequeño y scooter de reparto con caja.
+ Eje largo +Z. «paint» se tiñe con el color de la instancia. */
+function buildMoto(kind: MotoKind = 'moto'): VariantGeo {
+  const dark = [0.03, 0.03, 0.035], metal = [0.5, 0.52, 0.55], grey = [0.2, 0.21, 0.23], seat = [0.06, 0.06, 0.065];
+  const paint: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [];
+  let glassG: THREE.BufferGeometry[] = [], seatP: Seat, look: Parameters<typeof rider>[1];
+  let head = [0, 0.9, 0.6], rearZ = -0.93, rearY = 0.7, sigF = [0.2, 0.9, 0.56], sigB = [0.17, 0.66, -0.9];
+  const wheel = (R: number, W: number, z: number, spokes = false) => {
+    trim.push(colorVerts(tire(R, W, 0, R, z, 18), dark));
+    trim.push(colorVerts(cyl(R * 0.62, W * 0.9, 0, R, z, 12), spokes ? dark : [0.16, 0.165, 0.18]));     // llanta oscura
+    trim.push(colorVerts(cyl(R * 0.36, W * 1.12, 0, R, z, 10), metal));                                // disco de freno / buje
+  };
+  if (kind === 'motoN') {                                                                               // naked de media cilindrada: depósito, motor a la vista, chasis tubular
+    wheel(0.31, 0.13, 0.72, true); wheel(0.31, 0.18, -0.7, true);
+    paint.push(ellipsoid(0.18, 0.13, 0.3, 0, 0.98, 0.22), ellipsoid(0.1, 0.07, 0.3, 0, 0.92, -0.5, 0));   // depósito y colín
+    paint.push(colorVerts(flatBox(0.14, 0.05, 0.26, 0, 0.64, 0.73), [1, 1, 1]));                          // guardabarros delantero
+    trim.push(colorVerts(flatBox(0.3, 0.32, 0.4, 0, 0.55, 0.06), grey), colorVerts(flatBox(0.22, 0.2, 0.26, 0, 0.78, 0.1), grey));   // motor y culata
+    for (let i = 0; i < 4; i++) trim.push(colorVerts(flatBox(0.32, 0.015, 0.36, 0, 0.66 + i * 0.05, 0.1), metal));                     // aletas
+    for (const sx of [-1, 1]) {
+      trim.push(colorVerts(limb([sx * 0.1, 1.0, 0.5], [sx * 0.1, 0.55, -0.15], 0.025), metal));          // chasis
+      trim.push(colorVerts(limb([sx * 0.07, 1.06, 0.55], [sx * 0.06, 0.31, 0.72], 0.03), metal));        // horquilla invertida
+      trim.push(colorVerts(limb([sx * 0.12, 0.5, -0.05], [sx * 0.1, 0.31, -0.7], 0.03), dark));          // basculante
+    }
+    trim.push(colorVerts(flatBox(0.26, 0.07, 0.5, 0, 0.93, -0.3), seat));                                // asiento
+    trim.push(colorVerts(limb([0.1, 0.42, 0.25], [0.16, 0.42, -0.45], 0.05), metal), colorVerts(limb([0.16, 0.44, -0.45], [0.17, 0.52, -0.78], 0.07), metal));  // escape
+    trim.push(colorVerts(flatBox(0.7, 0.035, 0.04, 0, 1.12, 0.5), dark));                                // manillar ancho
+    trim.push(colorVerts(ellipsoid(0.1, 0.1, 0.06, 0, 1.03, 0.68), dark));                               // carcasa del faro redondo
+    for (const sx of [-1, 1]) trim.push(colorVerts(flatBox(0.07, 0.05, 0.035, sx * 0.3, 1.25, 0.47), dark), colorVerts(limb([sx * 0.27, 1.13, 0.49], [sx * 0.3, 1.23, 0.47], 0.008), dark));
+    for (const sx of [-1, 1]) trim.push(colorVerts(flatBox(0.04, 0.03, 0.2, sx * 0.17, 0.42, -0.1), metal));   // estriberas
+    glassG = [flatBox(0.12, 0.08, 0.02, 0, 1.16, 0.55)];                                                 // cuadro digital
+    head = [0, 1.03, 0.73]; rearZ = -0.82; rearY = 0.88; sigF = [0.14, 1.0, 0.7]; sigB = [0.12, 0.86, -0.8];
+    seatP = { hz: -0.28, hy: 0.96, bz: 0.5, by: 1.12, bw: 0.32, fz: -0.12, fy: 0.45, fx: 0.18, kz: 0.12, ky: 0.92, lean: 0.24 };
+    look = { jacket: [0.05, 0.05, 0.06], pants: [0.04, 0.06, 0.13], helmet: [0.04, 0.04, 0.045], open: false, shoes: [0.05, 0.04, 0.035] };
+  } else {                                                                                              // scooters (baúl, ciclomotor y reparto)
+    const small = kind === 'motoC';
+    const R = small ? 0.21 : 0.26, L = small ? 0.6 : 0.7;
+    wheel(R, small ? 0.08 : 0.11, L); wheel(R, small ? 0.09 : 0.13, -L + 0.02);
+    const body = kind === 'motoR' ? (g: THREE.BufferGeometry) => trim.push(colorVerts(g, [0.16, 0.17, 0.19])) : (g: THREE.BufferGeometry) => paint.push(g);
+    const k = small ? 0.86 : 1;
+    body(ellipsoid(0.19 * k, 0.36 * k, 0.1, 0, 0.74 * k, 0.5 * k));                                   // escudo delantero
+    body(ellipsoid(0.2 * k, 0.17, 0.42 * k, 0, 0.44 * k, 0.02));                                         // túnel y plataforma
+    body(ellipsoid(0.19 * k, 0.2 * k, 0.42 * k, 0, 0.62 * k, -0.5 * k));                                 // carenado trasero
+    body(flatBox(0.15, 0.035, 0.42 * k, 0, 0.55 * k, 0.72 * k));                                          // guardabarros
+    trim.push(colorVerts(flatBox(0.34 * k, 0.04, 0.5 * k, 0, 0.3 * k, 0.05), dark));                     // suelo
+    trim.push(colorVerts(flatBox(0.34 * k, 0.1, 0.62 * k, 0, 0.8 * k, -0.36 * k), seat));                // asiento
+    for (const sx of [-1, 1]) trim.push(colorVerts(limb([sx * 0.07, 0.98 * k, 0.5 * k], [sx * 0.07, R, L], 0.03), dark));   // horquilla
+    trim.push(colorVerts(flatBox(0.64 * k, 0.045, 0.05, 0, 1.06 * k, 0.44 * k), dark), colorVerts(flatBox(0.2, 0.15, 0.15, 0, 1.12 * k, 0.45 * k), dark));
+    trim.push(colorVerts(limb([-0.2, 0.74 * k, -0.45 * k], [-0.17, R + 0.02, -L], 0.035), dark));        // amortiguador
+    trim.push(colorVerts(limb([0.2, 0.34 * k, -0.4 * k], [0.2, 0.36 * k, -0.85 * k], 0.06), metal));      // escape
+    for (const sx of [-1, 1]) trim.push(colorVerts(flatBox(0.08, 0.06, 0.04, sx * 0.31 * k, 1.13 * k, 0.48 * k), dark));      // retrovisores
+    glassG = [flatBox(small ? 0.2 : 0.3, small ? 0.12 : 0.2, 0.03, 0, 1.2 * k, 0.43 * k)];                // parabrisas
+    if (kind === 'moto') {                                                                              // baúl trasero
+      paint.push(flatBox(0.38, 0.3, 0.4, 0, 1.0, -0.82), flatBox(0.34, 0.04, 0.38, 0, 1.17, -0.82));
+      look = { jacket: [0.07, 0.075, 0.1], pants: [0.05, 0.08, 0.17], helmet: null, open: false, shoes: [0.85, 0.85, 0.85] };
+    } else if (kind === 'motoR') {                                                                      // caja térmica de reparto sobre el portabultos (color de la instancia, sin marcas)
+      paint.push(flatBox(0.46, 0.44, 0.46, 0, 1.12, -0.78), flatBox(0.42, 0.03, 0.42, 0, 1.355, -0.78));
+      trim.push(colorVerts(flatBox(0.5, 0.03, 0.5, 0, 0.88, -0.78), dark), colorVerts(flatBox(0.47, 0.03, 0.03, 0, 1.25, -0.545), [0.85, 0.85, 0.82]));
+      look = { jacket: [0.1, 0.1, 0.11], pants: [0.06, 0.06, 0.07], helmet: [0.05, 0.05, 0.055], open: false, shoes: [0.06, 0.06, 0.06] };
+    } else {                                                                                            // ciclomotor: cestita delantera y casco jet
+      trim.push(colorVerts(flatBox(0.3, 0.14, 0.22, 0, 0.92, 0.68), [0.15, 0.15, 0.16]));
+      look = { jacket: [0.18, 0.3, 0.22], pants: [0.12, 0.13, 0.15], helmet: [0.9, 0.9, 0.88], open: true, shoes: [0.3, 0.2, 0.12] };
+    }
+    if (small) { head = [0, 0.8, 0.55]; rearZ = -0.78; rearY = 0.6; sigF = [0.17, 0.8, 0.5]; sigB = [0.15, 0.58, -0.76]; }
+    seatP = { hz: -0.4 * k, hy: 0.84 * k, bz: 0.44 * k, by: 1.06 * k, bw: 0.29 * k, fz: 0.32 * k, fy: 0.37 * k, fx: 0.13, kz: 0.25 * k, ky: 0.98 * k, lean: 0.12 };
+  }
+  const rd = rider(seatP, look);
+  trim.push(...rd.trim); paint.push(...rd.paint);
+  const glass = glassG;
+  const lights = [colorVerts(ellipsoid(0.07, 0.06, 0.04, head[0], head[1], head[2] + 0.01), [0.95, 0.95, 0.85])];
+  const tail = [colorVerts(flatBox(0.18, 0.06, 0.05, 0, rearY, rearZ), [0.85, 0.06, 0.06])];
+  if (kind === 'moto') tail.push(colorVerts(flatBox(0.2, 0.05, 0.05, 0, 1.0, -1.02), [0.85, 0.06, 0.06]));
+  const sig = (sx: number) => [colorVerts(flatBox(0.07, 0.05, 0.05, sx * sigF[0], sigF[1], sigF[2]), [1, 0.62, 0.08]), colorVerts(flatBox(0.07, 0.05, 0.05, sx * sigB[0], sigB[1], sigB[2]), [1, 0.62, 0.08])];
+  const sigL = sig(-1), sigR = sig(1);
+  const m = (a: THREE.BufferGeometry[]) => mergeGeometries(a.map((g) => { if (!g.attributes.color) colorVerts(g, [1, 1, 1]); return g; }), false)!;
   return {
-    paint: mergeGeometries(paint, false)!, trim: mergeGeometries(trim, false)!, glass: mergeGeometries(glass, false)!,
-    lights: mergeGeometries(lights, false)!, tail: mergeGeometries(tail, false)!, sigL: mergeGeometries(sigL, false)!, sigR: mergeGeometries(sigR, false)!,
-    lightsAll: mergeGeometries([...lights, ...tail], false)!, sign: null, chrome: null,
+    paint: m(paint), trim: m(trim), glass: m(glass),
+    lights: m(lights), tail: m(tail), sigL: m(sigL), sigR: m(sigR),
+    lightsAll: m([...lights, ...tail]), sign: null, chrome: null, legUp: m(rd.legUp), legDown: m(rd.legDown),
   };
 }
 
@@ -344,7 +440,7 @@ export function wheelSpecOf(id: VariantId): { z: number[]; r: number; track: num
 }
 
 function buildVariant(id: VariantId, noWheels = false): VariantGeo {
-  if (id === 'moto') return buildMoto();
+  if (id === 'moto' || id === 'motoN' || id === 'motoC' || id === 'motoR') return buildMoto(id);
   const sp = SPECS[id];
   const paint: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [], lights: THREE.BufferGeometry[] = [], tail: THREE.BufferGeometry[] = [], sigL: THREE.BufferGeometry[] = [], sigR: THREE.BufferGeometry[] = [];
   const NB = sp.bus ? 44 : 22;                                                                                          // más puntos por anillo: contorno más redondo
@@ -650,6 +746,8 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
 
 /** Mallas instanciadas de un vehículo (pintura teñida, accesorios, cristal y luces) que comparten matrices.
  *  Los coches en marcha llevan además pilotos (más brillo al frenar) e intermitentes que parpadean; los aparcados, las luces fijas. */
+const HIDE_M = new THREE.Matrix4().makeTranslation(0, -1e4, 0);
+
 export class CarSet {
   readonly paint: THREE.InstancedMesh;
   readonly trim: THREE.InstancedMesh;
@@ -661,6 +759,9 @@ export class CarSet {
   /** rótulo LED de destino del autobús (celda del atlas por instancia) */
   readonly sign: THREE.InstancedMesh | null;
   readonly chrome: THREE.InstancedMesh | null;
+  /** motos: pierna izquierda del piloto, apoyada en la moto o en el suelo (se muestra una u otra por instancia) */
+  readonly legUp: THREE.InstancedMesh | null;
+  readonly legDown: THREE.InstancedMesh | null;
   private signCells: THREE.InstancedBufferAttribute | null = null;
   private plateCells: THREE.InstancedBufferAttribute | null = null;
   private tmpC = new THREE.Color();
@@ -673,6 +774,8 @@ export class CarSet {
     this.sigL = moving ? new THREE.InstancedMesh(g.sigL, mats.lights, count) : null;
     this.sigR = moving ? new THREE.InstancedMesh(g.sigR, mats.lights, count) : null;
     this.chrome = g.chrome && mats.chrome ? new THREE.InstancedMesh(g.chrome, mats.chrome, count) : null;
+    this.legUp = g.legUp ? new THREE.InstancedMesh(g.legUp, mats.trim, count) : null;
+    this.legDown = g.legDown ? new THREE.InstancedMesh(g.legDown, mats.trim, count) : null;
     const signMat = g.plateOnly ? mats.plate : mats.sign;
     if (g.sign && signMat) {
       const geo = g.sign.clone();
@@ -684,7 +787,7 @@ export class CarSet {
     } else this.sign = null;
     for (const m of this.all()) { m.frustumCulled = false; m.castShadow = shadow && !(m === this.lights || m === this.tail || m === this.sigL || m === this.sigR || m === this.sign || m === this.chrome); }
   }
-  private all(): THREE.InstancedMesh[] { return [this.paint, this.trim, this.glass, this.lights, ...(this.tail ? [this.tail, this.sigL!, this.sigR!] : []), ...(this.sign ? [this.sign] : []), ...(this.chrome ? [this.chrome] : [])]; }
+  private all(): THREE.InstancedMesh[] { return [this.paint, this.trim, this.glass, this.lights, ...(this.tail ? [this.tail, this.sigL!, this.sigR!] : []), ...(this.sign ? [this.sign] : []), ...(this.chrome ? [this.chrome] : []), ...(this.legUp ? [this.legUp, this.legDown!] : [])]; }
   /** Celda del atlas de rótulos que muestra la instancia i (0 = fuera de servicio, 1 = ALICANTE, …). */
   setSign(i: number, cell: number) { if (this.signCells) this.signCells.setX(i, cell); }
   /** Celda del atlas con la matrícula de la instancia i. */
@@ -698,6 +801,11 @@ export class CarSet {
       this.sigL!.setColorAt(i, this.tmpC.setScalar(sigL * 2.4));
       this.sigR!.setColorAt(i, this.tmpC.setScalar(sigR * 2.4));
     }
+  }
+  /** Moto parada: el piloto apoya el pie izquierdo en el suelo; en marcha, lo lleva en la moto. La pierna que no toca se aparta bajo tierra (con escala 1: sin normales nulas). */
+  setStance(i: number, down: boolean) {
+    if (!this.legUp) return;
+    (down ? this.legUp : this.legDown!).setMatrixAt(i, HIDE_M);
   }
   get count() { return this.paint.count; }
   set count(n: number) { for (const x of this.all()) x.count = n; }
