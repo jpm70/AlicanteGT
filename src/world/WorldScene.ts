@@ -21,8 +21,21 @@ import { Traffic, deckHook, type BusRoute, type ParkedRec, type RoadRec, type Sp
 import { Pedestrians } from './pedestrians';
 import { Cyclists } from './cyclists';
 import { Trams, type TramData } from './trams';
-import { createFoliageGeometry, createFoliageMaterial, organicTrunk } from './foliage';
+import { createFoliageGeometry, createFoliageMaterial, createTrunkGeometry, SPECIES, type TreeSpecies } from './foliage';
 import { WIND } from './wind';
+
+/** Árbol de la tesela: [x, z, 0 hoja ancha | 1 palmera, y si es monumental: copa m, altura m, diámetro del tronco m, especie (MON_SPECIES)]. */
+type TreeRec = [number, number, number, number?, number?, number?, number?];
+interface MonSpecies { sp: TreeSpecies; depth: number; tint: [number, number, number] }
+/** Especies del catálogo de árboles monumentales (mismo orden que MON_CODES en tools/build_tiles.py): forma, espesor de copa (fracción de la altura) y color. */
+const MON_SPECIES: MonSpecies[] = [
+  { sp: 'ficus', depth: 0.66, tint: [0.56, 0.72, 0.52] },        // Ficus macrophylla: copa enorme, baja y achatada, verde muy oscuro
+  { sp: 'ficus', depth: 0.72, tint: [0.66, 0.84, 0.56] },        // Ficus microcarpa (nitida): copa densa y redondeada, verde más vivo
+  { sp: 'platano', depth: 0.68, tint: [0.98, 1.04, 0.8] },       // olmo (Ulmus minor)
+  { sp: 'comun', depth: 0.78, tint: [0.78, 0.86, 0.66] },        // grevillea: alta y estrecha, verde grisáceo
+  { sp: 'olivo', depth: 0.62, tint: [1, 1, 1] },                 // olivo centenario
+  { sp: 'pino', depth: 0.36, tint: [0.95, 1.05, 0.95] },         // pino carrasco
+];
 import { Signals } from './signals';
 import { Rain } from './rain';
 import { Police, type PoliceEvent } from './police';
@@ -618,7 +631,7 @@ export class WorldScene {
       }
       lt.group.add(gltf.scene);
       await nextFrame();                                // el trabajo de una tesela se reparte en varios fotogramas para no dar tirones
-      this.addTrees(lt, (col.trees ?? []) as [number, number, number, number?][]);
+      this.addTrees(lt, (col.trees ?? []) as TreeRec[]);
       this.addLamps(lt, (col.lamps ?? []) as [number, number, number, number?][]);
       await nextFrame();
       const first = this.tiles.size === 0 && this.revealQueue.length === 0;                       // la primera tesela se muestra entera (se ve bajo la pantalla de carga); las demás, escalonadas
@@ -1358,18 +1371,25 @@ export class WorldScene {
 
   /** Árboles y palmeras instanciados (posiciones reales de OSM + arbolado de calle). */
   private leafMat: THREE.MeshStandardMaterial | null = null;
-  private leafGeo: THREE.BufferGeometry | null = null;
 
-  private leafGeoLo: THREE.BufferGeometry | null = null;
-  private leafCrownGeometry(): THREE.BufferGeometry { return (this.leafGeo ??= createFoliageGeometry()); }
-  private leafCrownGeometryLo(): THREE.BufferGeometry { return (this.leafGeoLo ??= createFoliageGeometry(true)); }
+  private treeGeos = new Map<TreeSpecies, { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; trunkLo: THREE.BufferGeometry; crownLo: THREE.BufferGeometry }>();
+  /** Geometrías (cerca y lejos) del tronco y la copa de cada especie: se crean una vez y se comparten entre teselas. */
+  private treeGeo(sp: TreeSpecies) {
+    let g = this.treeGeos.get(sp);
+    if (!g) {
+      const d = SPECIES[sp];
+      g = { trunk: createTrunkGeometry(d), crown: createFoliageGeometry(false, d.crown), trunkLo: createTrunkGeometry(d, true), crownLo: createFoliageGeometry(true, d.crown) };
+      this.treeGeos.set(sp, g);
+    }
+    return g;
+  }
   private leafMaterial(): THREE.MeshStandardMaterial { return (this.leafMat ??= createFoliageMaterial()); }
 
   /** Reparte los árboles de la tesela en una rejilla 3×3 (~333 m) y crea mallas instanciadas por trozo: así se descartan por cámara y por distancia y cada trozo elige su nivel de detalle. */
-  private addTrees(lt: LoadedTile, trees: [number, number, number, number?][]) {
+  private addTrees(lt: LoadedTile, trees: TreeRec[]) {
     const [a, b] = lt.key.split('_').map(Number);
     const x0 = a * TILE, z0 = b * TILE, NC = 3, SZ = TILE / NC;
-    const groups: [number, number, number, number?][][] = Array.from({ length: NC * NC }, () => []);
+    const groups: TreeRec[][] = Array.from({ length: NC * NC }, () => []);
     const cl = (v: number) => (v < 0 ? 0 : v >= NC ? NC - 1 : v);
     for (const t of trees) groups[cl(Math.floor((t[1] - z0) / SZ)) * NC + cl(Math.floor((t[0] - x0) / SZ))].push(t);
     groups.forEach((g, k) => { if (g.length) this.addTreesGroup(lt, g, x0 + ((k % NC) + 0.5) * SZ, z0 + (Math.floor(k / NC) + 0.5) * SZ, SZ * 0.72); });
@@ -1388,7 +1408,82 @@ export class WorldScene {
     });
   }
 
-  private addTreesGroup(lt: LoadedTile, trees: [number, number, number, number?][], cx: number, cz: number, r: number) {
+  /** Tamaño natural (sin escalar) de la copa de cada especie: ancho, y bajo y alto respecto a su centro. */
+  private crownBox = new Map<TreeSpecies, { w: number; y0: number; y1: number }>();
+
+  /**
+   * Árboles monumentales (catálogo municipal en OSM: ficus centenarios de Gabriel Miró, Canalejas, Benalúa, olmos, grevilleas, olivos…) a su tamaño real:
+   * copa con su diámetro y su altura total, tronco con el grosor medido (perímetro / π) y la copa baja y achatada de cada especie.
+   */
+  private addMonumental(lt: LoadedTile, list: TreeRec[], ms: MonSpecies, mk: (g: THREE.BufferGeometry, m: THREE.Material, n: number, sh?: boolean) => THREE.InstancedMesh,
+    trunkMat: THREE.Material, leafMat: THREE.Material, cx: number, cz: number, r: number) {
+    const def = SPECIES[ms.sp], geo = this.treeGeo(ms.sp);
+    let cb = this.crownBox.get(ms.sp);
+    if (!cb) {
+      geo.crown.computeBoundingBox();
+      const b = geo.crown.boundingBox!;
+      cb = { w: Math.max(b.max.x - b.min.x, b.max.z - b.min.z), y0: b.min.y, y1: b.max.y };
+      this.crownBox.set(ms.sp, cb);
+    }
+    // la copa de un árbol de 20-40 m no es una copa normal ampliada (las hojas saldrían de un metro): es una cúpula de varias copas de tamaño natural
+    // sobre ramas gruesas que salen del tronco, como los ficus reales; las copas pequeñas (olivos) sí van en una pieza
+    const trunks: THREE.Matrix4[] = [], crowns: THREE.Matrix4[] = [], ctint: number[] = [];
+    const m = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), tq = new THREE.Quaternion();
+    for (const [x, z, , cd = 20, h = cd * 0.6, td = cd * 0.06] of list) {
+      const y = heightAt(x, z), seed = Math.abs(Math.sin(x * 3.1 + z * 7.7) * 43758.5) % 1;
+      const R = cd / 2, Hc = h * ms.depth;
+      const cw = Math.min(cd, Math.max(6, Math.min(13, cd * 0.42)));            // ancho de cada copa de la cúpula
+      const k = cw / cb.w, ky = Math.min((Hc * 0.6) / (cb.y1 - cb.y0), k * (ms.depth < 0.5 ? 0.55 : 1.05));
+      const ch = (cb.y1 - cb.y0) * ky;                                         // alto de cada copa
+      const pts: [number, number, number][] = [];                              // centros de las copas (relativos al pie del árbol)
+      const limbs: [number, number, number][] = [];                            // a dónde van las ramas maestras
+      const yAt = (rr: number) => h - ch / 2 - (Hc - ch) * (1 - Math.sqrt(Math.max(0, 1 - (rr / R) ** 2)));   // cúpula: más baja hacia el borde
+      if (cd <= cw * 1.25) pts.push([0, h - ch / 2, 0]);
+      else {
+        const rings = [R - cw * 0.42, (R - cw * 0.42) * 0.45];
+        rings.forEach((rr, ri) => {
+          if (rr < cw * 0.3) return;
+          const n = Math.max(3, Math.round((2 * Math.PI * rr) / (cw * 0.62)));
+          for (let j = 0; j < n; j++) {
+            const a = (j / n + seed + ri * 0.17) * Math.PI * 2;
+            pts.push([Math.cos(a) * rr, yAt(rr), Math.sin(a) * rr]);
+            if (ri === 0) {
+              const a2 = a + Math.PI / n;                                          // faldón: copas más bajas en el borde, entre las de arriba (la copa baja casi hasta el suelo)
+              if (Hc > ch * 1.6) pts.push([Math.cos(a2) * (rr + cw * 0.12), Math.max(h - Hc + ch * 0.5, yAt(rr) - ch * 0.75), Math.sin(a2) * (rr + cw * 0.12)]);
+              if (j % Math.max(1, Math.round(n / 5)) === 0) limbs.push([Math.cos(a) * rr * 0.62, 0, Math.sin(a) * rr * 0.62]);   // 4-6 ramas maestras casi horizontales
+            }
+          }
+        });
+        pts.push([0, h - ch / 2, 0]);
+      }
+      const st = Math.max(0.6, td / 2 / def.trunk.r1);
+      const fork = Math.max(2.2, Math.min(h - Hc + ch * 0.2, h * 0.42));        // altura a la que el tronco se abre en ramas
+      m.compose(new THREE.Vector3(x, y - 0.1, z), tq.setFromAxisAngle(up, seed * 6.28), new THREE.Vector3(st, (fork + 1) / def.trunk.h, st)); trunks.push(m.clone());
+      const sk = Math.max(0.5, st * 0.42);                                     // grosor de las ramas
+      for (const [px, , pz] of limbs) {
+        dir.set(px, Math.max(1.2, yAt(Math.hypot(px, pz)) - ch * 0.55 - fork), pz); const L = dir.length();
+        tq.setFromUnitVectors(up, dir.normalize());
+        m.compose(new THREE.Vector3(x, y + fork - 0.8, z), tq, new THREE.Vector3(sk, L / def.trunk.h, sk)); trunks.push(m.clone());
+      }
+      if (!limbs.length && pts.length > 1) {                                   // copa mediana sin anillo: tres ramas cortas hacia arriba
+        for (let j = 0; j < 3; j++) { const a = (j / 3 + seed) * Math.PI * 2; dir.set(Math.cos(a) * R * 0.4, h - ch - fork, Math.sin(a) * R * 0.4); const L = dir.length(); tq.setFromUnitVectors(up, dir.normalize()); m.compose(new THREE.Vector3(x, y + fork - 0.5, z), tq, new THREE.Vector3(sk, L / def.trunk.h, sk)); trunks.push(m.clone()); }
+      }
+      pts.forEach(([px, py, pz], j) => {
+        tq.setFromAxisAngle(up, (seed + j * 0.37) * 6.28);
+        const v = 0.92 + ((j * 0.618 + seed) % 1) * 0.16;
+        m.compose(new THREE.Vector3(x + px, y + py, z + pz), tq, new THREE.Vector3(k * v, ky * v, k * v)); crowns.push(m.clone());
+        ctint.push(0.9 + ((j * 0.41 + seed) % 1) * 0.2);
+      });
+    }
+    const bt = mk(geo.trunk, trunkMat, trunks.length, true), bc = mk(geo.crown, leafMat, crowns.length, true);
+    (lt.lod ??= []).push({ ims: [bt, bc], hi: [geo.trunk, geo.crown], lo: [geo.trunkLo, geo.crownLo], near: true, cx, cz, r });
+    const tc = new THREE.Color();
+    trunks.forEach((mt, i) => { bt.setMatrixAt(i, mt); bt.setColorAt(i, tc.setHex(def.trunk.color).multiplyScalar(0.95)); });
+    crowns.forEach((mc, i) => { bc.setMatrixAt(i, mc); const t = ctint[i]; bc.setColorAt(i, tc.setRGB(ms.tint[0] * t, ms.tint[1] * t, ms.tint[2] * t)); });
+    [bt, bc].forEach((im) => { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; });
+  }
+
+  private addTreesGroup(lt: LoadedTile, trees: TreeRec[], cx: number, cz: number, r: number) {
     const palms = trees.filter((t) => t[2] === 1);
     const broad = trees.filter((t) => t[2] === 0);
     const m = new THREE.Matrix4();
@@ -1402,39 +1497,42 @@ export class WorldScene {
       lt.group.add(im);
       return im;
     };
-    // árboles de hoja ancha: tronco + copa
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.95 });
+    // árboles de hoja ancha: una malla de tronco y otra de copa por especie (pino carrasco, ficus, naranjo, olivo, jacaranda, plátano y el común);
+    // cada tramo de calle de ~45 m tiene su especie dominante (como las alineaciones reales) y uno de cada cuatro árboles es de otra
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
     const leafMat = this.leafMaterial();
     lt.materials.push(trunkMat);
-    const trunkGeo = organicTrunk(new THREE.CylinderGeometry(0.12, 0.2, 2.6, 10, 5), 2.6, 0.5, 2, 0.06), trunkGeoLo = new THREE.CylinderGeometry(0.12, 0.2, 2.6, 4, 1);
-    const bt = mk(trunkGeo, trunkMat, broad.length, true);
-    const bc = mk(this.leafCrownGeometry(), leafMat, broad.length, true);
-    (lt.lod ??= []).push({ ims: [bt, bc], hi: [trunkGeo, this.leafCrownGeometry()], lo: [trunkGeoLo, this.leafCrownGeometryLo()], near: true, cx, cz, r });
-    broad.forEach(([x, z, , crownD], i) => {
-      if (crownD) {                                                                                               // árbol monumental (ficus de la estación): copa ancha y achatada, tronco grueso
-        const yb = heightAt(x, z), S = crownD / 5, H = Math.max(9, crownD * 0.75);
-        m.compose(new THREE.Vector3(x, yb + (H * 0.34) / 2, z), q, new THREE.Vector3(S * 0.28, (H * 0.34) / 2.6, S * 0.28)); bt.setMatrixAt(i, m);
-        const rq0 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ((i * 53) % 100) / 100 * 6.28);
-        m.compose(new THREE.Vector3(x, yb + H * 0.62, z), rq0, new THREE.Vector3(S, S * 0.62, S)); bc.setMatrixAt(i, m);
-        bc.setColorAt(i, new THREE.Color(0.62, 0.8, 0.58));
-        return;
-      }
-      const sc = 0.8 + ((i * 37) % 10) / 25;
-      const y = heightAt(x, z);
-      const sp = (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1, spc = sp < 0 ? sp + 1 : sp;               // especie según la posición: ciprés/ficus alto y estrecho, ficus ancho, naranjo bajo o árbol común
-      const species = spc < 0.12 ? 1 : spc < 0.30 ? 2 : spc < 0.42 ? 3 : 0;
-      const sx = species === 1 ? 0.55 : species === 2 ? 1.45 : species === 3 ? 0.72 : 1;
-      const sy = species === 1 ? 1.75 : species === 2 ? 0.92 : species === 3 ? 0.7 : 0.85;
-      const cy = species === 1 ? 4.6 : species === 3 ? 2.9 : 3.6;
-      m.compose(new THREE.Vector3(x, y + 1.3, z), q, species === 3 ? new THREE.Vector3(1.15, 0.7, 1.15) : one); bt.setMatrixAt(i, m);
-      const rq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ((i * 53) % 100) / 100 * 6.28);
-      m.compose(new THREE.Vector3(x, y + cy * sc, z), rq, new THREE.Vector3(sc * sx, sc * sy, sc * sx)); bc.setMatrixAt(i, m);
-      const tone = 0.82 + ((i * 29) % 40) / 100;
-      const tint = species === 1 ? [0.62, 0.78, 0.62] : species === 2 ? [0.72, 0.86, 0.66] : species === 3 ? [1.06, 1.05, 0.7] : [0.95 + ((i * 7) % 10) / 100, 1, 0.85 + ((i * 13) % 20) / 100];
-      bc.setColorAt(i, new THREE.Color(tone * tint[0], tone * tint[1], tone * tint[2]));
-    });
-    [bt, bc].forEach((im) => { im.instanceMatrix.needsUpdate = true; });
-    if (bc.instanceColor) bc.instanceColor.needsUpdate = true;
+    const h01 = (x: number, z: number, k: number) => { const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
+    const W_SP: [TreeSpecies, number][] = [['comun', 0.2], ['platano', 0.14], ['ficus', 0.16], ['naranjo', 0.14], ['jacaranda', 0.12], ['olivo', 0.1], ['pino', 0.14]];
+    const pickSp = (u: number): TreeSpecies => { for (const [k, w] of W_SP) { if (u < w) return k; u -= w; } return 'comun'; };
+    const bySp = new Map<TreeSpecies, TreeRec[]>();
+    const mons = new Map<number, TreeRec[]>();                                      // árboles monumentales del catálogo, por especie
+    for (const t of broad) {
+      if (t[3]) { const c = t[6] ?? 0; if (!mons.has(c)) mons.set(c, []); mons.get(c)!.push(t); continue; }
+      const sp: TreeSpecies = h01(t[0], t[1], 1) < 0.75 ? pickSp(h01(Math.floor(t[0] / 45), Math.floor(t[1] / 45), 2)) : pickSp(h01(t[0], t[1], 3));
+      if (!bySp.has(sp)) bySp.set(sp, []);
+      bySp.get(sp)!.push(t);
+    }
+    const tc = new THREE.Color();
+    for (const [code, list] of mons) this.addMonumental(lt, list, MON_SPECIES[code] ?? MON_SPECIES[0], mk, trunkMat, leafMat, cx, cz, r);
+    for (const [sp, list] of bySp) {
+      const def = SPECIES[sp], geo = this.treeGeo(sp);
+      const bt = mk(geo.trunk, trunkMat, list.length, true);
+      const bc = mk(geo.crown, leafMat, list.length, true);
+      (lt.lod ??= []).push({ ims: [bt, bc], hi: [geo.trunk, geo.crown], lo: [geo.trunkLo, geo.crownLo], near: true, cx, cz, r });
+      list.forEach(([x, z], i) => {
+        const y = heightAt(x, z);
+        const rq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h01(x, z, 4) * 6.28);
+        const sc = 0.82 + h01(x, z, 5) * 0.36;
+        const lean = new THREE.Vector3(def.trunk.bend * def.trunk.h * 0.25 * sc, 0, 0).applyQuaternion(rq);   // la copa va sobre la punta del tronco torcido
+        m.compose(new THREE.Vector3(x, y - 0.05, z), rq, new THREE.Vector3(sc, sc, sc)); bt.setMatrixAt(i, m);
+        tc.setHex(def.trunk.color).multiplyScalar(0.9 + h01(x, z, 6) * 0.2); bt.setColorAt(i, tc);
+        m.compose(new THREE.Vector3(x + lean.x, y + def.crownY * sc, z + lean.z), rq, new THREE.Vector3(sc, sc, sc)); bc.setMatrixAt(i, m);
+        const tone = 0.84 + h01(x, z, 7) * 0.3;
+        bc.setColorAt(i, tc.setRGB(tone * def.tint[0], tone * def.tint[1], tone * def.tint[2]));
+      });
+      [bt, bc].forEach((im) => { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; });
+    }
 
     // palmeras: Phoenix canariensis (60 %) y Washingtonia (40 %), con altura, inclinación y color propios
     const assets = (this.palmAssets ??= createPalmAssets());
@@ -1445,7 +1543,7 @@ export class WorldScene {
     const dir = new THREE.Vector3();
     const tint = new THREE.Color();
     const planting = (
-      list: [number, number, number, number?][],
+      list: TreeRec[],
       trunkIM: THREE.InstancedMesh, crownIM: THREE.InstancedMesh, bulbIM: THREE.InstancedMesh, skirtIM: THREE.InstancedMesh | null,
       hMin: number, hMax: number, radius: number, crownScale: number
     ) => {
