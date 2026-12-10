@@ -488,6 +488,152 @@ function drawCell(style0: number, ground: boolean, c: Ctx, m: Ctx, ox: number, o
   m.restore();
 }
 
+type Goods = 'ropa' | 'tech' | 'super' | 'pan' | 'libros' | 'farmacia' | 'zapateria' | 'cafeteria';
+/** Mercancía (fondo del local) de la planta baja de cada estilo: la misma que se pinta en su escaparate. */
+const GROUND_GOODS: Goods[] = ['ropa', 'tech', 'ropa', 'super', 'pan', 'libros', 'farmacia', 'zapateria', 'cafeteria', 'tech', 'tech'];
+/** Plantas bajas alternativas (fila propia del atlas; el shader las reparte por tramo y por edificio): 0-3 portales, 4 local cerrado, 5 garaje, 6-9 tiendas, 10 ventana con reja. */
+export const ALT_CELLS = 11;
+const ALT_GOODS: (Goods | 'lobby' | 'room' | null)[] = ['lobby', 'lobby', 'lobby', null, null, null, 'ropa', 'super', 'tech', 'cafeteria', 'room'];
+const FRAME_COLS = [[0x3a, 0x3a, 0x40], [0x1f, 0x21, 0x25], [0x55, 0x58, 0x5e], [0x2a, 0x2c, 0x30], [0x1d, 0x1d, 0x20]];
+
+/** Vestíbulo de un portal visto desde la calle: mármol, buzones, ascensor y una maceta. */
+function lobby(c: Ctx, x: number, y: number, w: number, h: number) {
+  const g = c.createLinearGradient(x, y, x, y + h * 0.84); g.addColorStop(0, '#e6dccb'); g.addColorStop(1, '#cdbfa6');
+  c.fillStyle = g; c.fillRect(x, y, w, h * 0.84);
+  c.strokeStyle = 'rgba(120,100,80,0.18)'; c.lineWidth = 1;
+  for (let i = 1; i < 6; i++) { c.beginPath(); c.moveTo(x, y + i * h * 0.14); c.lineTo(x + w, y + i * h * 0.14); c.stroke(); }
+  c.fillStyle = '#8a8478'; c.fillRect(x, y + h * 0.84, w, h * 0.16);                                    // suelo de terrazo
+  c.fillStyle = 'rgba(255,255,255,0.18)'; c.fillRect(x, y + h * 0.84, w, 3);
+  c.fillStyle = '#9fa4a8'; c.fillRect(x + w * 0.06, y + h * 0.3, w * 0.3, h * 0.3);                    // buzones
+  c.fillStyle = '#6f7478';
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) c.fillRect(x + w * 0.06 + 3 + i * (w * 0.3 - 6) / 4, y + h * 0.3 + 3 + j * (h * 0.3 - 6) / 4, (w * 0.3 - 6) / 4 - 2, (h * 0.3 - 6) / 4 - 2);
+  c.fillStyle = '#b9bdc0'; c.fillRect(x + w * 0.55, y + h * 0.2, w * 0.3, h * 0.64);                  // ascensor
+  c.fillStyle = '#7d8286'; c.fillRect(x + w * 0.7 - 1, y + h * 0.2, 2, h * 0.64);
+  c.fillStyle = '#3a3a3a'; c.fillRect(x + w * 0.62, y + h * 0.13, w * 0.16, h * 0.05);
+  c.fillStyle = '#ffb040'; c.fillRect(x + w * 0.68, y + h * 0.14, w * 0.04, h * 0.03);
+  c.fillStyle = '#6b4a30'; c.fillRect(x + w * 0.4, y + h * 0.72, w * 0.1, h * 0.12);                  // maceta
+  c.fillStyle = '#3f7a3a'; c.beginPath(); c.arc(x + w * 0.45, y + h * 0.66, w * 0.08, 0, Math.PI * 2); c.fill();
+}
+
+/** Habitación de una vivienda en planta baja (fondo de la ventana con reja). */
+function room(c: Ctx, x: number, y: number, w: number, h: number) {
+  c.fillStyle = '#e8e0cf'; c.fillRect(x, y, w, h * 0.82);
+  c.fillStyle = '#7a5a3a'; c.fillRect(x, y + h * 0.82, w, h * 0.18);
+  c.fillStyle = '#5a4030'; c.fillRect(x + w * 0.15, y + h * 0.55, w * 0.45, h * 0.27);               // aparador
+  c.fillStyle = '#c9b48d'; c.fillRect(x + w * 0.2, y + h * 0.2, w * 0.3, h * 0.2);                   // cuadro
+  c.fillStyle = '#4a6a8a'; c.fillRect(x + w * 0.22, y + h * 0.22, w * 0.26, h * 0.16);
+  c.fillStyle = '#d9d2c2'; c.fillRect(x + w * 0.7, y + h * 0.1, w * 0.2, h * 0.72);                  // puerta
+}
+
+/** Fondo del local que se ve en perspectiva tras el cristal de la planta baja. */
+function backWall(c: Ctx, x: number, y: number, kind: Goods | 'lobby' | 'room' | null, r: () => number) {
+  if (kind === 'lobby') lobby(c, x, y, CELL, CELL);
+  else if (kind === 'room') room(c, x, y, CELL, CELL);
+  else if (kind) goods(c, x, y, CELL, CELL, kind, r);
+  else { c.fillStyle = '#8a8680'; c.fillRect(x, y, CELL, CELL); }
+}
+
+function stoneSurround(c: Ctx, x: number, y: number, w: number, h: number, col = '#cbc3b0') {
+  c.fillStyle = col; c.fillRect(x - 12, y - 12, w + 24, h + 12);
+  c.fillStyle = 'rgba(0,0,0,0.12)'; c.fillRect(x - 12, y - 12, w + 24, 3);
+}
+function plate(c: Ctx, x: number, y: number, txt: string, bg = '#1f4f9a', fg = '#ffffff') {
+  c.fillStyle = bg; c.fillRect(x, y, 22, 16); c.fillStyle = fg; c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, x + 11, y + 8.5); c.textAlign = 'start'; c.textBaseline = 'alphabetic';
+}
+function intercom(c: Ctx, x: number, y: number) {
+  c.fillStyle = '#9ea3a8'; c.fillRect(x, y, 16, 34); c.fillStyle = '#4a4e52';
+  for (let i = 0; i < 5; i++) c.fillRect(x + 4, y + 4 + i * 5, 8, 3);
+  c.fillStyle = '#2a2c2e'; c.fillRect(x + 3, y + 28, 10, 4);
+}
+function signBand(c: Ctx, m: Ctx, x: number, y: number, w: number, h: number, bg: string, fg: string, txt: string, font = 'bold 17px sans-serif') {
+  c.fillStyle = bg; c.fillRect(x, y, w, h); c.fillStyle = fg; c.font = font; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, x + w / 2, y + h / 2 + 1); c.textAlign = 'start'; c.textBaseline = 'alphabetic';
+  m.fillStyle = '#0f0'; m.fillRect(x + 4, y + 3, w - 8, h - 6);
+}
+function awning(c: Ctx, m: Ctx, a: string, b: string, y = 28) {
+  for (let i = 0; i < 9; i++) { c.fillStyle = i % 2 ? b : a; c.fillRect(24 + i * 23, y, 23, 30); }
+  c.fillStyle = 'rgba(0,0,0,0.18)'; c.fillRect(24, y + 26, 208, 4);
+  m.fillStyle = '#0f0'; m.fillRect(24, y, 208, 30);
+}
+
+/** Planta baja alternativa: portales, locales cerrados, garajes, otras tiendas y ventanas con reja. */
+function drawAltCell(k: number, c: Ctx, m: Ctx, ox: number, oy: number, r: () => number) {
+  c.save(); m.save(); c.translate(ox, oy); m.translate(ox, oy);
+  plaster(c, 0, 0, r);
+  m.fillStyle = '#000'; m.fillRect(0, 0, CELL, CELL);
+  c.fillStyle = '#cfc8b8'; c.fillRect(0, 230, CELL, 26);                                                 // zócalo de piedra
+  const num = String(2 + Math.floor(r() * 40));
+  if (k === 0) {                                                                                           // portal de madera con cuarterones, montante de cristal, número y telefonillo
+    stoneSurround(c, 74, 46, 108, 210);
+    glass(c, m, 80, 52, 96, 34);
+    c.fillStyle = '#2f2f33'; for (let i = 1; i < 4; i++) c.fillRect(80 + i * 24 - 1, 52, 2, 34);
+    c.fillStyle = '#6b4428'; c.fillRect(80, 90, 96, 166);
+    c.fillStyle = '#58381f'; for (const dx of [86, 130]) for (const dy of [98, 168]) c.fillRect(dx, dy, 40, 62);
+    c.fillStyle = '#3c2614'; c.fillRect(127, 90, 2, 166);
+    c.fillStyle = '#d4b04a'; c.fillRect(120, 170, 4, 10); c.fillRect(132, 170, 4, 10);
+    plate(c, 117, 20, num); intercom(c, 196, 132);
+  } else if (k === 1) {                                                                                    // portal moderno: chapa gris oscura y puerta de vidrio con vestíbulo
+    c.fillStyle = '#5d6166'; c.fillRect(56, 30, 144, 226);
+    glass(c, m, 76, 58, 104, 198);
+    frame(c, 76, 58, 104, 198, 7, '#2a2c30');
+    c.fillStyle = '#c8ccd0'; c.fillRect(160, 120, 5, 70);
+    c.fillStyle = '#d8dcdf'; c.font = 'bold 18px sans-serif'; c.textAlign = 'center'; c.fillText(num, 128, 48); c.textAlign = 'start';
+    intercom(c, 206, 128);
+  } else if (k === 2) {                                                                                    // portal de hierro forjado sobre cristal, con arco de piedra
+    c.fillStyle = '#d6cfbd'; c.beginPath(); c.moveTo(68, 256); c.lineTo(68, 96); c.arc(128, 96, 60, Math.PI, 0); c.lineTo(188, 256); c.closePath(); c.fill();
+    glass(c, m, 82, 84, 92, 172);
+    c.fillStyle = '#1d1d20';
+    for (let i = 0; i <= 8; i++) c.fillRect(82 + i * 11.4, 84, 3, 172);
+    c.fillRect(82, 84, 92, 4); c.fillRect(82, 160, 92, 4); c.fillRect(82, 252, 92, 4); c.fillRect(126, 84, 4, 172);
+    c.strokeStyle = '#1d1d20'; c.lineWidth = 3;
+    for (const cx of [104, 150]) { c.beginPath(); c.arc(cx, 122, 14, 0, Math.PI * 2); c.stroke(); c.beginPath(); c.arc(cx, 206, 14, 0, Math.PI * 2); c.stroke(); }
+    plate(c, 117, 14, num, '#f1ece0', '#26396a'); intercom(c, 200, 140);
+  } else if (k === 3) {                                                                                    // portal con arco y puerta verde
+    c.fillStyle = '#bfb6a1'; c.beginPath(); c.moveTo(70, 256); c.lineTo(70, 116); c.arc(128, 116, 58, Math.PI, 0); c.lineTo(186, 256); c.closePath(); c.fill();
+    c.fillStyle = '#2f5a3c'; c.beginPath(); c.moveTo(82, 256); c.lineTo(82, 116); c.arc(128, 116, 46, Math.PI, 0); c.lineTo(174, 256); c.closePath(); c.fill();
+    c.fillStyle = '#244a30'; c.fillRect(90, 130, 34, 50); c.fillRect(132, 130, 34, 50); c.fillRect(90, 192, 34, 54); c.fillRect(132, 192, 34, 54);
+    c.fillStyle = '#a89c80'; c.fillRect(120, 54, 16, 14);                                                // clave del arco
+    c.fillStyle = '#d4b04a'; c.beginPath(); c.arc(140, 188, 4, 0, Math.PI * 2); c.fill();
+    plate(c, 196, 90, num);
+  } else if (k === 4) {                                                                                    // local cerrado: persiana metálica, cartel de alquiler y algún garabato
+    c.fillStyle = '#d8d3c8'; c.fillRect(16, 22, 224, 26);
+    c.fillStyle = '#9aa0a5'; c.fillRect(20, 50, 216, 180);
+    c.fillStyle = '#80868b'; for (let y = 54; y < 230; y += 7) c.fillRect(20, y, 216, 2);
+    c.fillStyle = '#6a7075'; c.fillRect(20, 50, 216, 6);
+    c.fillStyle = '#fbfaf6'; c.fillRect(96, 110, 64, 44); c.fillStyle = '#c62f2a'; c.font = 'bold 13px sans-serif'; c.textAlign = 'center'; c.fillText('SE', 128, 128); c.fillText('ALQUILA', 128, 146); c.textAlign = 'start';
+    c.strokeStyle = r() < 0.5 ? 'rgba(40,90,170,0.55)' : 'rgba(170,40,90,0.5)'; c.lineWidth = 4; c.beginPath();
+    c.moveTo(34, 200); for (let i = 0; i < 6; i++) c.quadraticCurveTo(44 + i * 9, 170 + (i % 2) * 40, 52 + i * 9, 200); c.stroke();
+  } else if (k === 5) {                                                                                    // puerta de garaje seccional con placa de vado
+    c.fillStyle = '#bdb8ad'; c.fillRect(22, 56, 212, 174);
+    c.fillStyle = '#a7a296'; for (let y = 56; y < 230; y += 29) c.fillRect(22, y, 212, 3);
+    c.fillStyle = '#8f8a7f'; c.fillRect(16, 50, 224, 6); c.fillRect(16, 50, 6, 180); c.fillRect(234, 50, 6, 180);
+    c.fillStyle = '#ffffff'; c.fillRect(196, 18, 30, 26);
+    c.fillStyle = '#1f4f9a'; c.beginPath(); c.arc(211, 30, 9, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#d4232b'; c.lineWidth = 3; c.beginPath(); c.arc(211, 30, 9, 0, Math.PI * 2); c.stroke(); c.beginPath(); c.moveTo(205, 24); c.lineTo(217, 36); c.stroke();
+    c.fillStyle = '#26272b'; c.font = 'bold 6px sans-serif'; c.textAlign = 'center'; c.fillText('VADO', 211, 43); c.textAlign = 'start';
+  } else if (k >= 6 && k <= 9) {                                                                            // tiendas con otros toldos y rótulos
+    const kind = ALT_GOODS[k] as Goods;
+    const gx = k === 8 ? 14 : 34, gw = k === 8 ? 228 : 188;
+    glass(c, m, gx, 66, gw, 160);
+    goods(c, gx, 66, gw, 160, kind, r);
+    if (k === 8) { for (let i = 1; i < 4; i++) { c.fillStyle = '#1f2125'; c.fillRect(gx + i * gw / 4 - 2, 66, 4, 160); } frame(c, gx, 66, gw, 160, 6, '#1f2125'); }
+    else frame(c, gx, 66, gw, 160, 6, '#3a3a40');
+    if (k === 6) awning(c, m, '#2c5a9a', '#eef1f4');
+    else if (k === 7) { awning(c, m, '#2f7a3a', '#f3efe2'); c.fillStyle = '#8a5a2a'; for (const bx of [40, 92, 150]) c.fillRect(bx, 214, 40, 16); c.fillStyle = '#d8462a'; for (const bx of [44, 154]) c.fillRect(bx, 208, 32, 7); c.fillStyle = '#e2b12a'; c.fillRect(96, 208, 32, 7); }
+    else if (k === 8) signBand(c, m, 0, 26, CELL, 34, '#23262b', '#9fd8ff', 'MÓVILES');
+    else signBand(c, m, 40, 24, 176, 34, '#5a1f1a', '#f6e1b0', 'BAR', 'bold 22px serif');
+  } else {                                                                                                 // ventana de vivienda con reja y alféizar
+    stoneSurround(c, 86, 72, 84, 112, '#ddd5c4');
+    glass(c, m, 86, 72, 84, 112);
+    c.fillStyle = '#1d1d20';
+    for (let i = 0; i <= 6; i++) c.fillRect(86 + i * 13.5, 66, 3, 124);
+    c.fillRect(82, 66, 92, 4); c.fillRect(82, 128, 92, 3); c.fillRect(82, 188, 92, 4);
+    c.fillStyle = '#bdb4a2'; c.fillRect(78, 186, 100, 8);
+  }
+  const sh = c.createLinearGradient(0, CELL - 18, 0, CELL); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.12)');
+  c.fillStyle = sh; c.fillRect(0, CELL - 18, CELL, 18);
+  c.restore(); m.restore();
+}
+
 /** Elementos en relieve de cada celda (x, y, ancho, alto, altura 0..255; 128 = plano): balcones, cornisas, antepechos, zócalos, contraventanas. */
 const RAISED: Record<string, [number, number, number, number, number][]> = {
   '0u': [[62, 20, 132, 12, 190], [56, 208, 144, 18, 235], [0, 244, 256, 12, 215], [66, 206, 124, 4, 160]],
@@ -501,6 +647,15 @@ const RAISED: Record<string, [number, number, number, number, number][]> = {
 };
 RAISED['4u'] = RAISED['0u']; RAISED['4g'] = RAISED['0g']; RAISED['5u'] = RAISED['3u']; RAISED['5g'] = RAISED['3g'];
 RAISED['6u'] = RAISED['1u']; RAISED['6g'] = RAISED['1g']; RAISED['7u'] = RAISED['3u']; RAISED['7g'] = RAISED['3g']; RAISED['8u'] = RAISED['0u']; RAISED['8g'] = RAISED['0g'];
+RAISED['0a'] = [[62, 34, 132, 222, 200], [80, 90, 96, 166, 92]];                                     // portal de madera: marco de piedra y puerta rehundida
+RAISED['1a'] = [[56, 30, 144, 226, 175]];
+RAISED['2a'] = [[0, 230, 256, 26, 195]];
+RAISED['3a'] = [[62, 58, 132, 198, 196], [82, 116, 92, 140, 90]];
+RAISED['4a'] = [[20, 50, 216, 180, 100], [16, 22, 224, 26, 190]];                                    // persiana rehundida bajo el rótulo
+RAISED['5a'] = [[22, 56, 212, 174, 96], [16, 50, 224, 6, 185]];
+RAISED['6a'] = [[0, 230, 256, 26, 195], [24, 26, 208, 34, 205]]; RAISED['7a'] = RAISED['6a'];
+RAISED['8a'] = [[0, 26, 256, 34, 205]]; RAISED['9a'] = [[0, 230, 256, 26, 195], [40, 24, 176, 34, 200]];
+RAISED['10a'] = [[74, 60, 108, 136, 190], [78, 186, 100, 8, 225]];
 RAISED['9u'] = RAISED['1u']; RAISED['9g'] = RAISED['1g']; RAISED['10u'] = RAISED['1u']; RAISED['10g'] = RAISED['1g'];
 
 /** Mapa de alturas (blanco = sobresale, negro = hundido): ventanas rehundidas, marcos y molduras en relieve. Se usa para inclinar la normal en el shader. */
@@ -532,7 +687,7 @@ function buildHeightMap(mc: HTMLCanvasElement): THREE.CanvasTexture {
   }
   c.putImageData(img, 0, 0);
   for (let s = 0; s < FACADE_STYLES; s++) {
-    for (const [row, tag] of [[0, 'u'], [1, 'g']] as [number, string][]) {
+    for (const [row, tag] of [[3, 'u'], [4, 'g'], [2, 'a']] as [number, string][]) {
       for (const [x, y, w, h, v] of RAISED[`${s}${tag}`] ?? []) { c.fillStyle = `rgb(${v},${v},${v})`; c.fillRect(s * CELL + x, row * CELL + y, w, h); }
     }
   }
@@ -551,7 +706,9 @@ function buildHeightMap(mc: HTMLCanvasElement): THREE.CanvasTexture {
 }
 
 export function createFacadeAtlas(): { map: THREE.CanvasTexture; mask: THREE.CanvasTexture; height: THREE.CanvasTexture } {
-  const W = CELL * FACADE_STYLES, H = CELL * 2;
+  // filas del lienzo (de arriba abajo): 0 fondos de las plantas bajas alternativas · 1 fondos de las plantas bajas · 2 plantas bajas alternativas · 3 planta tipo · 4 planta baja
+  // (en el shader, con la v hacia arriba: 0 planta baja, 1 planta tipo, 2 alternativas, 3 y 4 fondos)
+  const W = CELL * FACADE_STYLES, H = CELL * 5;
   const cc = document.createElement('canvas');
   cc.width = W; cc.height = H;
   const mc = document.createElement('canvas');
@@ -560,9 +717,12 @@ export function createFacadeAtlas(): { map: THREE.CanvasTexture; mask: THREE.Can
   const r = rng(20251125);
   GLASS_RECTS = [];
   for (let s = 0; s < FACADE_STYLES; s++) {
-    drawCell(s, false, c, m, s * CELL, 0, r); // fila superior del canvas = planta tipo
-    drawCell(s, true, c, m, s * CELL, CELL, r); // fila inferior = planta baja
+    drawCell(s, false, c, m, s * CELL, 3 * CELL, r);
+    drawCell(s, true, c, m, s * CELL, 4 * CELL, r);
   }
+  for (let k = 0; k < ALT_CELLS; k++) drawAltCell(k, c, m, k * CELL, 2 * CELL, r);
+  for (let s = 0; s < FACADE_STYLES; s++) backWall(c, s * CELL, CELL, GROUND_GOODS[s], r);
+  for (let k = 0; k < ALT_CELLS; k++) backWall(c, k * CELL, 0, ALT_GOODS[k], r);
   const mk = (cv: HTMLCanvasElement, srgb: boolean) => {
     const t = new THREE.CanvasTexture(cv);
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -576,10 +736,12 @@ export function createFacadeAtlas(): { map: THREE.CanvasTexture; mask: THREE.Can
   const cd = c.getImageData(0, 0, W, H).data, md = m.getImageData(0, 0, W, H);
   const top = [0x5a, 0x6b, 0x82], bot = [0x27, 0x31, 0x3f];
   for (const [x, y, w, h] of GLASS_RECTS) {
+    const groundRow = y < 3 * CELL || y >= 4 * CELL;                                                     // escaparates y portales: el cristal lleva la mercancía pintada, así que vale todo salvo carpinterías y rejas
     for (let py = y; py < y + h; py++) {
       const k = (py + 0.5 - y) / h, ex = top.map((v, i) => v + (bot[i] - v) * k);
       for (let px = x; px < x + w; px++) {
         const i = (py * W + px) * 4;
+        if (groundRow) { md.data[i + 2] = md.data[i] > 128 && !FRAME_COLS.some((f) => Math.abs(cd[i] - f[0]) < 10 && Math.abs(cd[i + 1] - f[1]) < 10 && Math.abs(cd[i + 2] - f[2]) < 10) ? 255 : 0; continue; }
         const pure = Math.abs(cd[i] - ex[0]) < 12 && Math.abs(cd[i + 1] - ex[1]) < 12 && Math.abs(cd[i + 2] - ex[2]) < 12;
         md.data[i + 2] = pure ? 255 : 0;
       }
