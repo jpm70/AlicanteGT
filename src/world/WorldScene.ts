@@ -1537,8 +1537,9 @@ export class WorldScene {
     // palmeras: Phoenix canariensis (60 %) y Washingtonia (40 %), con altura, inclinación y color propios
     const assets = (this.palmAssets ??= createPalmAssets());
     const hash = (x: number, z: number) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
-    const phoenix = palms.filter((p) => hash(p[0], p[1]) < 0.6);
-    const wash = palms.filter((p) => hash(p[0], p[1]) >= 0.6);
+    const datil = palms.filter((p) => p[3] === 1);                               // datileras altas de alineación (calle San Vicente)
+    const phoenix = palms.filter((p) => p[3] !== 1 && hash(p[0], p[1]) < 0.6);
+    const wash = palms.filter((p) => p[3] !== 1 && hash(p[0], p[1]) >= 0.6);
     const up = new THREE.Vector3(0, 1, 0);
     const dir = new THREE.Vector3();
     const tint = new THREE.Color();
@@ -1573,6 +1574,11 @@ export class WorldScene {
       const tI = mk(assets.phoenix.trunk, assets.phoenix.trunkMat, phoenix.length, true), cI = mk(assets.phoenix.crown, assets.phoenix.crownMat, phoenix.length), bI = mk(assets.bulbGeo, assets.phoenix.trunkMat, phoenix.length);
       (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.phoenix.trunk, assets.phoenix.crown, assets.bulbGeo], lo: [assets.phoenix.trunkLo, assets.phoenix.crownLo, assets.bulbLo], near: true, cx, cz, r });
       planting(phoenix, tI, cI, bI, null, 6.2, 9.8, 1, 1.0);
+    }
+    if (datil.length) {
+      const tI = mk(assets.phoenix.trunk, assets.phoenix.trunkMat, datil.length, true), cI = mk(assets.phoenix.crown, assets.phoenix.crownMat, datil.length), bI = mk(assets.bulbGeo, assets.phoenix.trunkMat, datil.length);
+      (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.phoenix.trunk, assets.phoenix.crown, assets.bulbGeo], lo: [assets.phoenix.trunkLo, assets.phoenix.crownLo, assets.bulbLo], near: true, cx, cz, r });
+      planting(datil, tI, cI, bI, null, 11.5, 15.5, 0.8, 0.95);                // tronco alto y esbelto, copa algo menor
     }
     {
       const tI = mk(assets.wash.trunk, assets.wash.trunkMat, wash.length, true), cI = mk(assets.wash.crown, assets.wash.crownMat, wash.length), bI = mk(assets.bulbGeo, assets.wash.trunkMat, wash.length), sI = mk(assets.wash.skirt, assets.wash.skirtMat, wash.length);
