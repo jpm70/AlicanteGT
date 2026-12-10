@@ -98,6 +98,10 @@ LM_MALL = 21620936                                  # Centro Comercial Gran Vía
 GV_C, GV_R = (924.1, -2887.1), 52.9                # Plaza de Castalla (rotonda frente al centro comercial): centro y radio del eje de la calzada
 # esculturas de las rotondas de la Gran Vía (fotos y textos de «Alacantí de profit», abril de 2018, y de Alicante Vivo, solo como referencia;
 # centros: isletas de OSM y nodos tourism=artwork del extracto de Geofabrik)
+# paseo azul del Postiguet (fotos del usuario, solo referencia): baldosa de cubos en relieve azul claro, gris azulado y blanco sobre el eje del Passeig de Gómiz (OSM 22904957), en el tramo de la playa, con barandilla azul hacia la arena
+GOMIZ_ID = 22904957
+PASEO_BOX = (330.0, -660.0, 775.0, -200.0)        # x0, z0, x1, z1: de la Puerta del Mar al Meliá
+PASEO_HW = 4.5
 GV_ART = (("barco", -2267.9, 831.9), ("navarone", -598.7, -2331.1), ("paz", 156.5, -2478.8), ("milenio", 930.6, -2552.4),
           ("reloj", 1299.7, -2210.4), ("fuente_denia", 1465.9, -2056.6),
           ("orestes", 780.0, -2539.0))   # «Orestes a caballo»: mediana de la Av. de Juan Sanchís Candela, a ~120 m al oeste de la rotonda de Agatángelo Soler (ubicación dada por el usuario)
@@ -907,6 +911,13 @@ def build_tile(args):
     mosaic = unary_union(mosaic_geoms).buffer(25).buffer(-25).difference(roads) if mosaic_geoms else Polygon()   # cierra el hueco del edificio quitado
     plaza_u = unary_union(plaza_geoms).difference(roads) if plaza_geoms else Polygon()                      # la calzada manda: una plaza OSM solapada con una calle dejaba piedra clara (acera, +0,12 m) sobre el asfalto
     if plaza_geoms and not roads.is_empty: print("plaza sobre calzada", tx, tz, round(unary_union(plaza_geoms).intersection(roads).area), "m2", flush=True)
+    paseo_line, paseo = None, Polygon()
+    for e in hw:
+        if e["id"] == GOMIZ_ID:
+            _pl = LineString([P(p) for p in e["geometry"]]).intersection(box(PASEO_BOX[0], PASEO_BOX[1], PASEO_BOX[2], PASEO_BOX[3]))
+            if not _pl.is_empty:
+                paseo_line = _pl if _pl.geom_type == "LineString" else max(getattr(_pl, "geoms", [_pl]), key=lambda g: g.length)
+                paseo = paseo_line.buffer(PASEO_HW, cap_style=2, join_style=2).difference(roads)
     walk = unary_union([walk, sidew, plaza_u]).difference(mosaic)
     dk = build_decks(deck_ways, hf, (x0, z0, x1, z1), roads)
     hole_eff = dk["hole"]
@@ -972,6 +983,7 @@ def build_tile(args):
     roads_t = roads.intersection(tbox).difference(sea_free)
     walk_t = walk.intersection(tbox).difference(sea_free)
     mosaic_t = mosaic.intersection(tbox).difference(sea_free)
+    paseo_t = paseo.intersection(tbox).difference(sea_free).intersection(walk_t.buffer(0.01)) if not paseo.is_empty else Polygon()   # solo donde ya hay paseo (no sobre la arena ni la calzada)
     parks_t = parks.intersection(tbox)
     wild_t = {k_: unary_union(v_).difference(roads).difference(sea_free).difference(parks).intersection(tbox) for k_, v_ in wild_geoms.items()}
 
@@ -2045,6 +2057,24 @@ def build_tile(args):
                 lm_parts.append(cyl_at(ax_ + c_ * (R0 - 6.5), az_ + s_ * (R0 - 6.5), g_ + 0.7, g_ + 0.78, 0.6, hexrgb(foam), 8))
             ob_r = R0 + 0.6
         lm_obst.append({"id": -5, "h": 3, "p": [[round(ax_ + ob_r * math.cos(a_ * math.pi / 8), 2), round(az_ + ob_r * math.sin(a_ * math.pi / 8), 2)] for a_ in range(17)]})
+    # --- paseo azul del Postiguet: barandilla azul del lado de la arena (postes cada 2 m, pasamanos y travesaño; huecos para las bajadas a la playa) ---
+    if paseo_line is not None:
+        _pw = paseo.intersection(walk)                                                          # ancho real del paseo construido (puede ser menor que el nominal)
+        _hw = min(PASEO_HW, _pw.area / max(paseo_line.length, 1.0) / 2.0) if not _pw.is_empty else PASEO_HW
+        _sides = [paseo_line.parallel_offset(_hw - 0.1, sd_) for sd_ in ("left", "right")]
+        _sides = [g_ for g_ in _sides if not g_.is_empty]
+        if _sides:
+            rail_ = min(_sides, key=lambda g_: G["SEA"].distance(g_.interpolate(0.5, normalized=True)))     # la del lado del mar
+            Lr = rail_.length; blue_ = 0x1f5fb8; d_ = 0.0
+            while d_ < Lr - 2.0:
+                if (d_ % 55.0) > 50.0: d_ += 2.0; continue                                  # bajada a la arena
+                a_, b_ = rail_.interpolate(d_), rail_.interpolate(min(d_ + 2.0, Lr))
+                if not (x0 <= a_.x < x1 and z0 <= a_.y < z1): d_ += 2.0; continue
+                ga_, gb_ = float(hf(a_.x, a_.y)) + 0.13, float(hf(b_.x, b_.y)) + 0.13
+                _bar([a_.x, ga_, a_.y], [a_.x, ga_ + 1.0, a_.y], 0.035, blue_, 6)
+                _bar([a_.x, ga_ + 1.0, a_.y], [b_.x, gb_ + 1.0, b_.y], 0.03, blue_, 6)
+                _bar([a_.x, ga_ + 0.5, a_.y], [b_.x, gb_ + 0.5, b_.y], 0.02, blue_, 5)
+                d_ += 2.0
     # --- Glorieta de la Estrella: fuente con cascada (cuenco de piedra, agua, caída blanca, montículo con escultura de acero) ---
     if x0 <= EST_C[0] < x1 and z0 <= EST_C[1] < z1:
         ex_, ez_ = EST_C; ge_ = float(hf(ex_, ez_)); RI = EST_R
@@ -2774,7 +2804,12 @@ def build_tile(args):
     add("Ground", ground_g, 0.0, hexrgb(0xb7ad98), tint=True)
     add("Park", parks_t, 0.02, hexrgb(0x5f8a4a))
     add("Road", roads_t, 0.03, hexrgb(0x33363b))
-    add("Sidewalk", walk_t, 0.12, hexrgb(0xd2cbb9))
+    add("Sidewalk", walk_t.difference(paseo_t) if not paseo_t.is_empty else walk_t, 0.12, hexrgb(0xd2cbb9))   # el paseo azul sigue contando como acera (farolas, bancos, peatones), solo cambia su malla
+    if not paseo_t.is_empty:
+        _c = list(paseo_line.coords); _dx, _dz = _c[-1][0] - _c[0][0], _c[-1][1] - _c[0][1]; _l = math.hypot(_dx, _dz); pax = (_dx / _l, _dz / _l)
+        def puv(x, z):                                                                   # baldosa alineada con el paseo; la textura abarca 4 cubos (~2,4 m)
+            return np.column_stack([(x * pax[0] + z * pax[1]) / 2.4, (-x * pax[1] + z * pax[0]) / (2.4 * 444 / 512)])
+        add("Paseo", paseo_t, 0.13, hexrgb(0xffffff), uvfn=puv)
     if not mosaic_t.is_empty:
         big = max(polys_of(unary_union(mosaic_geoms)), key=lambda g: g.area)
         mrr = big.minimum_rotated_rectangle; mc = list(mrr.exterior.coords)
