@@ -631,3 +631,27 @@ export function createMosaicTexture(): THREE.CanvasTexture {
   t.anisotropy = 8;
   return t;
 }
+
+/** Paseo azul del Postiguet: baldosa de cubos en relieve (cada hexágono son tres rombos: tapa blanca, cara azul claro y cara gris azulada). La textura abarca 4 cubos a lo ancho y se repite sin costuras. */
+export function createPaseoTexture(): THREE.CanvasTexture {
+  const W = 512, H = 444, s = W / (4 * Math.sqrt(3)), hw = (s * Math.sqrt(3)) / 2;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const c = cv.getContext('2d')!;
+  const poly = (pts: [number, number][], col: string) => { c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (const p of pts.slice(1)) c.lineTo(p[0], p[1]); c.closePath(); c.fillStyle = col; c.fill(); c.strokeStyle = 'rgba(40,55,75,0.35)'; c.lineWidth = 1.5; c.stroke(); };
+  for (let j = -1; j <= 4; j++) {
+    for (let i = -1; i <= 4; i++) {
+      const cx = i * 2 * hw + (j & 1 ? hw : 0), cy = j * 1.5 * s;
+      const top: [number, number] = [cx, cy - s], ur: [number, number] = [cx + hw, cy - s / 2], lr: [number, number] = [cx + hw, cy + s / 2];
+      const bot: [number, number] = [cx, cy + s], ll: [number, number] = [cx - hw, cy + s / 2], ul: [number, number] = [cx - hw, cy - s / 2], ce: [number, number] = [cx, cy];
+      poly([ce, ul, top, ur], '#dde4e8');                                       // tapa
+      poly([ce, ul, ll, bot], '#a2bedb');                                       // cara clara
+      poly([ce, ur, lr, bot], '#6e8bae');                                       // cara en sombra
+    }
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}

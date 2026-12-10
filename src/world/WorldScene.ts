@@ -26,7 +26,7 @@ import { WIND } from './wind';
 import { Signals } from './signals';
 import { Rain } from './rain';
 import { Police, type PoliceEvent } from './police';
-import { createFacadeAtlas, createMosaicTexture, FACADE_STYLES } from './facades';
+import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
 import { DeckIndex, type DeckLine } from './decks';
 
@@ -213,6 +213,7 @@ export class WorldScene {
   private wetU = { value: 0 };                       // humedad del asfalto: 0 de día, 0,45 al atardecer, 1 de noche (charcos con reflejo del cielo)
   private wetOf(mode: AtmosphereMode) { return this.raining ? 1 : mode === 'night' ? 1 : mode === 'sunset' ? 0.45 : 0; }
   private mosaicMat: THREE.MeshStandardMaterial | null = null;
+  private paseoMat: THREE.MeshStandardMaterial | null = null;
   private plainMats: Record<string, THREE.Material> = {};
   private dummyTex: THREE.DataTexture | null = null;
   private palmAssets: PalmAssets | null = null;
@@ -596,6 +597,8 @@ export class WorldScene {
           m.castShadow = false;
         } else if (n === 'Walls') {
           m.material = this.wallMat ??= this.makeWallMaterial();
+        } else if (n === 'Paseo') {
+          m.material = this.paseoMat ??= new THREE.MeshStandardMaterial({ map: createPaseoTexture(), roughness: 0.55, metalness: 0.02 });
         } else if (n === 'Mosaic') {
           m.material = this.mosaicMat ??= new THREE.MeshStandardMaterial({ map: createMosaicTexture(), roughness: 0.6, metalness: 0.05 });
         } else {
