@@ -109,6 +109,10 @@ GV_ART = (("barco", -2267.9, 831.9), ("navarone", -598.7, -2331.1), ("paz", 156.
 TOROS_FRONT = ((-272.5, -1065.5), (-269.0, -1042.0))  # Plaza de Toros: fachada principal (cuerpo saliente que mira a la Plaza de España); fotos del usuario
 MERCAT_FRONT = ((-355.1, -518.8), (-342.1, -524.9))  # Mercado Central: cara exterior del cuerpo de la escalinata (Av. Alfonso el Sabio)
 ENCIERRO_C = (-297.0, -1020.0)                       # escultura del encierro (jinete con garrocha y toros) en la isleta de la Plaza de España
+PAU5 = (5440.0, -4960.0, 6200.0, -4150.0)    # PAU 5 (Av. Maestro José Garberí Serrano): torres residenciales de 2000-2020 y bulevar central arbolado (fotos del usuario)
+PAU5_COLS = [0xf4f2ec, 0xefe8da, 0xe6d9bf, 0xdcc49c, 0xf1ede4, 0xe9dfca]   # blanco, crema y beige ladrillo (el n.º 11)
+PAU5_GLORIETA = (5503.0, -4846.0)            # isleta de césped de la glorieta al pie de la avenida
+def in_pau5(x, z): return PAU5[0] <= x <= PAU5[2] and PAU5[1] <= z <= PAU5[3]
 FORMAL_PARKS = {21131240, 21131241, 21131243}         # paseo central de la Av. del Pintor Xavier Soler (parques de OSM): trazado formal con parterres (foto aérea del usuario)
 FSOTO_PLAY = (-671.0, -160.0)                        # Federico Soto: parque infantil del paseo central (centro del jardín de OSM; foto del usuario)
 CARB_TURRET = (116.0, -156.4)                        # Casa Carbonell: torreón fino con linterna y aguja (esquina hacia la Plaza Puerta del Mar, al fondo)
@@ -515,7 +519,16 @@ def park_vegetation(parks_t, x0, z0, x1, z1):
         if inner.is_empty: continue
         shapely.prepare(inner)
         c = pg.centroid; marjal = math.hypot(c.x - MARJAL[0], c.y - MARJAL[1]) < MARJAL[2]
-        step = 8.0 if marjal else (10.5 if pg.area > 1500 else 12.5)
+        pau = in_pau5(c.x, c.y)                                                    # bulevar del PAU 5: bosquete denso de hoja ancha, casi sin palmeras
+        if pau and pg.contains(Point(*PAU5_GLORIETA)):                             # Glorieta de la Constitución Europea: césped despejado con palmeras sueltas por el borde
+            ring = inner.buffer(-2.0).exterior if not inner.buffer(-2.0).is_empty and inner.buffer(-2.0).geom_type == "Polygon" else None
+            if ring is not None:
+                n = max(6, int(ring.length // 18.0))
+                for k in range(n):
+                    q = ring.interpolate((k + 0.5) * ring.length / n)
+                    if x0 <= q.x < x1 and z0 <= q.y < z1: out.append([round(q.x, 2), round(q.y, 2), 1])
+            continue
+        step = 8.0 if marjal else 7.2 if pau else (10.5 if pg.area > 1500 else 12.5)
         minx, minz, maxx, maxz = pg.bounds
         gx = minx - (minx % step)
         while gx < maxx:
@@ -523,8 +536,8 @@ def park_vegetation(parks_t, x0, z0, x1, z1):
             while gz < maxz:
                 hh = int(hashlib.md5(f"pv{round(gx)}_{round(gz)}".encode()).hexdigest()[:8], 16)
                 px = gx + (((hh % 1000) / 1000.0) - 0.5) * step * 0.95; pz = gz + ((((hh >> 10) % 1000) / 1000.0) - 0.5) * step * 0.95
-                if x0 <= px < x1 and z0 <= pz < z1 and (hh >> 20) % 100 < (88 if marjal else 70) and inner.contains(Point(px, pz)):
-                    palm = (hh >> 12) % 100 < (52 if marjal else 36)
+                if x0 <= px < x1 and z0 <= pz < z1 and (hh >> 20) % 100 < (88 if marjal else 84 if pau else 70) and inner.contains(Point(px, pz)):
+                    palm = (hh >> 12) % 100 < (52 if marjal else 5 if pau else 36)
                     out.append([round(px, 2), round(pz, 2), 1 if palm else 0])
                 gz += step
             gx += step
@@ -1123,6 +1136,28 @@ def build_tile(args):
                         det.add_parts([box_at(cx2, cz2, yy + 0.14, yy + 1.0, 1.9, 0.06, ang, [58, 60, 64, 255])])
                         nb_ += 1
 
+    def terraces(ring, ccw, levels, seed):
+        """Terrazas corridas en cada planta (PAU 5): losa blanca que vuela 1,5 m y barandilla de vidrio, en las fachadas largas que dan a la calle
+        (si no hay ninguna, en las dos más largas). Las fotos del usuario muestran estas bandas horizontales en casi todos los bloques de la avenida."""
+        faces = []
+        for ri in range(len(ring) - 1):
+            (xa, za), (xb, zb) = ring[ri], ring[ri + 1]
+            L = math.hypot(xb - xa, zb - za)
+            if L < 9.0: continue
+            tx_, tz_ = (xb - xa) / L, (zb - za) / L
+            nx_, nz_ = (tz_, -tx_) if ccw else (-tz_, tx_)
+            mx, mz = (xa + xb) / 2, (za + zb) / 2
+            faces.append((L, roads_near.contains(Point(mx + nx_ * 1.5, mz + nz_ * 1.5)), xa, za, tx_, tz_, nx_, nz_, mx, mz))
+        sel = [f for f in faces if f[1]] or sorted(faces, reverse=True)[:2]
+        slab = [242, 241, 236, 255]; glass = [158, 178, 184, 255]; edge = [226, 226, 222, 255]           # vidrio claro (antes, oscuro: parecían franjas azules)
+        for L, _, xa, za, tx_, tz_, nx_, nz_, mx, mz in sel:
+            y0 = float(hf(mx, mz)); ang = -math.atan2(tz_, tx_); Ls = L - 1.0
+            for fl in range(1, int(levels)):
+                yy = y0 + fl * FLOOR + 0.25
+                lm_parts.extend([box_at(mx + nx_ * 0.75, mz + nz_ * 0.75, yy - 0.26, yy, Ls, 1.5, ang, slab),       # a «Landmark»: el mobiliario de «Detail» se oculta de lejos y las terrazas son parte del edificio
+                               box_at(mx + nx_ * 1.47, mz + nz_ * 1.47, yy, yy + 1.05, Ls, 0.05, ang, glass),
+                               box_at(mx + nx_ * 1.47, mz + nz_ * 1.47, yy + 1.05, yy + 1.12, Ls, 0.09, ang, edge)])
+
     # --- edificios ---
     wv, wf, wc, wu = [], [], [], []; rv, rf, rc = [], [], []
     ao_v, ao_f, ao_c = [], [], []
@@ -1323,6 +1358,9 @@ def build_tile(args):
                 _v = (seed >> 9) % 8
                 if _v < 4: st = 9; col = hexrgb((0xdba47a, 0xe3b48c, 0xc98a62, 0xb9683f)[_v]); rcol = hexrgb(0xa8a39a)
                 elif _v < 6: st = 10; col = hexrgb((0xf1e8cf, 0xe9dcbc)[_v - 4]); rcol = hexrgb(0xa8a39a)
+            _pau = not is_lm and not _chir and h >= 15 and in_pau5(_c.x, _c.y) and (cyear or 9999) >= 1995 and (not cuse or cuse.startswith("1_"))
+            if _pau:                                                                                                          # PAU 5: torres residenciales blancas o beige con terrazas corridas (no bloques de oficinas ni remates azules)
+                st = 10; col = hexrgb(PAU5_COLS[seed % len(PAU5_COLS)]); rcol = hexrgb(0xb3afa6)          # ventanales de suelo a techo (las ventanas de ensanche no pegan en un bloque de 2010)
             if e["id"] in BFIX: col = hexrgb(BFIX[e["id"]][0]); rcol = hexrgb(BFIX[e["id"]][1]); st = BFIX[e["id"]][2]
             styles[st] += 1
             ext = list(poly.exterior.coords)
@@ -1359,7 +1397,7 @@ def build_tile(args):
                     if _cm is not None:
                         base = sum(len(a) for a in rv)
                         rv.append(np.asarray(_cm.vertices)); rf.append(np.asarray(_cm.faces)[:, ::-1] + base); rc.append(np.asarray(_cm.visual.vertex_colors))
-            if st in (9, 10) and h >= 30 and not is_lm:                                                                           # torre alta de la Playa de San Juan: remate azul (cuerpo de escalera, cornisa y mástil)
+            if st in (9, 10) and h >= 30 and not is_lm and not _pau:                                                                           # torre alta de la Playa de San Juan: remate azul (cuerpo de escalera, cornisa y mástil)
                 _rc = poly.minimum_rotated_rectangle; _q = list(_rc.exterior.coords)[:4]; _e1 = (_q[1][0] - _q[0][0], _q[1][1] - _q[0][1]); _e2 = (_q[2][0] - _q[1][0], _q[2][1] - _q[1][1])
                 _la, _lb = math.hypot(*_e1), math.hypot(*_e2); _an = -math.atan2(_e1[1], _e1[0]); _cc = _rc.centroid; blue = hexrgb(0x1f56a8); bluel = hexrgb(0x4a86d0)
                 lm_parts.append(box_at(_cc.x, _cc.y, ytop, ytop + 0.7, _la + 0.8, _lb + 0.8, _an, bluel))
@@ -1368,6 +1406,8 @@ def build_tile(args):
                 lm_parts.append(box_at(_cc.x, _cc.y, ytop + 4.6, ytop + 9.0, 0.15, 0.15, _an, blue))
             if not is_lm and h >= 5.0:
                 for p_ in _restp: facade_details(list(p_.exterior.coords), p_.exterior.is_ccw, levels_f, seed + pi)
+            if _pau:
+                for p_ in _restp: terraces(list(p_.exterior.coords), p_.exterior.is_ccw, levels_f, seed + pi)
             for hole in poly.interiors:
                 emit_ring(list(hole.coords), not hole.is_ccw, st, levels_f, col, ytop)
             rm = tri_mesh(poly, ytop, rcol)
