@@ -1,6 +1,6 @@
-# AlicanteGT — pendiente (actualizado el 09/12/2026)
+# AlicanteGT — pendiente (actualizado el 10/12/2026)
 
-Estado: `main` con los PR hasta el #204 mergeados y nada abierto. La revisión detallada de los últimos PR (y qué falta comprobar en vivo) está en `REVISION.md`.
+Estado: `main` con los PR hasta el #218 mergeados y nada abierto. La revisión detallada de los últimos PR (y qué falta comprobar en vivo) está en `REVISION.md`.
 
 Pipeline tras tocar datos:
 1. `pbf_to_tiles` → `pbf_building_relations` → `pbf_barriers` → `pbf_pois` → `pbf_furniture` → `pbf_addresses` → `pbf_bus_routes` → `pbf_tram`.
@@ -68,6 +68,8 @@ Pipeline tras tocar datos:
 - **Cristales más reales**: detrás del vidrio limpio de las plantas altas hay una habitación en perspectiva (mapeo interior) con muebles, cuadros, persianas venecianas y cortinas distintas en cada ventana; vidrio dieléctrico (casi transparente de frente, espejo de lado) que refleja más en los edificios modernos; el reflejo del cielo lleva una silueta de ciudad; de noche solo se ve por dentro lo encendido.
 - **MARQ**: fachada fija hacia la plaza del Doctor Gómez Ulla (el cuerpo saliente de OSM): dos torres con loggia de tres arcos y pináculos, pórtico de dos columnas, balcón, panel de azulejo, remate central y escalinata; tono crema más cálido.
 - **Torre Alacant**: forjados blancos volados en cada planta y toldos amarillos en la mayoría de las terrazas (unos bajados y otros recogidos).
+- **Puente de Jovellanos / Av. de Dénia (#218)**: los coches de la calle de abajo ya no «saltan» al tablero (la altura del puente solo se aplica a la vía que va ≥ 60 % sobre él).
+- **Fotogramas de solo cielo (#218)**: causa real, la valla y el bordillo del tranvía con las dos caras en los mismos vértices → normales nulas → NaN → el bloom lo extendía y el lienzo quedaba transparente. Arreglado en origen y con red de seguridad en el pase de bruma. Si vuelve a salir, buscar NaN en el renderTarget tras el RenderPass y bisecar mallas ocultándolas.
 - Pendiente de la quinta tanda: paseo azul del Postiguet; rotondas con elementos artísticos (fotos en alacantideprofit.blogspot.com, entrada de abril de 2018).
 
 ## Pendiente (por prioridad)
