@@ -182,3 +182,15 @@ describe('túneles: el coche de la calle no cae a la trinchera y el del túnel n
     expect(r.dx).toBeCloseTo(0.3 + 1.05 + 0.5, 1);
   });
 });
+
+describe('trenchPush: el coche que cruza por un puente sobre una trinchera', () => {
+  // Av. Pintor Pérez Gil (5247,−3852): el puente pasa a ~3-5 m por encima del paso inferior abierto de la calle Fotógrafo Francisco Cano.
+  // El pretil de la trinchera empujaba también al coche del puente y lo dejaba clavado.
+  const d = idx({ w: 8.5, p: [[-40, 0, 0], [-20, 0, 4], [20, 0, 4], [40, 0, 0]] }, { w: 6.2, p: [[0, -30, 0], [0, -10, -1.5], [0, 10, -1.5], [0, 30, 0]] });
+  test('sobre el tablero del puente no hay pretil de la trinchera de abajo', () => {
+    for (let x = -12; x <= 12; x += 1) expect(d.trenchPush(x, 0.5, 0, 4)).toBeNull();
+  });
+  test('a ras de calle, junto a la trinchera, el pretil sigue', () => {
+    expect(d.trenchPush(3, -8, 0, 0)).not.toBeNull();
+  });
+});

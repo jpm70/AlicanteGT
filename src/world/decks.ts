@@ -140,6 +140,7 @@ export class DeckIndex {
       const o = sg.ao + (sg.bo - sg.ao) * tr, depth = -o;
       if (depth < MOUTH || depth >= OPEN_LIMIT) continue;
       if (carY < base + o + 0.6) continue;                                          // va dentro de la trinchera, por la rampa: ahí retienen sus muros (clampPush)
+      if (carY > base + 1.0) continue;                                              // va por un puente que pasa por encima (Av. Pintor Pérez Gil sobre el paso inferior de Fotógrafo Francisco Cano): el pretil es de la calle, no del tablero
       const px = sg.ax + dx * tr, pz = sg.az + dz * tr, L = Math.sqrt(l2);
       let vx = x - px, vz = z - pz, d = Math.hypot(vx, vz);
       if (d < 1e-3) { vx = -dz / L; vz = dx / L; d = 1; } else { vx /= d; vz /= d; }
