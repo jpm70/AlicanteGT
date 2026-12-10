@@ -42,6 +42,8 @@ interface RacingHudProps {
   onToggleDock: () => void;
   onTouchControl: (key: 'throttle' | 'brake' | 'left' | 'right' | 'handbrake' | 'reverse', active: boolean) => void;
   onTouchSteer: (value: number) => void;
+  /** Se pilota el helicóptero (cambia los mandos táctiles y la ayuda de teclas) */
+  heli?: boolean;
 }
 
 const CAMERA_LABELS: Record<CameraPreset, string> = {
@@ -81,6 +83,7 @@ export const RacingHud: React.FC<RacingHudProps> = ({
   onToggleDock,
   onTouchControl,
   onTouchSteer,
+  heli,
 }) => {
   const coarse = useCoarsePointer();
   const speedRounded = Math.round(telemetry.speedKmh);
@@ -170,7 +173,7 @@ export const RacingHud: React.FC<RacingHudProps> = ({
       </header>
 
       {/* Mandos táctiles: volante analógico + pedales (solo pantallas táctiles) */}
-      {coarse ? <TouchControls onKey={onTouchControl} onSteer={onTouchSteer} /> : <div />}
+      {coarse ? <TouchControls onKey={onTouchControl} onSteer={onTouchSteer} heli={heli} /> : <div />}
       {coarse && <RotatePrompt />}
 
       {/* En pantallas táctiles el asa del panel es un icono pequeño en la esquina (centrado tapaba el parabrisas al girar el móvil) */}
@@ -230,7 +233,9 @@ export const RacingHud: React.FC<RacingHudProps> = ({
                     {telemetry.gear}
                   </span>
                   <span className="text-xs font-medium text-slate-300 whitespace-nowrap">
-                    {telemetry.isDrifting
+                    {telemetry.altM !== undefined
+                      ? `Altura ${telemetry.altM} m`
+                      : telemetry.isDrifting
                       ? 'Derrape'
                       : telemetry.isBraking
                         ? 'Frenando'
@@ -378,7 +383,7 @@ export const RacingHud: React.FC<RacingHudProps> = ({
 
           {/* Discreet Single-Line Keyboard Reference */}
           <div className="mt-2.5 hidden items-center justify-between border-t border-white/8 pt-2 text-[11px] text-slate-400 sm:flex">
-            <span>WASD o Flechas: Conducir · Espacio: Freno de mano y derrape</span>
+            <span>{heli ? 'W/S: Adelante/atrás · A/D: Girar · Espacio: Subir · Mayús: Bajar · G: Volver al coche' : 'WASD o Flechas: Conducir · Espacio: Freno de mano y derrape · G: Helicóptero'}</span>
             <span>C: Cámara · 1 / 2 / 3: Ambiente · R: Reiniciar · T: Tráfico · L: Lugares · J: Misiones · M: Mapa · H: Ocultar HUD</span>
           </div>
         </div>

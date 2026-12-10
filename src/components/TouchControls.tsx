@@ -7,6 +7,8 @@ interface Props {
   onKey: (key: Key, active: boolean) => void;
   /** Dirección analógica de −1 (izquierda) a 1 (derecha); 0 = recto. */
   onSteer: (value: number) => void;
+  /** Helicóptero: los botones pasan a Subir / Bajar / Atrás / Avanzar */
+  heli?: boolean;
 }
 
 /** ¿Pantalla táctil como entrada principal? (móvil o tableta; el PC con ratón no entra). */
@@ -98,15 +100,15 @@ function Pedal({ label, k, onKey, className }: { label: string; k: Key; onKey: P
 }
 
 /** Mandos táctiles: volante analógico a la izquierda, pedales a la derecha. Solo en pantallas táctiles. */
-export const TouchControls: React.FC<Props> = ({ onKey, onSteer }) => {
+export const TouchControls: React.FC<Props> = ({ onKey, onSteer, heli }) => {
   return (
     <div className="pointer-events-none flex items-end justify-between px-1 pb-16">
       <div className="pointer-events-auto"><Wheel onSteer={onSteer} /></div>
       <div className="pointer-events-auto flex items-end gap-2">
-        <Pedal label="Derrape" k="handbrake" onKey={onKey} className="h-12 border-amber-400/40 bg-[#0a0f1c]/85 px-3 text-xs text-amber-300" />
-        <Pedal label="Atrás" k="reverse" onKey={onKey} className="h-12 border-sky-400/40 bg-[#0a0f1c]/85 px-3 text-xs text-sky-300" />
-        <Pedal label="Freno" k="brake" onKey={onKey} className="h-16 w-20 border-rose-400/40 bg-[#0a0f1c]/85 text-sm text-rose-300" />
-        <Pedal label="Gas" k="throttle" onKey={onKey} className="h-24 w-24 border-amber-300/50 bg-amber-500 text-base text-slate-950" />
+        <Pedal label={heli ? 'Subir' : 'Derrape'} k="handbrake" onKey={onKey} className="h-12 border-amber-400/40 bg-[#0a0f1c]/85 px-3 text-xs text-amber-300" />
+        <Pedal label={heli ? 'Bajar' : 'Atrás'} k="reverse" onKey={onKey} className="h-12 border-sky-400/40 bg-[#0a0f1c]/85 px-3 text-xs text-sky-300" />
+        <Pedal label={heli ? 'Atrás' : 'Freno'} k="brake" onKey={onKey} className="h-16 w-20 border-rose-400/40 bg-[#0a0f1c]/85 text-sm text-rose-300" />
+        <Pedal label={heli ? 'Avanzar' : 'Gas'} k="throttle" onKey={onKey} className="h-24 w-24 border-amber-300/50 bg-amber-500 text-base text-slate-950" />
       </div>
     </div>
   );
