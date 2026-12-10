@@ -60,7 +60,7 @@ Pipeline tras tocar datos:
   - Puerta del Milenio (Plaza de Agatángelo Soler);
   - reloj de sol (León de Nicaragua);
   - gran fuente de la Av. de Dénia.
-  - Falta «Orestes a caballo» de Seguí (no se ha podido ubicar su rotonda).
+  - «Orestes a caballo»: en la mediana de la Av. de Juan Sanchís Candela, a ~120 m al oeste de la rotonda de Agatángelo Soler (#220).
 - **Más edificios con fotos del usuario** (sexta tanda):
   - Casa de las Brujas (Av. del Doctor Gadea 10, esquina San Fernando): muros crema rosado, pilastras verde claro, balcones de hierro, alero de madera y torre de esquina con miradores de arcos y chapitel apuntado de escamas;
   - «Representantes» (junto a la Plaza de Toros): bandas blancas de terrazas en cada planta, algunos toldos naranjas y barandilla roja de antenas en la azotea;
