@@ -10,6 +10,12 @@ export interface DeckLine { w: number; p: [number, number, number][] }
 export const DECK_CELL = 30;
 /** Profundidad (m) a partir de la cual el túnel va cubierto (como `OPEN_LIMIT` de tools/world_decks.py). */
 export const OPEN_LIMIT = 5.6;
+/** Boca de la rampa del túnel: hasta esta profundidad (m) el coche de la calle puede entrar en ella; más abajo la trinchera tiene pretil (`trenchPush`). */
+export const MOUTH = 0.3;
+/** Pretil de la trinchera: de la cara del muro (medio ancho de la calzada) a 0,5 m más allá; tapa también la franja de suelo recortada (hueco a medio ancho + 0,25). */
+export const PARAPET_OUT = 0.5;
+/** Medio ancho del coche para los pretiles (como en `clampPush`). */
+const CAR_HALF = 1.05;
 
 export class DeckIndex {
   readonly cells = new Map<string, DeckSeg[]>();
@@ -66,32 +72,89 @@ export class DeckIndex {
 
   /**
    * Altura de la superficie transitable en (x,z) sobre un terreno a cota `base`: el terreno, o el tablero de un puente / la solera de un túnel
-   * si el coche va sobre él (continuidad con `ref`, la altura del fotograma anterior). `snap` = al aparecer/teletransportar.
+   * si el coche va sobre él (continuidad con `ref`, la altura del fotograma anterior). `snap` = al aparecer/teletransportar. (px, pz) = dónde estaba
+   * el coche en el fotograma anterior (NaN si no se sabe); `rel` = su altura sobre el terreno entonces (por defecto ref − base, que vale si el terreno es llano).
    */
-  groundY(x: number, z: number, base: number, ref: number, snap = false): number {
+  groundY(x: number, z: number, base: number, ref: number, snap = false, px = NaN, pz = NaN, rel = ref - base): number {
     const arr = this.at(x, z);
     if (!arr) return base;
     // Dos clases de candidatos: tramos cuya proyección cae DENTRO del tramo (el coche va sobre él) y «remates» (el punto queda más allá de un extremo, a menos de medio ancho).
     // Los remates solo cuentan si no hay ningún tramo interior alcanzable: antes el extremo del tramo anterior (o del tablero contiguo) quedaba siempre más cerca de la altura
     // del fotograma anterior que el tramo de verdad, así que ganaba y el coche se quedaba enganchado a la cota del vértice hasta alejarse medio ancho: en las rampas empinadas
     // iba ~2 m por debajo del tablero, subía a escalones y el pretil lo frenaba en seco (segunda rampa de Jovellanos, 787,−713).
-    let bestI = base, bdI = Infinity, bestC = base, bdC = Infinity;
+    let bestI = base, bdI = Infinity, bestC = base, bdC = Infinity, anyI = base, adI = Infinity;
+    // el coche que va por la calle (a ras de suelo o por encima) no se cuela de lado en la rampa de un túnel: solo entra por la boca (a menos de MOUTH m
+    // de profundidad) o, si un fotograma largo se la salta, viniendo por la propia rampa desde la boca. Antes bastaba con que la rampa estuviera a
+    // menos de 1 m: el coche de un carril lateral que rozaba la boca caía al túnel y, al apartarse, volvía a saltar a la calle.
+    const fromAbove = rel > -0.05;                                                // iba a ras de suelo (o por encima), no bajando ya por una rampa
     for (const sg of arr) {
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
       const tr = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
       const t = Math.max(0, Math.min(1, tr));
-      if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw) continue;
+      const dist = Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t));
+      if (dist > sg.hw) continue;
       const o = sg.ao + (sg.bo - sg.ao) * t;
       if (snap && o < -1.0) continue;        // al aparecer/reiniciar nunca dentro de un túnel: se queda en la calle de arriba
+      if (!snap && fromAbove && o < 0) {
+        if (dist > sg.hw - 0.7) continue;                                           // con medio coche fuera de la calzada de la rampa, sigue por la calle
+        if (o < -MOUTH) {
+          if (!(o > -1.5) || tr < 0 || tr > 1 || Number.isNaN(px)) continue;          // (los remates de un tramo no valen: su cota es la del vértice)
+          const L = Math.sqrt(l2), qt = ((px - sg.ax) * dx + (pz - sg.az) * dz) / l2;          // el punto anterior, sobre la recta de este tramo
+          const qd = Math.abs((px - sg.ax) * dz - (pz - sg.az) * dx) / L, qo = sg.ao + (sg.bo - sg.ao) * qt;
+          if (!(qd <= sg.hw - 0.7 && qo > o + 0.05)) continue;                         // venía por los carriles de la rampa y desde más arriba (la boca)
+        }
+      }
       const cand = base + o;
       // al teletransportar se prefiere la vía del corredor (túnel o puente); conduciendo, solo la que está a una altura alcanzable
       const dd = snap ? Math.abs(o) : Math.abs(cand - ref);
+      const inside = tr >= 0 && tr <= 1;
+      if (inside && dd < adI && o * rel > 0) { anyI = cand; adI = dd; }            // respaldo: del túnel solo a otro tramo de túnel, del puente solo a otro de puente
       if (!snap && dd >= 1.0) continue;
-      if (tr >= 0 && tr <= 1) { if (dd < bdI) { bestI = cand; bdI = dd; } }
+      if (inside) { if (dd < bdI) { bestI = cand; bdI = dd; } }
       else if (dd < bdC) { bestC = cand; bdC = dd; }
     }
-    return bdI < Infinity ? bestI : bdC < Infinity ? bestC : base;
+    if (bdI < Infinity) return bestI;
+    if (bdC < Infinity) return bestC;
+    // ningún tramo a menos de 1 m (un fotograma largo —tirón al cargar teselas— o mucha velocidad en una rampa): si el coche iba por un tablero o un túnel
+    // sigue por el más cercano en vez de saltar a la calle de arriba (o caer a la de abajo)
+    if (!snap && adI < Infinity && Math.abs(ref - base) > 1.0 && adI < Math.abs(ref - base)) return anyI;
+    return base;
+  }
+
+  /**
+   * Pretil de las trincheras abiertas para el coche que va POR LA CALLE de arriba (no por la rampa): de la boca (MOUTH m de profundidad) hasta donde el túnel
+   * se cubre no se puede entrar de lado, y en el extremo cubierto hay un murete. Devuelve el desplazamiento que lo saca (dx, dz) y la normal del pretil
+   * hacia el coche (nx, nz), o `null`. Sin esto el coche de un carril lateral caía a la trinchera o pasaba por encima del hueco.
+   */
+  trenchPush(x: number, z: number, base: number, carY: number): { dx: number; dz: number; nx: number; nz: number } | null {
+    const arr = this.at(x, z);
+    if (!arr) return null;
+    let best: { dx: number; dz: number; nx: number; nz: number; m: number } | null = null;
+    for (const sg of arr) {
+      if (sg.ao >= -MOUTH && sg.bo >= -MOUTH) continue;
+      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
+      if (l2 < 1e-6) continue;
+      const tr = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+      if (tr < 0 || tr > 1) continue;
+      const o = sg.ao + (sg.bo - sg.ao) * tr, depth = -o;
+      if (depth < MOUTH || depth >= OPEN_LIMIT) continue;
+      if (carY < base + o + 0.6) continue;                                          // va dentro de la trinchera, por la rampa: ahí retienen sus muros (clampPush)
+      const px = sg.ax + dx * tr, pz = sg.az + dz * tr, L = Math.sqrt(l2);
+      let vx = x - px, vz = z - pz, d = Math.hypot(vx, vz);
+      if (d < 1e-3) { vx = -dz / L; vz = dx / L; d = 1; } else { vx /= d; vz /= d; }
+      const lim = sg.hw - 0.3 + PARAPET_OUT + CAR_HALF;                              // sg.hw = medio ancho + 0,3
+      if (d >= lim) continue;
+      let m = lim - d, ox = vx, oz = vz;
+      // junto al tramo cubierto (murete de la boca): si queda más cerca, se le devuelve hacia ahí
+      const g = (sg.bo - sg.ao) / L;                                                // m de altura por m hacia b (negativo: más hondo hacia b)
+      if (Math.abs(g) > 0.02) {
+        const back = (OPEN_LIMIT - depth) / Math.abs(g) + CAR_HALF + PARAPET_OUT;
+        if (back < m) { m = back; const sgn = g < 0 ? 1 : -1; ox = (sgn * dx) / L; oz = (sgn * dz) / L; }
+      }
+      if (!best || m > best.m) best = { dx: ox * m, dz: oz * m, nx: ox, nz: oz, m };
+    }
+    return best && { dx: best.dx, dz: best.dz, nx: best.nx, nz: best.nz };
   }
 
   /** Altura del tablero (m sobre el terreno) para un vehículo de tráfico que va por (x,z) en la dirección (fx,fz): solo si circula POR el tablero (paralelo y dentro de su ancho), no por la calle que pasa por debajo. */
@@ -122,14 +185,26 @@ export class DeckIndex {
     const arr = this.at(x, z);
     if (!arr) return null;
     let best: { d: number; vx: number; vz: number; hw: number; o: number } | null = null;
+    // dos tubos de un túnel pegados (las dos calzadas de la Av. de Dénia) se solapan y en las rampas van a distinta cota: solo cuenta el tablero por el
+    // que va el coche (el de cota más cercana a la suya, ±0,3 m); antes, al rozar la huella del otro tubo dejaba de haber muro y se pasaba a él con un escalón
+    let h0 = Infinity;
+    for (const sg of arr) {
+      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
+      if (l2 < 1e-6) continue;
+      const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / l2));
+      if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw) continue;
+      h0 = Math.min(h0, Math.abs(base + sg.ao + (sg.bo - sg.ao) * t - carY));
+    }
     for (const sg of arr) {
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
       const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / l2));
       const o = sg.ao + (sg.bo - sg.ao) * t;
-      if (Math.abs(base + o - carY) > 1.2) continue;                                 // no va sobre este tablero
+      const dh = Math.abs(base + o - carY);
+      if (dh > 1.2) continue;                                                        // no va sobre este tablero
       const vx = x - (sg.ax + dx * t), vz = z - (sg.az + dz * t), d = Math.hypot(vx, vz);
-      if (d <= sg.hw - 0.3 - 1.05) return null;                                      // dentro del ancho útil de algún tramo (en las curvas cuenta el más cercano, no el primero)
+      if (d <= sg.hw - 0.3 - 1.05 && dh <= h0 + 0.3) return null;                    // dentro del ancho útil de su tablero (en las curvas cuenta el más cercano, no el primero)
+      if (dh > h0 + 0.3) continue;
       if (!best || d < best.d) best = { d, vx, vz, hw: sg.hw, o };
     }
     if (!best || Math.abs(best.o) < 0.6) return null;                                // el tramo más cercano está a ras de suelo (inicio/fin de rampa): sin pretil

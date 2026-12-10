@@ -1,7 +1,7 @@
 """Túneles y puentes (OSM bridge=*, tunnel=yes) para build_tiles.py.
 
 - Puente: la vía sube con rampas de 50 m hasta 5,4 m por capa, con tablero, pretiles, fachada y pilares.
-- Túnel: la vía baja un 10 %% hasta 6,6 m; mientras la profundidad es menor de 5,6 m es una trinchera abierta con muros
+- Túnel: la vía baja un 10 %% hasta 6,6 m (las rampas van en sus vías de acceso: world_ramps.py); mientras la profundidad es menor de 5,6 m es una trinchera abierta con muros
   (se abre un hueco en el suelo) y a partir de ahí va cubierta, con techo, muros y luces.
 Cada vía se construye en la tesela donde cae su punto medio; el hueco y la máscara transitable se calculan en todas las que toca.
 """
@@ -27,7 +27,7 @@ def _smooth(t):
     return t * t * (3 - 2 * t)
 
 
-def offset_fn(kind, layer, total, foot=False):
+def offset_fn(kind, layer, total, foot=False, slopes=None):
     if foot:                                     # pasarela peatonal: 5,7 m de gálibo, rampas largas, tramo central llano
         H = 5.7; R = max(8.0, min(total * 0.36, 26.0))
         if total < 2 * R: H *= total / (2 * R)
@@ -36,7 +36,8 @@ def offset_fn(kind, layer, total, foot=False):
         H = min(5.4 * max(layer, 1), 11.0); R = min(50.0, total * 0.4)
         H = min(H, max(R * 0.22, 0.0)) if total < 125 else H          # puentes cortos: altura limitada por una rampa razonable (<= ~22 %); los largos suben entero (el TRAM y las vías pasan por debajo)
         return lambda s: H * _smooth(min(s, total - s) / R)
-    return lambda s: -min(SLOPE * min(s, total - s), MAX_DEPTH)
+    sa, sb = slopes or (SLOPE, SLOPE)                                  # pendiente de cada rampa (más empinada si la vía de acceso es corta: ver world_ramps.py)
+    return lambda s: -min(sa * s, sb * (total - s), MAX_DEPTH)
 
 
 def resample(pts, step=3.0):
@@ -93,7 +94,7 @@ def build_decks(deck_ways, hf, tile, roads_ground):
     for w_ in deck_ways:
         w = w_["w"]; S, total = resample(w_["pts"], 3.0)
         if len(S) < 2: continue
-        off = offset_fn(w_["kind"], w_["layer"], total, w_.get("foot", False))
+        off = offset_fn(w_["kind"], w_["layer"], total, w_.get("foot", False), w_.get("slopes"))
         o = [off(s) for (_, _, s) in S]
         if not w_.get("foot"): drive_polys.append(LineString(w_["pts"]).buffer(w / 2 + 0.2, cap_style=2, join_style=1))   # las pasarelas peatonales no son calzada: el coche no sube por sus rampas
         if w_["kind"] == "tunnel": tunnel_zone.append(LineString(w_["pts"]).buffer(w / 2 + 1.6, cap_style=1, join_style=1))

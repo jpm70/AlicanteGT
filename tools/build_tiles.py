@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from world_config import *          # LAT0, LNG0, KLAT, KLNG, TILE, X0.., tiles(), tile_box(), ortho_px()
 from world_lib import *
 from world_decks import build_decks, _Mesh
+from world_ramps import tunnel_ramps
 from world_boats import place_boats, place_quay_boats, boats_mesh, display_sailboat
 from world_furniture import furniture_parts, terrace_parts
 from world_signs import place_signs, signs_mesh             # hexrgb, tri_mesh, box_at, dome_at, tower_at, fountain_at, write_glb, join_parts ...
@@ -123,6 +124,25 @@ _osm_cache = {}
 
 def P(pt):
     return ((pt["lon"] - LNG0) * KLNG, -(pt["lat"] - LAT0) * KLAT)
+
+
+def road_w(t, k):
+    """Ancho de calzada (m): etiqueta width, o el de su clase / sus carriles."""
+    w = float(str(t.get("width", "0")).split()[0] or 0) if str(t.get("width", "")).replace(".", "").isdigit() else 0
+    return w or max(ROAD_W[k], int(t["lanes"]) * 3.2 if str(t.get("lanes", "")).isdigit() else 0)
+
+
+def is_tunnel_deck(t, pts, ramps=False):
+    """¿Esta vía se construye como túnel de calzada? (no las rampas de garaje ni los túneles de menos de 30 m)"""
+    k = t.get("highway")
+    if t.get("tunnel") != "yes" or k not in ROAD_W or t.get("area") == "yes" or t.get("bridge") not in (None, "", "no"): return False
+    if ramps and k in ("residential", "living_street"): return False              # calles de barrio que pasan bajo un edificio (Sol Naciente): sin rampas por fuera
+    if k in ("service", "track") or road_w(t, k) <= 5.0 or t.get("service") in ("parking_aisle", "driveway", "parking"): return False
+    return sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1)) >= 30
+
+
+def is_surface_road(t):
+    return t.get("highway") in ROAD_W and t.get("area") != "yes" and t.get("tunnel") in (None, "", "no") and t.get("bridge") in (None, "", "no")
 
 
 def osm(tx, tz, kind):
@@ -847,9 +867,18 @@ def build_tile(args):
     road_geoms, walk_geoms, road_lines, plaza_geoms, mosaic_geoms = [], [], [], [], []
     deck_ways = []
     streets = []
+    # rampas de los pasos inferiores: el túnel se alarga por sus vías de acceso y estas pierden ese tramo de calle (ver world_ramps.py)
+    ramp_ext, ramp_trim = tunnel_ramps([(e["id"], e["tags"], [P(p) for p in e["geometry"]]) for e in hw if e["tags"].get("highway") in ROAD_W],
+                                        lambda t_, p_: is_tunnel_deck(t_, p_, True), is_surface_road)
     for e in hw:
         t = e["tags"]; k = t.get("highway"); pts = [P(p) for p in e["geometry"]]
         if not near(pts): continue
+        _orig_pts = pts
+        if e["id"] in ramp_trim:
+            if ramp_trim[e["id"]] is None: continue                     # toda la vía es rampa del túnel: ni calle de superficie ni nombre
+            pts = ramp_trim[e["id"]]
+        _slopes = None
+        if e["id"] in ramp_ext: pts, _slopes = ramp_ext[e["id"]]
         _nm = t.get("name:es") or t.get("name")
         if _nm and t.get("area") != "yes" and (k in ROAD_W or k in WALK_W) and t.get("tunnel") != "building_passage":
             _ls = LineString(pts).simplify(1.5)
@@ -869,15 +898,18 @@ def build_tile(args):
         br = t.get("bridge") not in (None, "", "no"); tu = t.get("tunnel") == "yes"
         if tu and k not in ROAD_W: continue
         if k in ROAD_W:
-            w = float(str(t.get("width", "0")).split()[0] or 0) if str(t.get("width", "")).replace(".", "").isdigit() else 0
-            if not w: w = max(ROAD_W[k], int(t["lanes"]) * 3.2 if str(t.get("lanes", "")).isdigit() else 0)
+            w = road_w(t, k)
             if tu and (k in ("service", "track") or w <= 5.0 or t.get("service") in ("parking_aisle", "driveway", "parking")): continue   # rampas de garaje/parking subterráneo: no se construyen ni se conducen
+            if tu and str(t.get("lanes", "")).isdigit() and not str(t.get("width", "")).replace(".", "").isdigit():
+                # túnel: el ancho de sus carriles (el de la clase, 10 m en una «primary», hacía que los dos tubos de la Av. de Dénia, con los ejes a 7-9 m, se pisaran)
+                _fast = k in ("motorway", "trunk")
+                w = min(w, int(t["lanes"]) * (3.75 if _fast else 3.5) + (1.5 if _fast else 0.5))
             if br or tu:
                 Ltot = sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1))
                 if Ltot >= 30:
                     try: lay = int(t.get("layer", "1" if br else "-1"))
                     except Exception: lay = 1 if br else -1
-                    deck_ways.append({"id": e["id"], "k": k, "w": w, "pts": pts, "kind": "bridge" if br else "tunnel", "layer": lay if br else -1,
+                    deck_ways.append({"id": e["id"], "k": k, "w": w, "pts": pts, "kind": "bridge" if br else "tunnel", "layer": lay if br else -1, "slopes": _slopes, "pts0": _orig_pts,
                                       "ow": t.get("oneway") in ("yes", "1", "true", "-1"), "ln": int(t["lanes"]) if str(t.get("lanes", "")).isdigit() else 0})
                     continue
                 if tu: continue
@@ -1148,7 +1180,7 @@ def build_tile(args):
             l_ = math.hypot(b_[0] - a_[0], b_[1] - a_[1]) or 1.0
             q_[i_] = [b_[0] + (b_[0] - a_[0]) / l_ * e_, b_[1] + (b_[1] - a_[1]) / l_ * e_]
         return q_
-    _pass_l = [LineString(_ext_ends(w_["pts"])).buffer(w_["w"] / 2 + 0.6, cap_style=2, join_style=2) for w_ in deck_ways if w_["kind"] == "tunnel" and not w_.get("foot") and len(w_["pts"]) >= 2]
+    _pass_l = [LineString(_ext_ends(w_.get("pts0", w_["pts"]))).buffer(w_["w"] / 2 + 0.6, cap_style=2, join_style=2) for w_ in deck_ways if w_["kind"] == "tunnel" and not w_.get("foot") and len(w_["pts"]) >= 2]
     _pass = unary_union(_pass_l) if _pass_l else None
     if _pass is not None: shapely.prepare(_pass)
     for e in ways(gather(tx, tz, "building")):

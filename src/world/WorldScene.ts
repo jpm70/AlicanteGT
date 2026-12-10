@@ -28,7 +28,7 @@ import { Rain } from './rain';
 import { Police, type PoliceEvent } from './police';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
-import { DeckIndex, type DeckLine } from './decks';
+import { DeckIndex, type DeckLine, MOUTH, OPEN_LIMIT, PARAPET_OUT } from './decks';
 
 const DEG = Math.PI / 180;
 const srgbToLinear = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
@@ -789,17 +789,68 @@ export class WorldScene {
     }
   }
 
+  /**
+   * Pretil de hormigón de las trincheras abiertas de los túneles (de la boca, a MOUTH m de hondo, hasta donde se cubren): murete de 0,9 m a ras de calle sobre
+   * cada muro, que baja 0,6 m para tapar la franja de suelo recortada, y otro de lado a lado sobre la boca del tramo cubierto. Su colisión es decks.trenchPush.
+   */
+  private addTrenchParapets(key: string, decks: DeckLine[]) {
+    const lt = this.tiles.get(key);
+    if (!lt) return;
+    const pos: number[] = [];
+    const quad = (a: number[], b: number[], c: number[], d: number[]) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+    const H = 0.9, DOWN = 0.6;
+    /** murete entre los puntos (x0,z0) y (x1,z1) del eje de su cara interior, grueso `t` hacia (ox, oz) */
+    const wall = (x0: number, z0: number, x1: number, z1: number, ox0: number, oz0: number, ox1: number, oz1: number, t: number) => {
+      const g0 = heightAt(x0, z0), g1 = heightAt(x1, z1);
+      const i0 = [x0, g0 - DOWN, z0], i1 = [x1, g1 - DOWN, z1], I0 = [x0, g0 + H, z0], I1 = [x1, g1 + H, z1];
+      const o0 = [x0 + ox0 * t, g0 - 0.2, z0 + oz0 * t], o1 = [x1 + ox1 * t, g1 - 0.2, z1 + oz1 * t];
+      const O0 = [o0[0], g0 + H, o0[2]], O1 = [o1[0], g1 + H, o1[2]];
+      quad(i0, i1, I1, I0); quad(o1, o0, O0, O1); quad(I0, I1, O1, O0);
+    };
+    for (const d of decks) {
+      const P = d.p;
+      if (d.w <= 5 || P.length < 3 || Math.min(...P.map((q) => q[2])) > -MOUTH) continue;
+      const T = P.map((_, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)]; const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; });
+      const hw = d.w / 2;
+      for (let i = 0; i < P.length - 1; i++) {
+        const d0 = -P[i][2], d1 = -P[i + 1][2], dm = (d0 + d1) / 2;
+        if (dm >= MOUTH && dm < OPEN_LIMIT) {
+          for (const sgn of [1, -1]) {
+            const n0x = -T[i][1] * sgn, n0z = T[i][0] * sgn, n1x = -T[i + 1][1] * sgn, n1z = T[i + 1][0] * sgn;
+            wall(P[i][0] + n0x * hw, P[i][1] + n0z * hw, P[i + 1][0] + n1x * hw, P[i + 1][1] + n1z * hw, n0x, n0z, n1x, n1z, PARAPET_OUT);
+          }
+        }
+        if ((d0 < OPEN_LIMIT) !== (d1 < OPEN_LIMIT) && Math.max(d0, d1) >= OPEN_LIMIT) {          // boca del tramo cubierto: murete de lado a lado, por el lado abierto
+          const f = (OPEN_LIMIT - d0) / (d1 - d0), cx = P[i][0] + (P[i + 1][0] - P[i][0]) * f, cz = P[i][1] + (P[i + 1][1] - P[i][1]) * f;
+          const k = d1 > d0 ? 1 : -1, cvx = T[i][0] * k, cvz = T[i][1] * k, nx = -cvz, nz = cvx, ww = hw + PARAPET_OUT;   // (cvx, cvz): hacia el tramo cubierto
+          wall(cx + nx * ww, cz + nz * ww, cx - nx * ww, cz - nz * ww, cvx, cvz, cvx, cvz, 0.3);
+        }
+      }
+    }
+    if (!pos.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xbab6ab, roughness: 0.9, side: THREE.DoubleSide });
+    lt.materials.push(mat);
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.receiveShadow = true; mesh.castShadow = true;
+    lt.group.add(mesh);
+  }
+
   /** Puentes y túneles: segmentos con su altura relativa al terreno, indexados en celdas de 30 m (ver decks.ts). */
   private registerDecks(key: string, decks: DeckLine[]) {
     this.addTunnelSigns(key, decks);
+    this.addTrenchParapets(key, decks);
     this.decks.register(key, decks);
   }
 
   private unregisterDecks(key: string) { this.decks.unregister(key); }
 
   /** Altura de la superficie transitable: terreno, o el tablero de un puente / la solera de un túnel si el coche va sobre él (continuidad con `ref`). */
-  private groundY(x: number, z: number, ref: number, snap = false): number {
-    return this.decks.groundY(x, z, heightAt(x, z), ref, snap);
+  private groundY(x: number, z: number, ref: number, snap = false, px = NaN, pz = NaN, rel?: number): number {
+    const b = heightAt(x, z);
+    return this.decks.groundY(x, z, b, ref, snap, px, pz, rel ?? ref - b);
   }
 
   /** Altura del tablero (m sobre el terreno) para un vehículo de tráfico que va por (x,z) en la dirección (fx,fz): solo si circula POR el tablero (paralelo y dentro de su ancho), no por la calle que pasa por debajo. */
@@ -821,6 +872,20 @@ export class WorldScene {
     state.lat = ll.lat; state.lng = ll.lng;
     const h = (state.headingDeg * Math.PI) / 180;
     const vn = state.speedMps * (Math.sin(h) * nx + -Math.cos(h) * nz);               // componente hacia el pretil
+    const imp = vn > 0.3 ? Math.min(1, vn / 14) : 0;
+    if (imp > 0.05) state.speedMps *= 1 - Math.min(0.8, imp * 0.9);
+    return imp;
+  }
+
+  /** Pretil de las trincheras abiertas para el coche que va por la calle de arriba: no puede entrar de lado en la rampa de un túnel (ver decks.trenchPush). */
+  trenchClamp(state: CarState): number {
+    const p = toLocal(state.lat, state.lng);
+    const r = this.decks.trenchPush(p.x, p.z, heightAt(p.x, p.z), this.carY);
+    if (!r) return 0;
+    const ll = toLatLng(p.x + r.dx, p.z + r.dz);
+    state.lat = ll.lat; state.lng = ll.lng;
+    const h = (state.headingDeg * Math.PI) / 180;
+    const vn = -state.speedMps * (Math.sin(h) * r.nx + -Math.cos(h) * r.nz);         // componente contra el pretil
     const imp = vn > 0.3 ? Math.min(1, vn / 14) : 0;
     if (imp > 0.05) state.speedMps *= 1 - Math.min(0.8, imp * 0.9);
     return imp;
@@ -1930,6 +1995,8 @@ export class WorldScene {
     this.renderer.info.reset();
     this.revealStep();
     const p = toLocal(state.lat, state.lng);
+    const px0 = this.carX, pz0 = this.carZ;
+    const relPrev = this.carY - heightAt(px0, pz0);                                // altura del coche sobre el terreno en el fotograma anterior (¿iba por la calle o por la rampa?)
     this.carX = p.x; this.carZ = p.z;
     if ((this.lodTick++ & 7) === 0) this.updateLod(p.x, p.z);
     this.wallUniforms.uTime.value += dt;
@@ -1941,14 +2008,15 @@ export class WorldScene {
     this.rig.updateFromState(state, dt);
     this.tickBeacon(dt);
     if (this.camSnap) this.carY = heightAt(p.x, p.z);
-    const gy = this.groundY(p.x, p.z, this.carY, this.camSnap);
+    const hd = state.headingDeg * DEG, hx = Math.sin(hd), hz = -Math.cos(hd);
+    const gy = this.groundY(p.x, p.z, this.carY, this.camSnap, px0, pz0, relPrev);
     this.carY = gy;
-    const hd = state.headingDeg * DEG;
-    const ahead = this.groundY(p.x + Math.sin(hd) * 1.9, p.z - Math.cos(hd) * 1.9, gy);
-    const behind = this.groundY(p.x - Math.sin(hd) * 1.9, p.z + Math.cos(hd) * 1.9, gy);
+    const rel = gy - heightAt(p.x, p.z);
+    const ahead = this.groundY(p.x + hx * 1.9, p.z + hz * 1.9, gy, false, p.x, p.z, rel);
+    const behind = this.groundY(p.x - hx * 1.9, p.z - hz * 1.9, gy, false, p.x, p.z, rel);
     const side =
-      this.groundY(p.x + Math.cos(hd) * 0.9, p.z + Math.sin(hd) * 0.9, gy) -
-      this.groundY(p.x - Math.cos(hd) * 0.9, p.z - Math.sin(hd) * 0.9, gy);
+      this.groundY(p.x + Math.cos(hd) * 0.9, p.z + Math.sin(hd) * 0.9, gy, false, p.x, p.z, rel) -
+      this.groundY(p.x - Math.cos(hd) * 0.9, p.z - Math.sin(hd) * 0.9, gy, false, p.x, p.z, rel);
     this.groundPitch += (Math.max(-0.34, Math.min(0.34, Math.atan2(ahead - behind, 3.8))) - this.groundPitch) * (1 - Math.exp(-10 * dt));
     this.groundRoll += (Math.max(-0.045, Math.min(0.045, Math.atan2(side, 1.8))) - this.groundRoll) * (1 - Math.exp(-10 * dt));   // el MDT da pendiente lateral donde la calzada real es plana (p. ej. bajo la cantera de Villajoyosa): el vuelco se limita a ±2,6°
     if (this.camSnap) this.camGround = gy;
