@@ -31,7 +31,7 @@ function makeFrond(len: number, pairs: number, leafLen: number, droop: number, r
     const p = at(t);
     const tan = tangent(t);
     const L = leafLen * Math.pow(Math.sin(Math.PI * Math.min(t * 0.92 + 0.04, 1)), 0.55);
-    const w = 0.17;
+    const w = 0.09;                                                                                        // foliolos finos (como los de la datilera canaria)
     c.copy(base).lerp(tip, t); c.multiplyScalar(0.88 + 0.24 * ((k * 53) % 7) / 6);
     if (old > 0) c.lerp(new THREE.Color(0x8a7a3c), old * (0.55 + 0.4 * t));                               // hojas viejas: amarillo pajizo
     for (const side of [-1, 1]) {
@@ -76,7 +76,7 @@ function makeBladeFrond(len: number, droop: number, rise: number, base: THREE.Co
 
 function makeBladeCrown(n: number, len: number, width: number, riseBase: number, droopBase: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const base = new THREE.Color(0x2f6a2c), tip = new THREE.Color(0x78b04e);
+  const base = new THREE.Color(0x355a2a), tip = new THREE.Color(0x8a9c4c);
   for (let k = 0; k < n; k++) {
     const u = k / n;
     const f = makeBladeFrond(len * (0.85 + ((k * 37) % 10) / 40), droopBase + (1 - u) * 0.35, riseBase + u * 1.6, base, tip, width);
@@ -89,11 +89,78 @@ function makeBladeCrown(n: number, len: number, width: number, riseBase: number,
   return g;
 }
 
+/** Hoja en abanico (costapalmada) de la Washingtonia: peciolo largo y lámina plisada de segmentos que salen del centro, soldados hasta ~3/4 del radio y con las puntas
+ partidas que cuelgan. Eje +Z hacia fuera, +Y arriba; la lámina sigue al peciolo algo levantada y se abre a los lados. */
+function makeFanLeaf(R: number, petiole: number, segs: number, base: THREE.Color, tip: THREE.Color, dead = 0, open = 1.45, tips = true): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [];
+  const P = (v: THREE.Vector3, c: THREE.Color) => { pos.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); };
+  const tri = (a: THREE.Vector3, b: THREE.Vector3, d: THREE.Vector3, ca: THREE.Color, cb: THREE.Color, cd: THREE.Color) => { P(a, ca); P(b, cb); P(d, cd); };
+  const stem = base.clone().lerp(new THREE.Color(0x6b6a3a), 0.5 + dead * 0.3);
+  const C = new THREE.Vector3(0, petiole * 0.28, petiole);
+  for (const [w, h] of [[0.035, 0], [0, 0.035]]) {                                                       // peciolo (dos tiras en cruz: se ve desde cualquier lado)
+    const a = new THREE.Vector3(-w, -h, 0), b = new THREE.Vector3(w, h, 0), c2 = C.clone().add(new THREE.Vector3(-w * 0.6, -h * 0.6, 0)), d = C.clone().add(new THREE.Vector3(w * 0.6, h * 0.6, 0));
+    tri(a, b, d, stem, stem, stem); tri(a, d, c2, stem, stem, stem);
+  }
+  const bA = 0.55 - dead * 1.2;                                                                          // la lámina se levanta respecto al peciolo (las secas se pliegan hacia abajo)
+  const U = new THREE.Vector3(1, 0, 0), V = new THREE.Vector3(0, Math.sin(bA), Math.cos(bA)), N = new THREE.Vector3().crossVectors(U, V);
+  const ph = open * (1 - dead * 0.45);
+  const pt = (phi: number, r: number, lift: number) => {
+    const d = U.clone().multiplyScalar(Math.sin(phi)).addScaledVector(V, Math.cos(phi));
+    const v = C.clone().addScaledVector(d, r).addScaledVector(N, lift);
+    v.y -= (0.18 + dead * 0.5) * R * (r / R) * (r / R);                                                  // la lámina cae hacia el borde
+    return v;
+  };
+  const cC = base.clone().lerp(tip, 0.15), cM = base.clone().lerp(tip, 0.55), cT = tip.clone();
+  const rf = tips ? 0.74 * R : R;
+  for (let j = 0; j < segs; j++) {
+    const p0 = -ph + (2 * ph * j) / segs, p1 = -ph + (2 * ph * (j + 1)) / segs, pm = (p0 + p1) / 2;
+    const k = 0.9 + 0.2 * ((j * 7) % 5) / 4;
+    const e0 = pt(p0, rf, 0), e1 = pt(p1, rf, 0), m = pt(pm, rf, (j % 2 ? 1 : -1) * 0.07 * R);            // pliegue alterno: la lámina en acordeón
+    const c0 = cC.clone().multiplyScalar(k), c1 = cM.clone().multiplyScalar(k);
+    tri(C, e0, m, c0, c1, c1.clone().multiplyScalar(1.05)); tri(C, m, e1, c0, c1.clone().multiplyScalar(1.05), c1);
+    if (tips) {                                                                                         // puntas partidas que cuelgan
+      const tp = pt(pm, R * (1.0 + 0.06 * ((j * 3) % 4)), 0); tp.y -= (0.22 + 0.12 * ((j * 5) % 3)) * R;
+      const ct = cT.clone().multiplyScalar(k);
+      tri(e0, m, tp, c1, c1, ct); tri(m, e1, tp, c1, c1, ct);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Copa de la Washingtonia: abanicos en espiral (los de arriba erguidos, los de abajo horizontales y caídos) y algunos secos colgando encima de la falda. */
+function makeFanCrown(n: number, R: number, petiole: number, segs: number, dead: number, tips = true): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const base = new THREE.Color(0x3e6a30), tip = new THREE.Color(0x86a858);
+  for (let k = 0; k < n; k++) {
+    const u = k / (n - 1);
+    const s = 0.85 + ((k * 37) % 10) / 45;
+    const f = makeFanLeaf(R * s, petiole * (0.75 + 0.5 * u) * s, segs, base, tip, 0, 1.45, tips);
+    f.rotateX(-(-0.25 + u * 1.35));                                                                      // elevación del peciolo: de algo caído (abajo) a casi vertical (arriba)
+    f.rotateY(k * 2.399963);
+    f.translate(0, 0.25 * u, 0);
+    parts.push(f);
+  }
+  const brown = new THREE.Color(0x7d6a3e), brownTip = new THREE.Color(0xa08c5a);
+  for (let k = 0; k < dead; k++) {
+    const f = makeFanLeaf(R * 0.8, petiole * 0.6, Math.max(5, segs - 4), brown, brownTip, 1, 1.45, tips);
+    f.rotateX(1.2 + 0.12 * (k % 3));                                                                     // cuelgan hacia abajo, pegados a la falda
+    f.rotateY(k * 2.399963 + 0.5);
+    parts.push(f);
+  }
+  const g = mergeGeometries(parts)!;
+  parts.forEach((p) => p.dispose());
+  return g;
+}
+
 /** Corona: varias hojas repartidas en espiral; las bajas cuelgan y las altas se yerguen. */
 function makeCrown(n: number, len: number, pairs: number, leafLen: number, riseBase: number, droopBase: number, dead = 0, fruit = false, seg = 3): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const base = new THREE.Color(0x2f6a2c);
-  const tip = new THREE.Color(0x78b04e);
+  const base = new THREE.Color(0x355a2a);
+  const tip = new THREE.Color(0x8a9c4c);                                                                // verde apagado que amarillea hacia la punta (antes, verde chillón)
   for (let k = 0; k < n; k++) {
     const u = k / n;
     const f = makeFrond(len * (0.85 + ((k * 37) % 10) / 40), pairs, leafLen, droopBase + (1 - u) * 0.35, riseBase + u * 1.6, base, tip, Math.max(0, 0.5 - u) * 0.9, seg);
@@ -212,11 +279,11 @@ export function createPalmAssets(): PalmAssets {
   const skirt = makeSkirt();
   return {
     phoenix: {
-      trunk: trunkP, crown: makeCrown(16, 3.9, 9, 1.7, 1.1, 0.07, 2, true), trunkLo: new THREE.CylinderGeometry(0.3, 0.4, 1, 5, 1), crownLo: makeBladeCrown(13, 3.9, 1.15, 1.1, 0.07),
+      trunk: trunkP, crown: makeCrown(22, 3.8, 12, 1.45, 1.0, 0.12, 4, true), trunkLo: new THREE.CylinderGeometry(0.3, 0.4, 1, 5, 1), crownLo: makeBladeCrown(20, 3.8, 1.05, 1.0, 0.12),   // copa llena y en arco
       trunkMat: new THREE.MeshStandardMaterial({ map: mapP, roughness: 0.95 }), crownMat: leafMat(),
     },
     wash: {
-      trunk: trunkW, crown: makeCrown(13, 2.6, 8, 1.4, 0.9, 0.09, 1), skirt, trunkLo: new THREE.CylinderGeometry(0.14, 0.21, 1, 4, 1), crownLo: makeBladeCrown(11, 2.6, 0.8, 0.9, 0.09),
+      trunk: trunkW, crown: makeFanCrown(24, 1.05, 1.15, 11, 6), skirt, trunkLo: new THREE.CylinderGeometry(0.14, 0.21, 1, 4, 1), crownLo: makeFanCrown(14, 1.05, 1.15, 6, 2, false),
       trunkMat: new THREE.MeshStandardMaterial({ map: mapW, roughness: 0.95 }), crownMat: leafMat(),
       skirtMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
     },
