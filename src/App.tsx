@@ -683,7 +683,7 @@ export default function App() {
         }
         const lat0 = state.lat, lng0 = state.lng, vPre = Math.abs(state.speedMps);          // velocidad ANTES del choque: la colisión la frena y el golpe se mide con la de antes
         const v0 = state.speedMps;
-        const impact = Math.max(world.collision?.resolve(state, world.carRel(state)) ?? 0, world.traffic.collide(state, v0, world.carY), world.trams.collide(state, world.carY), world.deckClamp(state));
+        const impact = Math.max(world.collision?.resolve(state, world.carRel(state)) ?? 0, world.traffic.collide(state, v0, world.carY), world.trams.collide(state, world.carY), world.deckClamp(state), world.trenchClamp(state));
         const hard = impact > 0.25 && vPre > 4;
         if (hard) {
           const force = impact * Math.min(vPre / 25, 1);

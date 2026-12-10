@@ -140,3 +140,45 @@ describe('openCut: hueco de las trincheras abiertas (peatones)', () => {
   test('junto a la trinchera, en la acera, no', () => expect(d.openCut(20, 6)).toBe(false));
   test('sobre un puente no es hueco', () => expect(d.openCut(80, 300)).toBe(false));
 });
+
+describe('túneles: el coche de la calle no cae a la trinchera y el del túnel no salta a la calle', () => {
+  const d = idx({ w: 10, p: TUNNEL });                        // baja al 15 %: −0,3 m a 2 m de la boca, −3 m a 20 m, cubierto (−5,6) a 37,3 m
+  test('entrando de lado a la trinchera desde la calle, sigue a ras de suelo', () => {
+    let y = 0;
+    for (let z = 12; z >= 0; z -= 0.5) y = d.groundY(20, z, 0, y, false, 20, z + 0.5);
+    expect(y).toBe(0);
+  });
+  test('rozando la boca desde un carril lateral (centro del coche a 5 m del eje, en el borde de la rampa), no baja', () => {
+    let y = 0, min = 0;
+    for (let x = -10; x <= 30; x += 0.5) { y = d.groundY(x, 5, 0, y, false, x - 0.5, 5); min = Math.min(min, y); }
+    expect(min).toBe(0);
+  });
+  test('por el carril de la rampa (a 3 m del eje) sí baja', () => {
+    let y = 0;
+    for (let x = -10; x <= 20; x += 0.5) y = d.groundY(x, 3, 0, y, false, x - 0.5, 3);
+    expect(y).toBeCloseTo(-3, 6);
+  });
+  test('un fotograma largo en la boca: si venía por la rampa desde la boca, entra igual; si llega de lado, no', () => {
+    expect(d.groundY(4, 0, 0, 0, false, -2, 0)).toBeCloseTo(-0.6, 6);
+    expect(d.groundY(4, 2, 0, 0, false, 4, 8)).toBe(0);
+  });
+  test('un fotograma largo dentro del túnel (pasos de 8 m por la rampa de salida): sigue en el túnel, no salta a la calle', () => {
+    let y = -6;
+    for (let x = 104; x <= 160; x += 8) { y = d.groundY(x, 0, 0, y, false, x - 8, 0); expect(y).toBeCloseTo(-Math.min(6, (160 - x) * 0.15), 6); }
+  });
+  test('pretil: el coche de la calle junto a la trinchera abierta es empujado hacia fuera', () => {
+    const r = d.trenchPush(20, 5.5, 0, 0)!;                  // límite: medio ancho 5 + pretil 0,5 + medio coche 1,05 = 6,55 m del eje
+    expect(r.dz).toBeCloseTo(1.05, 6);
+    expect(r.nz).toBeCloseTo(1, 6);
+  });
+  test('pretil: no en la boca, ni para el coche que va por la rampa, ni en el tramo cubierto', () => {
+    expect(d.trenchPush(1, 5.5, 0, 0)).toBeNull();
+    expect(d.trenchPush(20, 3, 0, -3)).toBeNull();
+    expect(d.trenchPush(80, 3, 0, 0)).toBeNull();
+  });
+  test('pretil en la boca del tramo cubierto: el que viene por encima del túnel vuelve hacia lo cubierto', () => {
+    const r = d.trenchPush(37, 0, 0, 0)!;                     // a 0,3 m de donde se cubre (37,3)
+    expect(r.nx).toBeCloseTo(1, 6);
+    expect(r.dx).toBeCloseTo(0.3 + 1.05 + 0.5, 1);
+  });
+});
