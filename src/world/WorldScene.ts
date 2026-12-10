@@ -588,7 +588,7 @@ export class WorldScene {
         orthoTex = ortho;
         lt.textures.push(ortho);
       }
-      const orthoMix: Record<string, number> = { Ground: 0.92, Road: 0, Sidewalk: 0, Park: 0.8, Water: 0.8 };
+      const orthoMix: Record<string, number> = { Ground: 0.92, Road: 0, Sidewalk: 0, Park: 0.8, Water: 0, Sand: 0 };   // agua y arena: color propio; la ortofoto solo aporta detalle (en su sombreado)
       const meshes: THREE.Mesh[] = [];
       gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
       this.sliceStart = performance.now();
@@ -598,7 +598,7 @@ export class WorldScene {
         await this.srgbToLinearColors(m.geometry.getAttribute('color') as THREE.BufferAttribute | undefined);   // los colores del GLB están en sRGB; Three espera lineal en COLOR_0
         m.receiveShadow = n !== 'Water';
         m.castShadow = n === 'Walls' || n === 'Roofs' || n === 'Castle' || n === 'Landmark' || n === 'Struct';
-        if ((orthoTex && n in orthoMix) || n === 'Road' || n === 'Sidewalk') {
+        if ((orthoTex && n in orthoMix) || n === 'Road' || n === 'Sidewalk' || n === 'Water' || n === 'Sand') {
           const mat = this.makeOrthoMaterial(n, orthoMix[n] ?? 0, orthoTex, info);
           lt.materials.push(mat);
           m.material = mat;
@@ -635,7 +635,7 @@ export class WorldScene {
       this.addLamps(lt, (col.lamps ?? []) as [number, number, number, number?][]);
       await nextFrame();
       const first = this.tiles.size === 0 && this.revealQueue.length === 0;                       // la primera tesela se muestra entera (se ve bajo la pantalla de carga); las demás, escalonadas
-      const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' ? 1 : 2);
+      const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' || n === 'Sand' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' ? 1 : 2);
       const pend: { o: THREE.Object3D; key: string; tris: number; p: number }[] = [];
       lt.group.traverse((o) => {
         const mm = o as THREE.Mesh; if (!mm.isMesh) return;
@@ -990,6 +990,8 @@ export class WorldScene {
       sh.uniforms.uWet = this.wetU;
       sh.uniforms.uLow = this.lowU;
       sh.uniforms.uSkyRefl = { value: this.skyU.uHorizon.value };
+      sh.uniforms.uTime = WIND.uTime;
+      sh.uniforms.uHasO = { value: tex ? 1 : 0 };
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec2 vOXZ;\nvarying vec3 vWP;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -1003,6 +1005,8 @@ export class WorldScene {
           uniform float uWet;
           uniform float uLow;
           uniform vec3 uSkyRefl;
+          uniform float uTime;
+          uniform float uHasO;
           float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
             return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), f.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -1017,6 +1021,45 @@ export class WorldScene {
             vec3 oc = texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb;
             diffuseColor.rgb = mix(diffuseColor.rgb, oc, uOMix);
           }
+          float wFoam = 0.0, sWet = 0.0;
+#ifdef USE_COLOR_ALPHA
+          float vtxA = vColor.a;
+#else
+          float vtxA = 1.0;
+#endif
+          ${name === 'Water' ? `{                                                                   // mar: degradado turquesa -> azul por la distancia a la playa (color de vértice; alfa = distancia, 0-60 m)
+            float dS = vtxA * 60.0;
+            vec3 base = vColor.rgb;
+            if (uHasO > 0.5 && ouv.x > 0.0 && ouv.x < 1.0 && ouv.y > 0.0 && ouv.y < 1.0) {               // de la ortofoto solo las manchas del fondo (praderas de posidonia), no sus olas congeladas
+              float ol = dot(texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb, vec3(0.299, 0.587, 0.114));
+              base *= mix(1.0, clamp(0.45 + ol * 2.6, 0.62, 1.2), 0.4);
+            }
+            float n1 = vn(vOXZ * 0.3 + vec2(uTime * 0.04, 0.0)), n2 = vn(vOXZ * 1.6 - vec2(0.0, uTime * 0.11));
+            float ph = fract(dS / 7.0 + uTime * 0.12 + n1 * 0.4);                                    // rompientes que avanzan hacia la orilla
+            float crest = smoothstep(0.84, 0.97, ph) * smoothstep(0.98, 0.9, ph) * (1.0 - smoothstep(3.0, 20.0, dS)) * smoothstep(0.35, 0.6, n1 + 0.2);
+            float reach = 0.7 + 0.6 * sin(uTime * 0.55 + n1 * 5.0);                                   // la lengua de agua sube y baja por la orilla
+            float swash = (1.0 - smoothstep(reach * 0.3, reach + 0.5, dS)) * (0.55 + 0.45 * n1);
+            wFoam = clamp(crest * (0.5 + 0.8 * n2) + swash * (0.45 + 0.6 * n2), 0.0, 1.0) * step(dS, 59.0);
+            diffuseColor.rgb = mix(base, vec3(0.86, 0.9, 0.9), wFoam * 0.85);
+            diffuseColor.a = 1.0;
+          }` : ''}
+          ${name === 'Sand' ? `{                                                                    // arena: dorada con grano y ondas del viento; junto al agua, arena mojada (alfa = distancia al agua, 0-25 m)
+            float dW = vtxA * 25.0;
+            vec3 sand = vColor.rgb;
+            if (uHasO > 0.5 && ouv.x > 0.0 && ouv.x < 1.0 && ouv.y > 0.0 && ouv.y < 1.0) {               // la ortofoto aporta pisadas y manchas, pero sin las sombrillas negras
+              float ol = dot(texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb, vec3(0.299, 0.587, 0.114));
+              sand *= mix(1.0, clamp(ol / 0.42, 0.86, 1.1), 0.55);
+            }
+            float dd = length(vViewPosition), nf = 1.0 - smoothstep(25.0, 90.0, dd);
+            sand *= 0.95 + 0.07 * hs(floor(vOXZ * 9.0)) * nf + 0.08 * (vn(vOXZ * 0.7) - 0.5);
+            float rp = sin(dot(vOXZ, vec2(2.4, 1.1)) + vn(vOXZ * 0.4) * 6.0);
+            sand *= 1.0 + 0.045 * rp * nf;
+            float edge = 2.2 + 1.4 * sin(uTime * 0.55 + vn(vOXZ * 0.3 + vec2(uTime * 0.04, 0.0)) * 5.0 - 1.2);   // el agua acaba de retirarse: la franja mojada sigue al oleaje
+            sWet = 1.0 - smoothstep(edge, edge + 2.5, dW);
+            sand = mix(sand, sand * vec3(0.58, 0.55, 0.52), sWet);
+            diffuseColor.rgb = sand;
+            diffuseColor.a = 1.0;
+          }` : ''}
           ${name === 'Ground' ? `{                                                                  // arena de playa: la ortofoto la deja casi gris; terreno bajo, claro y poco saturado -> arena dorada
             vec3 sc = diffuseColor.rgb;
             float lum = dot(sc, vec3(0.299, 0.587, 0.114)), sat = max(sc.r, max(sc.g, sc.b)) - min(sc.r, min(sc.g, sc.b));
@@ -1069,6 +1112,26 @@ export class WorldScene {
           ${name === 'Park' ? `{ float dd3 = length(vViewPosition); float nf3 = 1.0 - smoothstep(30.0, 120.0, dd3);
             float gv = vn(vOXZ * 0.7) * 0.5 + vn(vOXZ * 2.6) * 0.3 + hs(floor(vOXZ * 14.0)) * 0.2;
             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.78 + 0.5 * gv, 0.84 + 0.36 * gv, 0.72 + 0.4 * gv), nf3); }` : ''}`);
+      if (name === 'Water') {                                                               // oleaje: la normal se mece con varias ondas que se mueven (brillos del sol que corren por el agua)
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            {
+              vec2 p = vOXZ; float t = uTime;
+              #define WV(q) (0.07 * sin(dot(q, vec2(0.23, 0.11)) + t * 1.25) + 0.05 * sin(dot(q, vec2(-0.13, 0.31)) + t * 1.6) + 0.035 * sin(dot(q, vec2(0.52, -0.37)) + t * 2.3) + 0.05 * vn(q * 0.5 + vec2(t * 0.22, t * 0.15)) + 0.025 * vn(q * 1.4 - vec2(t * 0.35, -t * 0.27)))
+              float e = 0.3, h0 = WV(p), hx = WV(p + vec2(e, 0.0)), hz = WV(p + vec2(0.0, e));
+              float fade = 1.0 - smoothstep(60.0, 400.0, length(vViewPosition));                      // lejos, las ondas pequeñas se funden (sin parpadeo)
+              vec3 gw = vec3(-(hx - h0) / e, 0.0, -(hz - h0) / e) * 2.2 * fade * (1.0 - 0.6 * wFoam);
+              normal = normalize(normal + (viewMatrix * vec4(gw, 0.0)).xyz);
+            }`)
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+            roughnessFactor = mix(roughnessFactor, 0.85, wFoam);`);
+      } else if (name === 'Sand') {
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+            roughnessFactor = mix(0.95, 0.32, sWet);                                             // la arena mojada brilla`)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.8));   // la playa es casi llana: sin las facetas del relieve (salían manchas azuladas)`);
+      }
       if (kind === 1) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>

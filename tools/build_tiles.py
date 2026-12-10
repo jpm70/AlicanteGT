@@ -13,6 +13,7 @@ from multiprocessing import Pool
 
 import zlib
 import numpy as np, trimesh, shapely
+import shapely
 from shapely import STRtree, make_valid
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import unary_union
@@ -219,7 +220,67 @@ def lerp_col(c0, c1, t):
     return np.array(c0)[None, :] * (1 - t) + np.array(c1)[None, :] * t
 
 
-def drape(geom, off, color, terrain_tint=False, uvfn=None):
+def dist_bands(geom, ref, steps):
+    """Trocea geom en franjas según la distancia a ref (los bordes de las franjas son curvas de igual distancia): así los vértices quedan
+    repartidos a 0, steps[0], steps[1]… metros y el color interpolado entre ellos sale en degradado continuo."""
+    out, prev = [], None
+    for d in steps:
+        ring = ref.buffer(d, 6) if d > 0 else ref
+        piece = geom.intersection(ring) if prev is None else geom.intersection(ring).difference(prev)
+        if not piece.is_empty: out.append(piece)
+        prev = ring
+    rest = geom.difference(prev) if prev is not None else geom
+    if not rest.is_empty: out.append(rest)
+    return out
+
+
+SEA_PAL = [(0.0, (120, 214, 204)), (3.0, (86, 200, 200)), (9.0, (48, 170, 190)), (20.0, (30, 132, 176)), (40.0, (22, 104, 158)), (80.0, (16, 80, 136))]   # turquesa en la orilla -> azul profundo
+
+
+def sea_colors(xs, zs, beach, land):
+    """Color del agua por vértice: degradado por la distancia a la playa (en los muelles y rocas, solo un poco más claro junto a la orilla).
+    El alfa guarda la distancia a la playa (0-60 m -> 0-255): el cliente dibuja ahí la espuma y el oleaje que rompe."""
+    pts = shapely.points(xs, zs)
+    db = shapely.distance(pts, beach) if beach is not None and not beach.is_empty else np.full(len(xs), 999.0)
+    dl = shapely.distance(pts, land) if land is not None and not land.is_empty else np.full(len(xs), 999.0)
+    d = np.minimum(db, 80.0)
+    ds = np.array([q[0] for q in SEA_PAL]); cs = np.array([q[1] for q in SEA_PAL], dtype=float)
+    col = np.column_stack([np.interp(d, ds, cs[:, k]) for k in range(3)])
+    near_l = np.clip(1.0 - dl / 6.0, 0, 1)[:, None] * (db[:, None] > 15)                           # muelle o roca: algo más claro pegado a la orilla
+    col = col * (1 - 0.25 * near_l) + np.array([70, 150, 160]) * 0.25 * near_l
+    a = np.clip(db / 60.0, 0, 1) * 255
+    return np.column_stack([col, a]).astype(np.uint8)
+
+
+def robust_tri(q):
+    """earcut y, si pierde área (huecos que tocan el borde, vértices que se tocan: salían agujeros en la arena), Delaunay restringido."""
+    try:
+        v, f = trimesh.creation.triangulate_polygon(q, engine="earcut")
+        if len(f):
+            a_ = v[f[:, 1]] - v[f[:, 0]]; b_ = v[f[:, 2]] - v[f[:, 0]]
+            cen = v[f].mean(axis=1)
+            if abs(np.abs(a_[:, 0] * b_[:, 1] - a_[:, 1] * b_[:, 0]).sum() / 2 - q.area) <= max(0.05, q.area * 0.003) and shapely.contains_xy(q.buffer(0.01), cen[:, 0], cen[:, 1]).all(): return v, f
+    except Exception:
+        pass
+    try:
+        tris = [t for t in shapely.constrained_delaunay_triangles(q).geoms if t.area > 1e-6]
+    except Exception:
+        return None, None
+    if not tris: return None, None
+    idx, V, F = {}, [], []
+    for t in tris:
+        c = list(t.exterior.coords)[:3]
+        if (c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) - (c[1][1] - c[0][1]) * (c[2][0] - c[0][0]) < 0: c = [c[0], c[2], c[1]]   # mismo sentido que earcut
+        tri = []
+        for p_ in c:
+            k_ = (round(p_[0], 4), round(p_[1], 4))
+            if k_ not in idx: idx[k_] = len(V); V.append(k_)
+            tri.append(idx[k_])
+        F.append(tri)
+    return np.array(V, dtype=float), np.array(F, dtype=np.int64)
+
+
+def drape(geom, off, color, terrain_tint=False, uvfn=None, colfn=None):
     """Recorta en celdas del DEM (alineadas con las teselas) y levanta cada vértice al terreno: sin grietas."""
     if geom is None or geom.is_empty: return None
     polys = polys_of(geom)
@@ -234,11 +295,13 @@ def drape(geom, off, color, terrain_tint=False, uvfn=None):
                 piece = polys[i].intersection(cell)
                 for q in polys_of(piece):
                     if q.is_empty or q.area < 0.05: continue
-                    try: v, f = trimesh.creation.triangulate_polygon(q, engine="earcut")
-                    except Exception: continue
+                    v, f = robust_tri(q)
+                    if v is None: continue
                     y = hf(v[:, 0], v[:, 1]) + off
                     V.append(np.column_stack([v[:, 0], y, v[:, 1]])); F.append(f[:, ::-1] + nv); nv += len(v)
-                    if terrain_tint:
+                    if colfn is not None:
+                        C.append(colfn(v[:, 0], v[:, 1]))
+                    elif terrain_tint:
                         col = lerp_col(color, hexrgb(0x8f7f5c), (y - 6) / 70.0)
                         C.append(np.column_stack([col, np.full(len(v), 255)]))
                     else:
@@ -332,20 +395,32 @@ def build_sea():
             cur = by_start.get(key(cur["geometry"][-1]))
         if len(pts) > 2: chains.append(pts)
 
-    def right(a, b, d=8000):
-        dx, dz = b[0] - a[0], b[1] - a[1]; l = math.hypot(dx, dz) or 1
-        return (-dz / l * d, dx / l * d)
+    # Recuadro del mapa cortado por la línea de costa (prolongada por los dos extremos) y, de los trozos, los que quedan a la derecha de la costa
+    # (en OSM la tierra va a la izquierda). Antes se cerraba cada cadena con dos puntos lejanos: con la bahía cóncava ese polígono se cruzaba
+    # consigo mismo y al repararlo se perdía el mar al este de x ≈ 5300 m (Playa de San Juan y Muchavista se dibujaban como suelo).
+    from shapely.ops import split
+    B = box(X0 - 300, Z0 - 300, X1 + 300, Z1 + 300)
+    pieces = [B]
+    for c in chains:
+        (ax_, az_), (bx_, bz_) = c[0], c[1]; la_ = math.hypot(bx_ - ax_, bz_ - az_) or 1
+        (cx_, cz_), (dx_, dz_) = c[-2], c[-1]; lb_ = math.hypot(dx_ - cx_, dz_ - cz_) or 1
+        ext = [(ax_ - (bx_ - ax_) / la_ * 30000, az_ - (bz_ - az_) / la_ * 30000)] + c + [(dx_ + (dx_ - cx_) / lb_ * 30000, dz_ + (dz_ - cz_) / lb_ * 30000)]
+        line = LineString(ext)
+        pieces = [g for pc in pieces for g in split(pc, line).geoms if g.area > 1]
+    segs = [(c[i], c[i + 1]) for c in chains for i in range(len(c) - 1)]
 
-    def make(flip):
-        sea = Polygon()
-        for c in chains:
-            s = -1 if flip else 1
-            r0 = right(c[0], c[1]); r1 = right(c[-2], c[-1])
-            poly = Polygon(c + [(c[-1][0] + s * r1[0], c[-1][1] + s * r1[1]), (c[0][0] + s * r0[0], c[0][1] + s * r0[1])]).buffer(0)
-            sea = unary_union([sea, poly])
-        return sea
-    sea = make(False)
-    if not sea.contains(Point(1500, 500)): sea = make(True)      # la tierra debe quedar a la izquierda: comprueba con un punto de mar conocido
+    def side(pt):
+        best, sg = 1e18, 0
+        for (x1_, z1_), (x2_, z2_) in segs:
+            dx, dz = x2_ - x1_, z2_ - z1_; l2 = dx * dx + dz * dz or 1
+            t = max(0.0, min(1.0, ((pt.x - x1_) * dx + (pt.y - z1_) * dz) / l2))
+            d = math.hypot(pt.x - (x1_ + t * dx), pt.y - (z1_ + t * dz))
+            if d < best: best, sg = d, dx * (pt.y - z1_) - dz * (pt.x - x1_)
+        return sg
+    a_side = [pc for pc in pieces if side(pc.representative_point()) > 0]
+    b_side = [pc for pc in pieces if side(pc.representative_point()) <= 0]
+    sea = unary_union(a_side) if a_side else Polygon()
+    if not sea.contains(Point(1500, 500)): sea = unary_union(b_side)      # comprueba el lado con un punto de mar conocido
     from shapely.geometry import LinearRing
     for e in closed:                                              # islas (tierra dentro) y lagos
         pts = [P(p) for p in e["geometry"]]
@@ -2974,15 +3049,31 @@ def build_tile(args):
     # --- mallas ---
     parts = []
 
-    def add(name, geom, off, col, tint=False, uvfn=None):
-        r = drape(geom, off, col, terrain_tint=tint, uvfn=uvfn)
+    def add(name, geom, off, col, tint=False, uvfn=None, colfn=None):
+        r = drape(geom, off, col, terrain_tint=tint, uvfn=uvfn, colfn=colfn)
         if r is not None: parts.append((name, r[0], r[1], r[2], r[3]))
     ground_g = land.intersection(tbox)
     if not roads_t.is_empty: ground_g = ground_g.difference(roads_t.buffer(0.02))            # el suelo no asoma por el asfalto (manchas grises)
-    add("Ground", ground_g, 0.0, hexrgb(0xb7ad98), tint=True)
+    _sand_drawn = None
+    _beach_in = None
+    if beach_geoms:                                                                                                # arena de las playas (OSM natural=beach): capa propia; el alfa guarda la distancia al agua (franja mojada)
+        _bu = unary_union(beach_geoms); _seaB = G["SEA"].intersection(tbox.buffer(60))
+        _beach_in = _bu.buffer(-4)                                                                               # interior de la playa: ahí manda la arena (salían cuñas de acera sueltas sobre ella)
+        _sand = unary_union([_bu, _bu.buffer(14).intersection(_seaB.buffer(14))]).intersection(ground_g).difference(walk_t.difference(_beach_in).buffer(0.05))   # el polígono de OSM no siempre llega al agua: la arena sigue hasta la orilla
+        if not paseo_t.is_empty: _sand = _sand.difference(paseo_t)
+        if not _sand.is_empty:
+            _sea_n = G["SEA"].intersection(tbox.buffer(60))
+            def _sandcol(xs, zs):
+                dd = shapely.distance(shapely.points(xs, zs), _sea_n) if not _sea_n.is_empty else np.full(len(xs), 99.0)
+                return np.column_stack([np.tile([226, 196, 146], (len(xs), 1)), np.clip(dd / 25.0, 0, 1) * 255]).astype(np.uint8)
+            _sb = [q_ for b_ in (dist_bands(_sand, _sea_n, [1.5, 4, 8, 14, 25]) if not _sea_n.is_empty else [_sand]) for q_ in polys_of(b_)]   # franjas sin fundir: sus bordes son vértices a 1,5, 4, 8… m del agua
+            if _sb: add("Sand", MultiPolygon(_sb), 0.03, hexrgb(0xe2c492), colfn=_sandcol); _sand_drawn = _sand
+    add("Ground", ground_g.difference(_sand_drawn) if _sand_drawn is not None else ground_g, 0.0, hexrgb(0xb7ad98), tint=True)   # sin suelo bajo la arena: sus triángulos grandes asomaban por encima
     add("Park", parks_t, 0.02, hexrgb(0x5f8a4a))
     add("Road", roads_t, 0.03, hexrgb(0x33363b))
-    add("Sidewalk", walk_t.difference(paseo_t) if not paseo_t.is_empty else walk_t, 0.12, hexrgb(0xd2cbb9))
+    _walk_draw = walk_t.difference(paseo_t) if not paseo_t.is_empty else walk_t
+    if _beach_in is not None and not _beach_in.is_empty: _walk_draw = _walk_draw.difference(_beach_in)
+    add("Sidewalk", _walk_draw, 0.12, hexrgb(0xd2cbb9))
     if bici_lines:                                                                                                # carril bici rojo del paseo de General Marvá, a un lado del eje
         _bl = [LineString(l_).parallel_offset(1.9, "left") for l_ in bici_lines]
         _bg = unary_union([g_.buffer(1.0, cap_style=2) for g_ in _bl if not g_.is_empty]).difference(roads_t.buffer(0.4)).intersection(tbox)
@@ -3012,8 +3103,16 @@ def build_tile(args):
     cb = curbs(walk_t, roads_t, x0, z0, x1, z1)
     if cb is not None: parts.append(("Curb", cb[0], cb[1], cb[2], None))
     if not sea_free.is_empty:
-        w = tri_mesh(sea_free, -0.45, hexrgb(0x1d6fa5))
-        if w is not None: parts.append(("Water", np.asarray(w.vertices), np.asarray(w.faces), np.asarray(w.visual.vertex_colors), None))
+        _beach_all = unary_union(beach_geoms) if beach_geoms else None
+        _land_near = tbox.buffer(120).difference(G["SEA"])
+        _wparts = dist_bands(sea_free, _beach_all, [1.5, 4, 8, 14, 22, 34, 50, 80]) if _beach_all is not None else [sea_free]
+        _wv, _wf, _wc, _wo = [], [], [], 0
+        for _wp in _wparts:
+            w = tri_mesh(_wp, -0.45, hexrgb(0x1d6fa5))
+            if w is None: continue
+            _v = np.asarray(w.vertices); _wv.append(_v); _wf.append(np.asarray(w.faces) + _wo); _wo += len(_v)
+            _wc.append(sea_colors(_v[:, 0], _v[:, 2], _beach_all, _land_near))
+        if _wv: parts.append(("Water", np.vstack(_wv), np.vstack(_wf), np.vstack(_wc), None))
     bm = boats_mesh(boats, -0.45) if boats else None
     if bm is not None: parts.append(("Boats", bm[0], bm[1], bm[2], None))
     nsigns = 0

@@ -3,7 +3,7 @@
 Estado: `main` con los PR hasta el #224 mergeados y nada abierto. La revisión detallada de los últimos PR (y qué falta comprobar en vivo) está en `REVISION.md`.
 
 Pipeline tras tocar datos:
-1. `pbf_to_tiles` → `pbf_building_relations` → `pbf_barriers` → `pbf_pois` → `pbf_furniture` → `pbf_addresses` → `pbf_bus_routes` → `pbf_tram`.
+1. `pbf_to_tiles` → `pbf_building_relations` → `pbf_beaches` → `pbf_barriers` → `pbf_pois` → `pbf_furniture` → `pbf_addresses` → `pbf_bus_routes` → `pbf_tram`.
 2. `make_dem_fine`, solo si cambia el terreno.
 3. `build_tiles`: unos 45 min, o `build_tiles.py tx,tz …` para teselas sueltas.
 4. `compress_tiles`, con el servidor PARADO; repetirlo si `bunx` falla en alguna tesela.

@@ -59,7 +59,7 @@ python tools/fetch_dem.py            # elevaciones EU-DEM 25 m (opentopodata.org
 python tools/fetch_catastro.py       # plantas, año y uso (Catastro INSPIRE, zip municipal de 22 MB)
 python tools/fetch_ortho_tiles.py    # ortofoto PNOA (WMS del IGN) por teselas
 # 2. Datos derivados de OSM (en este orden)
-python tools/pbf_building_relations.py && python tools/pbf_barriers.py && python tools/pbf_pois.py
+python tools/pbf_building_relations.py && python tools/pbf_beaches.py && python tools/pbf_barriers.py && python tools/pbf_pois.py
 python tools/pbf_furniture.py && python tools/pbf_landmarks.py && python tools/pbf_addresses.py
 python tools/pbf_bus_routes.py && python tools/pbf_tram.py
 python tools/make_dem_fine.py        # relieve de 10 m con las huellas de edificios aplanadas (si cambia el terreno)
