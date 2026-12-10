@@ -69,6 +69,9 @@ LM_SIGNS = []                                                     # rótulos de 
 EST_C, EST_R = (-1086.4, -6.4), 11.6                              # Glorieta de la Estrella: centro y radio de la isleta (el eje de la calzada tiene 17,9 m)
 LM_IES = 9035826860                                   # IES Jorge Juan (final de la Av. del General Marvá)
 LM_COL[LM_IES] = 0xdcc49a
+BICI_WAYS = {542538729, 542538731, 1575925031}                 # paseo central de la Av. del General Marvá: carril bici rojo a un lado (foto del usuario)
+SETAS_WAYS = {459083988, 22563907}                              # tramo peatonal de la calle Castaños: «la calle de las setas» (esculturas gigantes, foto del usuario)
+PLANTER_STREETS = ("Avinguda de Maisonnave",)                   # aceras anchas con grandes maceteros de piedra y árbol (foto del usuario), en vez de alcorques
 STATUE_C = (-603.0, -28.0)                                     # estatua de la plaza de Calvo Sotelo: isla peatonal frente al Corte Inglés de Maisonnave (fotos del usuario)
 ECI_ROUND_REF = (-528.0, 15.0)                                 # hacia dónde mira la esquina redondeada del Corte Inglés de Maisonnave
 LM_BIBLIO = 22560736                                  # Biblioteca Pública del Estado «Azorín»
@@ -423,6 +426,7 @@ def _seg_dist(px, pz, a, b):
 WALL_STREETS = ("Jaume II", "Jaime II")      # calles con muro de piedra seca en el lado de la ladera
 BOULEVARDS = ("Rambla de M", "Gran Via", "Gran Vía")      # bulevares con arbolado denso de hoja ancha (ficus), como en la Rambla real
 PALM_STREETS = ("Avinguda de l'Estació", "Avinguda Alfons el Savi")      # avenidas con hileras de palmeras en las aceras (fotos del usuario)
+DATIL_STREETS = ("Carrer de Sant Vicent",)      # calles con hileras apretadas de datileras altas a ambos lados (calle San Vicente, foto del usuario); el cliente las dibuja altas y esbeltas
 
 
 def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
@@ -437,10 +441,18 @@ def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
                 for a, b in cell.get((i, j), []):
                     if (a - x) ** 2 + (b - z) ** 2 < 49: return False
         return True
+    def free_d(x, z, d):
+        for i in range(int(x // 8) - 1, int(x // 8) + 2):
+            for j in range(int(z // 8) - 1, int(z // 8) + 2):
+                for a, b in cell.get((i, j), []):
+                    if (a - x) ** 2 + (b - z) ** 2 < d * d: return False
+        return True
     for r in road_lines:
         boul = any((r.get("nm") or "").startswith(b_) for b_ in BOULEVARDS)
-        palm_st = (r.get("nm") or "") in PALM_STREETS
+        datil = (r.get("nm") or "") in DATIL_STREETS
+        palm_st = (r.get("nm") or "") in PALM_STREETS or datil
         if r["k"] not in ("primary", "secondary", "tertiary", "residential") and not boul: continue
+        if (r.get("nm") or "") in PLANTER_STREETS: continue
         pts = r["p"]; side_off = r["w"] / 2 + 0.95
         dist = 0.0; nxt = 6.0; side = 1
         for i in range(len(pts) - 1):
@@ -453,12 +465,12 @@ def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
                     px, pz = cx + (-fz) * side_off * sd, cz + fx * side_off * sd
                     if not (x0 <= px < x1 and z0 <= pz < z1): continue
                     if r["k"] == "residential" and (int(abs(cx * 7 + cz * 13)) % 3): continue
-                    if not free(px, pz): continue
+                    if not (free_d(px, pz, 4.5) if datil else free(px, pz)): continue
                     pt = Point(px, pz)
                     if not walk_t.contains(pt): continue
                     if any(bshapes[k].distance(pt) < 2.2 for k in bidx.query(pt.buffer(2.2))): continue
-                    out.append([round(px, 2), round(pz, 2), 1 if palm_st else (0 if boul else tree_kind({}, px, pz))]); cell.setdefault((int(px // 8), int(pz // 8)), []).append((px, pz))
-                nxt += (8.5 if boul else (9.5 if palm_st else 15.0 + (int(abs(cx)) % 5)))
+                    out.append([round(px, 2), round(pz, 2), 1, 1] if datil else [round(px, 2), round(pz, 2), 1 if palm_st else (0 if boul else tree_kind({}, px, pz))]); cell.setdefault((int(px // 8), int(pz // 8)), []).append((px, pz))
+                nxt += (8.5 if boul else 5.6 if datil else (9.5 if palm_st else 15.0 + (int(abs(cx)) % 5)))
             dist += L
     return out
 
@@ -890,6 +902,7 @@ def build_tile(args):
     road_geoms, walk_geoms, road_lines, plaza_geoms, mosaic_geoms = [], [], [], [], []
     deck_ways = []
     streets = []
+    bici_lines, setas_lines, wide_walk = [], [], []
     # rampas de los pasos inferiores: el túnel se alarga por sus vías de acceso y estas pierden ese tramo de calle (ver world_ramps.py)
     ramp_ext, ramp_trim = tunnel_ramps([(e["id"], e["tags"], [P(p) for p in e["geometry"]]) for e in hw if e["tags"].get("highway") in ROAD_W],
                                         lambda t_, p_: is_tunnel_deck(t_, p_, True), is_surface_road)
@@ -897,6 +910,8 @@ def build_tile(args):
         t = e["tags"]; k = t.get("highway"); pts = [P(p) for p in e["geometry"]]
         if not near(pts): continue
         _orig_pts = pts
+        if e["id"] in BICI_WAYS: bici_lines.append(pts)
+        if e["id"] in SETAS_WAYS: setas_lines.append(pts)
         if e["id"] in ramp_trim:
             if ramp_trim[e["id"]] is None: continue                     # toda la vía es rampa del túnel: ni calle de superficie ni nombre
             pts = ramp_trim[e["id"]]
@@ -937,6 +952,7 @@ def build_tile(args):
                     continue
                 if tu: continue
             road_geoms.append(LineString(pts).buffer(w / 2, cap_style=2, join_style=1))
+            if t.get("name", "") in PLANTER_STREETS: wide_walk.append(LineString(pts).buffer(w / 2 + 4.6, cap_style=2, join_style=1))   # acera ancha de verdad (caben los maceteros)
             road_lines.append({"id": e["id"], "nm": t.get("name", ""), "rv": t.get("oneway") == "-1", "pk": park_policy(t, k), "k": k, "w": w, "ow": t.get("oneway") in ("yes", "1", "true", "-1"), "ln": int(t["lanes"]) if str(t.get("lanes", "")).isdigit() else 0,
                                "p": [[round(x, 2), round(z, 2)] for x, z in pts]})
         elif k in WALK_W:
@@ -960,7 +976,7 @@ def build_tile(args):
     _bl_tree = STRtree(bl) if bl else None
     if _bl_tree is None: _shop_pts = []
     walk = unary_union(walk_geoms).difference(roads) if walk_geoms else Polygon()
-    sidew = unary_union([g.buffer(1.8) for g in road_geoms]).difference(roads) if road_geoms else Polygon()
+    sidew = unary_union([g.buffer(1.8) for g in road_geoms] + wide_walk).difference(roads) if road_geoms else Polygon()
     if not bld_u.is_empty:
         sidew = sidew.difference(bld_u)
     mosaic = unary_union(mosaic_geoms).buffer(25).buffer(-25).difference(roads) if mosaic_geoms else Polygon()   # cierra el hueco del edificio quitado
@@ -1470,15 +1486,46 @@ def build_tile(args):
             if bidx is not None and any(bshapes[k_].distance(q_) < 2.0 for k_ in bidx.query(q_.buffer(2.0))): continue
             if any(abs(pt_[0] - o_[0]) < 3.2 and abs(pt_[1] - o_[1]) < 3.2 for o_ in trees): continue
             trees.append(pt_)
+    def _bdist(q_, r_):                                                                                               # distancia al edificio más cercano (hasta r_)
+        if bidx is None: return 99.0
+        return min([bshapes[k_].distance(q_) for k_ in bidx.query(q_.buffer(r_))] or [99.0])
+    for ln_ in setas_lines:                                                                                           # calle de las setas: una cada ~16 m, alternando a un lado y otro del eje
+        L_ = LineString(ln_); d_ = 8.0; k_ = 0
+        while d_ < L_.length - 4:
+            p_ = L_.interpolate(d_); p2_ = L_.interpolate(min(L_.length, d_ + 1.0)); dx_, dz_ = p2_.x - p_.x, p2_.y - p_.y; l_ = math.hypot(dx_, dz_) or 1
+            sd_ = 1.1 if k_ % 2 else -1.1; sx_, sz_ = p_.x - dz_ / l_ * sd_, p_.y + dx_ / l_ * sd_
+            H_ = (3.2, 4.6, 2.7, 5.4, 3.8, 3.0)[k_ % 6]; R_ = (1.9, 2.4, 1.5, 2.7, 2.1, 1.7)[k_ % 6]
+            q_ = Point(sx_, sz_); bd_ = _bdist(q_, R_ + 1)
+            if x0 <= sx_ < x1 and z0 <= sz_ < z1 and bd_ > 1.6:
+                R_ = min(R_, bd_ - 0.3)
+                lm_parts += seta_parts(sx_, sz_, float(hf(sx_, sz_)) + 0.12, H_, R_, snail=(k_ == 3))
+                rs_ = max(0.32, R_ * 0.22) * 1.35
+                lm_obst.append({"id": -5, "h": 3, "p": [[round(sx_ + rs_ * math.cos(a_ * math.pi / 4), 2), round(sz_ + rs_ * math.sin(a_ * math.pi / 4), 2)] for a_ in range(9)]})
+            d_ += 16.0; k_ += 1
+    if bidx is not None:
+        for r_ in road_lines:                                                                                         # Maisonnave: maceteros de piedra con árbol cada ~18 m en ambas aceras
+            if (r_.get("nm") or "") not in PLANTER_STREETS: continue
+            L_ = LineString(r_["p"]); off_ = r_["w"] / 2 + 2.6; d_ = 9.0
+            while d_ < L_.length - 3:
+                p_ = L_.interpolate(d_); p2_ = L_.interpolate(min(L_.length, d_ + 1.0)); dx_, dz_ = p2_.x - p_.x, p2_.y - p_.y; l_ = math.hypot(dx_, dz_) or 1
+                for sd_ in (1, -1):
+                    sx_, sz_ = p_.x - dz_ / l_ * off_ * sd_, p_.y + dx_ / l_ * off_ * sd_; q_ = Point(sx_, sz_)
+                    if not (x0 <= sx_ < x1 and z0 <= sz_ < z1): continue
+                    if not walk_t.contains(q_.buffer(1.3)) or _bdist(q_, 3.0) < 2.6: continue
+                    if any(abs(sx_ - o_[0]) < 3.5 and abs(sz_ - o_[1]) < 3.5 for o_ in trees): continue
+                    lm_parts += planter_parts(sx_, sz_, float(hf(sx_, sz_)) + 0.12, math.atan2(-dz_, dx_))
+                    trees.append([round(sx_, 2), round(sz_, 2), 0])
+                    lm_obst.append({"id": -5, "h": 1, "p": [[round(sx_ + 1.6 * math.cos(a_ * math.pi / 4 + 0.39), 2), round(sz_ + 1.6 * math.sin(a_ * math.pi / 4 + 0.39), 2)] for a_ in range(9)]})
+                d_ += 18.0
     if bidx is not None:
         trees += street_trees(road_lines, walk_t, trees, bshapes, bidx, x0, z0, x1, z1)
         lamps += street_lamps(road_lines, walk_t, trees, bshapes, bidx, lamps, x0, z0, x1, z1)
         parked, park_obst = parked_cars(road_lines, roads_t, bshapes, bidx, x0, z0, x1, z1)
     # bajo la copa de un árbol monumental no caben otros árboles (los del relleno de parques o la alineación de la calle quedaban dentro de su tronco
     # o atravesando la copa); tampoco el nodo duplicado del mismo árbol (el «Ficus de Benalúa» está dos veces en OSM)
-    _mons = [t_ for t_ in trees if len(t_) > 3]
+    _mons = [t_ for t_ in trees if len(t_) > 3 and t_[2] == 0]
     if _mons:
-        trees = [t_ for t_ in trees if len(t_) > 3 or all(math.hypot(t_[0] - m_[0], t_[1] - m_[1]) > max(m_[3] * 0.3, m_[5] * 0.5 + 1.5) for m_ in _mons)]
+        trees = [t_ for t_ in trees if (len(t_) > 3 and t_[2] == 0) or all(math.hypot(t_[0] - m_[0], t_[1] - m_[1]) > max(m_[3] * 0.3, m_[5] * 0.5 + 1.5) for m_ in _mons)]
     # nada sobre la huella de un túnel (árboles, farolas, coches aparcados y sus colisionadores): si no, salen palmeras dentro de la trinchera y el coche choca con troncos invisibles
     # y tampoco bajo ni dentro de la huella de un puente o rampa (tablero elevado / bajada al túnel): el tronco atravesaba la calzada de arriba y se juntaban árboles de la vía de abajo con la de arriba
     _dfu = None
@@ -2266,7 +2313,7 @@ def build_tile(args):
     DRIVE_K = ("primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "trunk", "primary_link", "secondary_link", "tertiary_link")
     roads_out = [[r["id"], r["k"], (0 if not r["ow"] else 2 if r["rv"] else 1), round(r["w"], 1), [[round(x_, 1), round(z_, 1)] for x_, z_ in r["p"]]]
                  for r in road_lines if r["k"] in DRIVE_K and len(r["p"]) >= 2]
-    _tr_r = lambda r_: max(0.5, min(r_[3] / 2, 2.4)) if len(r_) > 3 else 0.4                                 # radio del tronco (el de un ficus centenario, real)
+    _tr_r = lambda r_: max(0.5, min(r_[3] / 2, 2.4)) if len(r_) > 3 and r_[2] == 0 else 0.4                                 # radio del tronco (el de un ficus centenario, real)
     tree_obst = [{"id": 0, "h": 4, "p": [[round(x + _tr_r(_) * math.cos(a * math.pi / 4), 2), round(z + _tr_r(_) * math.sin(a * math.pi / 4), 2)] for a in range(9)]} for x, z, *_ in trees]
 
     # --- puntos de interés con modelo propio: gasolineras (marquesina, surtidores, tótem, tienda) y hospitales (cruz y helipuerto en la azotea) ---
@@ -2864,7 +2911,11 @@ def build_tile(args):
     add("Ground", ground_g, 0.0, hexrgb(0xb7ad98), tint=True)
     add("Park", parks_t, 0.02, hexrgb(0x5f8a4a))
     add("Road", roads_t, 0.03, hexrgb(0x33363b))
-    add("Sidewalk", walk_t.difference(paseo_t) if not paseo_t.is_empty else walk_t, 0.12, hexrgb(0xd2cbb9))   # el paseo azul sigue contando como acera (farolas, bancos, peatones), solo cambia su malla
+    add("Sidewalk", walk_t.difference(paseo_t) if not paseo_t.is_empty else walk_t, 0.12, hexrgb(0xd2cbb9))
+    if bici_lines:                                                                                                # carril bici rojo del paseo de General Marvá, a un lado del eje
+        _bl = [LineString(l_).parallel_offset(1.9, "left") for l_ in bici_lines]
+        _bg = unary_union([g_.buffer(1.0, cap_style=2) for g_ in _bl if not g_.is_empty]).difference(roads_t.buffer(0.4)).intersection(tbox)
+        if not _bg.is_empty: add("Bici", _bg, 0.135, hexrgb(0xa8463a))   # el paseo azul sigue contando como acera (farolas, bancos, peatones), solo cambia su malla
     if not paseo_t.is_empty:
         _c = list(paseo_line.coords); _dx, _dz = _c[-1][0] - _c[0][0], _c[-1][1] - _c[0][1]; _l = math.hypot(_dx, _dz); pax = (_dx / _l, _dz / _l)
         def puv(x, z):                                                                   # baldosa alineada con el paseo; la textura abarca 4 cubos (~2,4 m)
@@ -3115,6 +3166,31 @@ def topiary_parts(x, z, y):
         yy += 0.5
     parts.append(cyl_at(x, z, yy, yy + 0.35, 0.22, green, 8))
     return parts
+
+
+def seta_parts(x, z, y, H, R, snail=False):
+    """Seta gigante de la calle Castaños: pie blanco algo ensanchado abajo, sombrero rojo con lunares blancos y láminas crema por debajo."""
+    white = [242, 238, 228, 255]; red = [196, 38, 42, 255]; gill = [232, 220, 196, 255]
+    rs = max(0.32, R * 0.22)
+    parts = [cyl_at(x, z, y, y + 0.5, rs * 1.35, white, 16), cyl_at(x, z, y + 0.5, y + H, rs, white, 16),
+             cyl_at(x, z, y + H - 0.12, y + H + 0.02, R * 0.93, gill, 28), dome_at(x, z, y + H, R, R * 0.55, red)]
+    for q in range(11):                                                       # lunares sobre la superficie del sombrero
+        a = q * 2.39996 + x * 0.1; f = 0.25 + 0.6 * ((q * 0.618) % 1.0)
+        px, pz = x + R * f * math.cos(a), z + R * f * math.sin(a); py = y + H + R * 0.55 * math.sqrt(max(0.0, 1 - f * f))
+        parts.append(dome_at(px, pz, py - 0.07, R * 0.12, R * 0.05, white))
+    if snail:                                                                 # caracol subiendo por el sombrero
+        sx, sz = x + R * 0.35, z; sy = y + H + R * 0.55 * math.sqrt(1 - 0.35 ** 2)
+        body = [150, 140, 104, 255]; shell = [176, 120, 62, 255]
+        parts += [box_at(sx, sz, sy - 0.05, sy + 0.22, 1.1, 0.34, 0.0, body), dome_at(sx - 0.1, sz, sy + 0.12, 0.42, 0.55, shell),
+                  dome_at(sx - 0.1, sz, sy + 0.5, 0.22, 0.2, [140, 92, 46, 255]),
+                  box_at(sx + 0.62, sz - 0.08, sy + 0.2, sy + 0.62, 0.05, 0.05, 0.0, body), box_at(sx + 0.62, sz + 0.08, sy + 0.2, sy + 0.62, 0.05, 0.05, 0.0, body)]
+    return parts
+
+
+def planter_parts(x, z, y, ang):
+    """Macetero grande de piedra de las aceras de Maisonnave (el árbol va aparte, en la lista de árboles)."""
+    stone = [214, 207, 192, 255]; rim = [192, 184, 168, 255]; soil = [92, 70, 52, 255]
+    return [box_at(x, z, y, y + 0.8, 2.3, 2.3, ang, stone), box_at(x, z, y + 0.8, y + 0.92, 2.5, 2.5, ang, rim), box_at(x, z, y + 0.88, y + 0.95, 2.0, 2.0, ang, soil)]
 
 
 def statue_parts(x, z, y):
