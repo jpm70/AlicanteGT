@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { windowRiders } from './riders';
 
 import { buildSignCells, CELL_AMB, CELL_BADGE, CELL_BOM, CELL_BOMC, CELL_GRUA, CELL_TAXI, CELL_TAXI2, CELL_CHECK, CELL_GOIR, CELL_LIFE, CELL_LOGO, CELL_POL, CELL_STAR, CELL_SVA, CELL_WHEEL, createSignAtlas, SIGN_COLS, type CellSpec } from './busSigns';
 export type VariantId = 'sedan' | 'hatch' | 'suv' | 'van' | 'taxi' | 'bus' | 'police' | 'ambulance' | 'fire' | 'minivan' | 'pickup' | 'box' | 'moto' | 'motoN' | 'motoC' | 'motoR' | 'tow';
@@ -652,6 +653,7 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
     // (gris azulado, más claro que el negro) separados por montantes negros, con un marco fino claro arriba y abajo; el logotipo y el número quedan por fuera
     const PANE = [0.15, 0.2, 0.25], GLINT = [0.34, 0.4, 0.46], PILLAR = [0.012, 0.012, 0.014], FRAME = [0.8, 0.8, 0.82];
     const wx = 1.306, wy0 = 1.13, wy1 = 2.3, z0 = Rr + 0.85, z1 = F - 1.0, n = Math.round((z1 - z0) / 1.45), pitch = (z1 - z0) / n;
+    const spans: [number, number][][] = [[], []];
     for (const sx of [-1, 1]) {
       trim.push(colorVerts(flatBox(0.012, 0.05, z1 - z0, sx * wx, wy0 - 0.03, (z0 + z1) / 2), FRAME));                                         // marco inferior
       trim.push(colorVerts(flatBox(0.012, 0.05, z1 - z0, sx * wx, wy1 + 0.03, (z0 + z1) / 2), FRAME));                                         // marco superior
@@ -659,10 +661,13 @@ function buildVariant(id: VariantId, noWheels = false): VariantGeo {
         const zc = z0 + pitch * (k + 0.5);
         if (sx > 0 && sp.doors.some((dz) => Math.abs(dz - zc) < 0.62 + pitch / 2 - 0.1)) continue;                                              // el lado derecho tiene las puertas
         trim.push(colorVerts(flatBox(0.01, wy1 - wy0, pitch - 0.14, sx * wx, (wy0 + wy1) / 2, zc), PANE));
+        spans[sx > 0 ? 1 : 0].push([zc - (pitch - 0.14) / 2, zc + (pitch - 0.14) / 2]);
         trim.push(colorVerts(flatBox(0.01, 0.22, pitch - 0.14, sx * (wx + 0.0005), wy1 - 0.2, zc), GLINT));                                     // reflejo del cielo en lo alto del cristal
       }
       for (let k = 0; k <= n; k++) trim.push(colorVerts(flatBox(0.014, wy1 - wy0 + 0.04, 0.12, sx * (wx + 0.001), (wy0 + wy1) / 2, z0 + pitch * k), PILLAR));   // montantes
     }
+    const riders = windowRiders({ x: wx + 0.005, y0: wy0, y1: wy1, floor: 0.4, spans, glass: PANE, seated: 0.72, standing: 0.28, seed: 215 });   // viajeros tras el cristal
+    if (riders) trim.push(riders);
     for (const dz of sp.doors) {                                                                                                                  // puertas de viajeros (lado derecho) con marcos rojos
       trim.push(colorVerts(flatBox(0.03, 2.0, 1.15, 1.295, 1.5, dz), [0.03, 0.04, 0.05]));
       for (const e of [-0.29, 0.29]) trim.push(colorVerts(flatBox(0.01, 1.5, 0.5, 1.312, 1.62, dz + e), PANE));                                // cristales de las dos hojas
