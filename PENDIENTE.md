@@ -1,6 +1,6 @@
 # AlicanteGT — pendiente (actualizado el 10/12/2026)
 
-Estado: `main` con los PR hasta el #222 mergeados y nada abierto. La revisión detallada de los últimos PR (y qué falta comprobar en vivo) está en `REVISION.md`.
+Estado: `main` con los PR hasta el #224 mergeados y nada abierto. La revisión detallada de los últimos PR (y qué falta comprobar en vivo) está en `REVISION.md`.
 
 Pipeline tras tocar datos:
 1. `pbf_to_tiles` → `pbf_building_relations` → `pbf_barriers` → `pbf_pois` → `pbf_furniture` → `pbf_addresses` → `pbf_bus_routes` → `pbf_tram`.
@@ -72,7 +72,8 @@ Pipeline tras tocar datos:
 - **Fotogramas de solo cielo (#218)**: causa real, la valla y el bordillo del tranvía con las dos caras en los mismos vértices → normales nulas → NaN → el bloom lo extendía y el lienzo quedaba transparente. Arreglado en origen y con red de seguridad en el pase de bruma. Si vuelve a salir, buscar NaN en el renderTarget tras el RenderPass y bisecar mallas ocultándolas.
 - **Paseo azul del Postiguet (#221)**: baldosa de cubos en relieve (blanco, azul claro y gris azulado) sobre el Passeig de Gómiz, de la Puerta del Mar al Meliá, con barandilla azul en el borde de la arena.
 - **Plantas bajas variadas y escaparates con profundidad (#222)**: 11 plantas bajas alternativas (4 portales, persiana con «SE ALQUILA», garaje con vado, ropa, frutería, móviles, bar y ventana con reja) repartidas por tramo y edificio; detrás del cristal de la planta baja, el local o el vestíbulo en perspectiva.
-- Quinta tanda terminada. Por revisar: en calles en cuesta, la planta baja se repite por debajo de la acera (visto en Av. Doctor Gadea).
+- **Zócalo en calles en cuesta (#224)**: por debajo de la planta baja (las plantas se cuentan desde el punto más alto de la acera) ya no se repite el local; se pinta el zócalo de piedra con sillares.
+- Quinta tanda terminada.
 
 ## Pendiente (por prioridad)
 1. **Cruces vía/carretera/peatones** (REVISION punto 6): el usuario dará los puntos exactos. Falta marcar pasos de peatones sobre los cruces del TRAM.
