@@ -457,7 +457,7 @@ def street_trees(road_lines, walk_t, existing, bshapes, bidx, x0, z0, x1, z1):
         return True
     for r in road_lines:
         boul = any((r.get("nm") or "").startswith(b_) for b_ in BOULEVARDS)
-        datil = (r.get("nm") or "") in DATIL_STREETS
+        datil = (r.get("nm") or "") in DATIL_STREETS and r["p"][0][0] < 0          # solo la del centro (en San Juan hay otra «Carrer de Sant Vicent»)
         palm_st = (r.get("nm") or "") in PALM_STREETS or datil
         if r["k"] not in ("primary", "secondary", "tertiary", "residential") and not boul: continue
         if (r.get("nm") or "") in PLANTER_STREETS: continue
