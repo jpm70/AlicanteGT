@@ -26,6 +26,7 @@ from world_ramps import tunnel_ramps
 from world_boats import place_boats, place_quay_boats, boats_mesh, display_sailboat
 from world_furniture import furniture_parts, terrace_parts
 from world_forts import SB_PRECINCT, SB_MACHO, SF_AREA, HILLS, in_hill, hill_tree_kind, fort_wall, fort_block, precinct_building, san_fernando, ortho_pines
+from world_stadium import RICO_ID, rico_perez_tile
 from world_signs import place_signs, signs_mesh             # hexrgb, tri_mesh, box_at, dome_at, tower_at, fountain_at, write_glb, join_parts ...
 
 D = "tools/data/"
@@ -2908,6 +2909,8 @@ def build_tile(args):
     for lm in G.get("LANDMARKS", []):
         # los estadios se reparten por teselas aristas a arista; el resto se procesan en la tesela de su centro
         try:
+            if lm["id"] == RICO_ID:                                                                 # Rico Pérez: modelo propio (tribuna con visera, lateral de dos anfiteatros, letras)
+                _rp, _ro = rico_perez_tile(hf, (x0, z0, x1, z1)); lm_parts += _rp; lm_obst += _ro; continue
             if lm["cat"] == "stadium": stadium_model(lm); continue
             if lm["cat"] == "bus" and lm.get("poly"): bus_station(lm); continue
         except Exception as ex_:
