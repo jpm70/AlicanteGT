@@ -27,6 +27,7 @@ from world_boats import place_boats, place_quay_boats, boats_mesh, display_sailb
 from world_furniture import furniture_parts, terrace_parts
 from world_forts import SB_PRECINCT, SB_MACHO, SF_AREA, HILLS, in_hill, hill_tree_kind, fort_wall, fort_block, precinct_building, san_fernando, ortho_pines
 from world_stadium import RICO_ID, rico_perez_tile
+from world_sanjuan import sanjuan_beach, STEP as SJ_STEP, FIRST as SJ_FIRST
 from world_signs import place_signs, signs_mesh             # hexrgb, tri_mesh, box_at, dome_at, tower_at, fountain_at, write_glb, join_parts ...
 
 D = "tools/data/"
@@ -2107,13 +2108,13 @@ def build_tile(args):
         for t, col in ((4.6, [80, 170, 80, 255]), (-4.6, [214, 52, 48, 255])): _pb(t, 1.6, 0.0, 0.5, 0.15, 0.15, [60, 60, 60, 255]); _pb(t, 1.6, 0.5, 0.95, 0.8, 0.35, col)   # muelles
     # --- paseo marítimo de la Playa de San Juan (Av. de Niça; fotos del usuario): damero de baldosa beige y gris hacia la playa, hilera de palmeras, bolardos negros, bancos de madera,
     #     carril bici de franjas rojas en la calzada y, del lado de los edificios, vallado bajo de bloque calado blanco ---
-    niza_seats = []
+    niza_seats = []; niza_lines = []; sj_sand = unary_union(beach_geoms) if beach_geoms else None
     for r in road_lines:
         nm_ = r.get("nm") or ""
         if not (nm_.startswith("Avinguda de Ni") or nm_.startswith("Avenida de Ni")): continue
-        pts_, wr_ = r["p"], r["w"]
+        pts_, wr_ = r["p"], r["w"]; niza_lines.append((pts_, wr_)); arc_ = 0.0
         for i_ in range(len(pts_) - 1):
-            ax_, az_ = pts_[i_]; bx_, bz_ = pts_[i_ + 1]; L_ = math.hypot(bx_ - ax_, bz_ - az_)
+            ax_, az_ = pts_[i_]; bx_, bz_ = pts_[i_ + 1]; L_ = math.hypot(bx_ - ax_, bz_ - az_); arc0_ = arc_; arc_ += L_
             if L_ < 2.0: continue
             fx_, fz_ = (bx_ - ax_) / L_, (bz_ - az_) / L_; nx2, nz2 = -fz_, fx_
             m0x, m0z = (ax_ + bx_) / 2, (az_ + bz_) / 2
@@ -2130,8 +2131,19 @@ def build_tile(args):
                     b2 = (cx_ + fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ + fz_ * ln_ / 2 + nz2 * (off + w_ / 2)); b1 = (cx_ - fx_ * ln_ / 2 + nx2 * (off + w_ / 2), cz_ - fz_ * ln_ / 2 + nz2 * (off + w_ / 2))
                     det.quad([(a1[0], float(hf(*a1)) + dy, a1[1]), (a2[0], float(hf(*a2)) + dy, a2[1]), (b2[0], float(hf(*b2)) + dy, b2[1]), (b1[0], float(hf(*b1)) + dy, b1[1])], (0.0, 1.0, 0.0), col)
                 for j_, w_ in enumerate((3.0, 3.0, 3.0)):                                                                                              # tres bandas de baldosa en damero
-                    _strip(sd * (wr_ / 2 + 1.6 + j_ * 3.0), w_, [224, 186, 134, 255] if (key_ + j_) % 2 == 0 else [132, 126, 120, 255])
-                _strip(-sd * (wr_ / 2 + 1.4), 2.8, [214, 176, 126, 255] if key_ % 2 == 0 else [140, 134, 128, 255])                                     # acera del lado de los edificios
+                    _strip(sd * (wr_ / 2 + 1.6 + j_ * 3.0), w_, [228, 220, 202, 255] if (key_ + j_) % 2 == 0 else [190, 184, 172, 255])               # baldosa clara (crema, blanca y gris)
+                _strip(-sd * (wr_ / 2 + 1.4), 2.8, [222, 214, 198, 255] if key_ % 2 == 0 else [186, 180, 170, 255])                                     # acera del lado de los edificios
+                am_ = arc0_ + t_ * L_; dm_ = (am_ - SJ_FIRST) % SJ_STEP
+                mu_ = None
+                if sj_sand is not None and min(dm_, SJ_STEP - dm_) > ln_ * 0.5 + 1.2:                                                                      # murete con asiento de madera al borde de la arena (hueco en cada pasarela)
+                    for uu_ in np.arange(wr_ / 2 + 9.5, wr_ / 2 + 70.0, 1.0):
+                        if sj_sand.contains(Point(cx_ + nx2 * sd * uu_, cz_ + nz2 * sd * uu_)): mu_ = uu_ - 0.5; break
+                if mu_ is not None and (mu_ > wr_ / 2 + 13.5 or (key_ % 9 != 4 and key_ % 23 != 11 and key_ % 14 != 7)):
+                    mwx, mwz = cx_ + nx2 * sd * mu_, cz_ + nz2 * sd * mu_; mg_ = float(hf(mwx, mwz))
+                    if mg_ > 0.3 and not _onroad(mwx, mwz, 1.5) and not _onroad(mwx + fx_ * ln_ * 0.5, mwz + fz_ * ln_ * 0.5, 1.5) and not _onroad(mwx - fx_ * ln_ * 0.5, mwz - fz_ * ln_ * 0.5, 1.5):
+                        bparts.append(box_at(mwx, mwz, mg_ - 0.3, mg_ + 0.42, ln_ - 0.3, 0.7, ang_, hexrgb(0xe6e0d2)))                                  # murete de hormigón claro
+                        bparts.append(box_at(mwx + nx2 * sd * 0.36, mwz + nz2 * sd * 0.36, mg_ - 0.1, mg_ + 0.3, ln_ - 0.4, 0.03, ang_, hexrgb(0x2f4f9a)))   # cenefa de azulejo azul
+                        bparts.append(box_at(mwx, mwz, mg_ + 0.42, mg_ + 0.5, ln_ - 0.3, 0.85, ang_, hexrgb(0x6b4a30)))                                  # asiento de listones
                 if key_ % 2 == 0: _strip(0.0, 1.1, [160, 70, 60, 255], 0.1)                                                                                # franja roja del carril bici
                 if roads_t.is_empty or roads_t.distance(Point(cx_ + nx2 * sd * (wr_ / 2 + 4.2), cz_ + nz2 * sd * (wr_ / 2 + 4.2))) > 1.0:
                     trees.append([round(cx_ + nx2 * sd * (wr_ / 2 + 4.2), 2), round(cz_ + nz2 * sd * (wr_ / 2 + 4.2), 2), 1])                              # palmera
@@ -2185,6 +2197,11 @@ def build_tile(args):
                     if _onroad(wxp, wzp, 2.0) or _onroad(wxp + fx_ * ln_ * 0.5, wzp + fz_ * ln_ * 0.5, 2.0) or _onroad(wxp - fx_ * ln_ * 0.5, wzp - fz_ * ln_ * 0.5, 2.0): continue     # el vallado no corta calles laterales
                     if bidx is None or not any(bshapes[q_].distance(Point(wxp, wzp)) < 0.6 for q_ in bidx.query(Point(wxp, wzp).buffer(0.6))):
                         bparts.append(box_at(wxp, wzp, gy_, gy_ + 1.15, ln_ + 0.05, 0.25, ang_, hexrgb(0xf1ece0)))                                      # vallado bajo de bloque calado
+    if niza_lines and beach_geoms:                                                                                                     # arena de San Juan: pasarelas, palmeras, casetas, vóley, juegos y calistenia
+        def _nearb(px_, pz_, r_):
+            return bidx is not None and any(bshapes[q_].distance(Point(px_, pz_)) < r_ for q_ in bidx.query(Point(px_, pz_).buffer(r_)))
+        _sjp, _sjt, _sjk, _sjo = sanjuan_beach(hf, (x0, z0, x1, z1), niza_lines, unary_union(beach_geoms), roads_t, _nearb)
+        lm_parts += _sjp; trees += _sjt; beach_taken += _sjk; lm_obst += _sjo                                                     # a «Landmark»: se ve desde el helicóptero aunque el jugador esté lejos
     if bparts: det.add_parts(bparts)
     # --- Plaza de Castalla (rotonda de la Gran Vía): isleta de césped con paseos, bordillo y arbolado ---
     if x0 <= GV_C[0] < x1 and z0 <= GV_C[1] < z1:
