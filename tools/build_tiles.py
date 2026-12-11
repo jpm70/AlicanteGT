@@ -27,6 +27,8 @@ from world_boats import place_boats, place_quay_boats, boats_mesh, display_sailb
 from world_furniture import furniture_parts, terrace_parts
 from world_forts import SB_PRECINCT, SB_MACHO, SF_AREA, HILLS, in_hill, hill_tree_kind, fort_wall, fort_block, precinct_building, san_fernando, ortho_pines
 from world_stadium import RICO_ID, rico_perez_tile
+from world_residencial import residencial_sj, RSJ_TILE, RSJ_C, RSJ_BLOCKS
+RSJ_BOX = (5600.0, -4600.0, 5850.0, -4330.0)
 from world_sanjuan import sanjuan_beach, STEP as SJ_STEP, FIRST as SJ_FIRST
 from world_signs import place_signs, signs_mesh             # hexrgb, tri_mesh, box_at, dome_at, tower_at, fountain_at, write_glb, join_parts ...
 
@@ -102,7 +104,9 @@ LM_TOURIST, LM_SAMOA, LM_OLD = 1025678113, 119312919, 156841467            # Ofi
 LM_COL[LM_TOURIST] = 0xcfd2d4; LM_COL[LM_SAMOA] = 0xf1f1ec; LM_COL[LM_OLD] = 0xe3c27a
 # edificios con color y estilo de fachada fijados a partir de fotos del usuario: id OSM -> (pared, cubierta, estilo)
 BFIX = {690682599: (0xa5503a, 0x9a968e, 3),       # torre de ladrillo junto a la Cepsa La Goteta (Av. de Dénia), con franjas amarillas en cada forjado (BANDS)
-        838624636: (0xf3f1ec, 0xcfcfcb, 1)}       # tienda blanca de la Cepsa La Goteta
+        838624636: (0xf3f1ec, 0xcfcfcb, 1),       # tienda blanca de la Cepsa La Goteta
+        259651087: (0xd99c62, 0xa89f94, 9), 259651089: (0xdca468, 0xa89f94, 9),      # Residencial San Juan (PAU 5): ladrillo anaranjado con terrazas acristaladas (fotos del usuario)
+        574338598: (0xdca468, 0xa89f94, 9), 574367828: (0xd99c62, 0xa89f94, 9)}
 BANDS = {690682599: [232, 188, 62, 255]}          # franja de color corrida en cada forjado
 REMOVE_B = {264920872, 1110501513, 838624382}                                         # torre de 12 plantas entre las calzadas de la Av. Poeta Carmelo Calvo (el usuario dice que no está ahí); marquesina de la Cepsa La Goteta (la dibuja fuel_station, abierta)
 HOSP_GEN = (9036590340, 137955550, 137955551, 137955552)         # Hospital General Universitario de Alicante (Calle Maestro Alonso)
@@ -2236,6 +2240,11 @@ def build_tile(args):
             return bidx is not None and any(bshapes[q_].distance(Point(px_, pz_)) < r_ for q_ in bidx.query(Point(px_, pz_).buffer(r_)))
         _sjp, _sjt, _sjk, _sjo, _sjs = sanjuan_beach(hf, (x0, z0, x1, z1), niza_lines, unary_union(beach_geoms), roads_t, _nearb)
         lm_parts += _sjp; trees += _sjt; beach_taken += _sjk; lm_obst += _sjo; LM_SIGNS.extend(_sjs)                                                     # a «Landmark»: se ve desde el helicóptero aunque el jugador esté lejos
+    if (tx, tz) == RSJ_TILE:                                                                                                         # Residencial San Juan (PAU 5): patio con piscina, césped, zona infantil y pádel
+        _rp, _rt, _ro = residencial_sj(hf, drape, [bshapes[q_] for q_ in bidx.query(box(*RSJ_BOX))] if bidx is not None else [])
+        _pool_ = Polygon([(RSJ_C[0] + 22 * math.cos(a_) , RSJ_C[1] + 22 * math.sin(a_)) for a_ in np.linspace(0, 2 * math.pi, 24)])
+        trees[:] = [t_ for t_ in trees if not _pool_.contains(Point(t_[0], t_[1]))]                                                     # sin árboles de OSM dentro de la piscina
+        lm_parts += _rp; trees += _rt; lm_obst += _ro
     if bparts: det.add_parts(bparts)
     # --- Plaza de Castalla (rotonda de la Gran Vía): isleta de césped con paseos, bordillo y arbolado ---
     if x0 <= GV_C[0] < x1 and z0 <= GV_C[1] < z1:
