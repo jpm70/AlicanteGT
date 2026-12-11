@@ -25,6 +25,7 @@ from world_decks import build_decks, _Mesh
 from world_ramps import tunnel_ramps
 from world_boats import place_boats, place_quay_boats, boats_mesh, display_sailboat
 from world_furniture import furniture_parts, terrace_parts
+from world_forts import SB_PRECINCT, SB_MACHO, SF_AREA, HILLS, in_hill, hill_tree_kind, fort_wall, fort_block, precinct_building, san_fernando, ortho_pines
 from world_signs import place_signs, signs_mesh             # hexrgb, tri_mesh, box_at, dome_at, tower_at, fountain_at, write_glb, join_parts ...
 
 D = "tools/data/"
@@ -1164,6 +1165,7 @@ def build_tile(args):
             tr_ = [round(x, 2), round(z, 2), tree_kind(t, x, z)]
             mon_ = monumental(t) if tr_[2] == 0 else None
             if mon_: tr_ += mon_                                                       # árbol monumental (catálogo municipal en OSM): copa, altura, tronco y especie reales
+            elif in_hill(x, z, hf): tr_[2] = hill_tree_kind(t, x, z)                  # Benacantil y Tossal: pinar, no arbolado de calle
             trees.append(tr_)
         else:
             is_sig = t.get("highway") == "traffic_signals"
@@ -1335,6 +1337,11 @@ def build_tile(args):
     _pass_l = [LineString(_ext_ends(w_.get("pts0", w_["pts"]))).buffer(w_["w"] / 2 + 0.6, cap_style=2, join_style=2) for w_ in deck_ways if w_["kind"] == "tunnel" and not w_.get("foot") and len(w_["pts"]) >= 2]
     _pass = unary_union(_pass_l) if _pass_l else None
     if _pass is not None: shapely.prepare(_pass)
+    _sb_prec = None                                                                                                 # recinto del Castillo de Santa Bárbara (muralla de OSM)
+    for e_ in ways(gather(tx, tz, "barrier")):
+        if e_["id"] == SB_PRECINCT and len(e_["geometry"]) >= 4:
+            try: _sb_prec = make_valid(Polygon([P(q_) for q_ in e_["geometry"]])).buffer(3.0)
+            except Exception: _sb_prec = None
     for e in ways(gather(tx, tz, "building")):
         pts = [P(p) for p in e["geometry"]]
         if len(pts) < 4: continue
@@ -1354,6 +1361,21 @@ def build_tile(args):
             collid.append({"id": e["id"], "h": 4.0 if SPECIAL_B[e["id"]] == "peret" else 9.0, "p": [[round(x_, 2), round(z_, 2)] for x_, z_ in poly0.exterior.coords]})
             continue
         if not mosaic.is_empty and mosaic.contains(c0): continue         # no tapar el mosaico de la Explanada
+        if e["tags"].get("historic") == "fort" or SF_AREA.contains(c0): continue    # Castillo de San Fernando: en OSM es un edificio (historic=fort); lo dibuja san_fernando()
+        if e["tags"].get("barrier") == "city_wall":                       # baluarte o torre de muralla marcado también como edificio (Benacantil)
+            if poly0.area >= 1200: continue                               # recinto amurallado entero: sus muros ya los dibuja el bucle de murallas
+            _ys = [float(v_) for v_ in hf([q_[0] for q_ in poly0.exterior.coords], [q_[1] for q_ in poly0.exterior.coords])]
+            _top = max(_ys) + 3.0
+            castle_parts += fort_block(poly0, _top, hf, batter=1.2, parapet=1.0, merlons=True)
+            collid.append({"id": e["id"], "h": round(_top - float(hf(c0.x, c0.y)), 1), "p": [[round(x_, 2), round(z_, 2)] for x_, z_ in poly0.exterior.coords]})
+            continue
+        if e["id"] == SB_MACHO or (_sb_prec is not None and _sb_prec.contains(c0)):     # dentro del castillo: piedra y terrados, no bloques de pisos
+            try: _lv = int(float(e["tags"].get("building:levels", 1)))
+            except Exception: _lv = 1
+            _pp, _top, _hc = precinct_building(e, poly0, hf, max(1, min(_lv, 3)))
+            castle_parts += _pp
+            collid.append({"id": e["id"], "h": round(_hc, 1), "p": [[round(x_, 2), round(z_, 2)] for x_, z_ in poly0.exterior.coords]})
+            continue
         if e["id"] == LM_PIRAMIDE:
             build_pyramid(poly0, int(hashlib.md5(str(e["id"]).encode()).hexdigest()[:6], 16)); continue
         t = e["tags"]; lv = t.get("building:levels")
@@ -1597,16 +1619,36 @@ def build_tile(args):
             lm_obst.append({"id": -5, "h": 3, "p": [[round(tcx_ + 1.2 * math.cos(a_ * math.pi / 4), 2), round(tcz_ + 1.2 * math.sin(a_ * math.pi / 4), 2)] for a_ in range(9)]})
     if True:                                                                                                            # arbolado de parques y jardines (no sobre edificios ni sobre otros árboles)
         for pt_ in park_vegetation(parks_t.difference(unary_union(formal_geoms).buffer(1.0)) if formal_geoms else parks_t, x0, z0, x1, z1):   # los paseos de trazado formal llevan su propio arbolado
+            if in_hill(pt_[0], pt_[1], hf): continue                                                                    # en los montes el arbolado sale de la ortofoto (pinar)
             q_ = Point(pt_[0], pt_[1])
             if bidx is not None and any(bshapes[k_].distance(q_) < 2.0 for k_ in bidx.query(q_.buffer(2.0))): continue
             if any(abs(pt_[0] - o_[0]) < 3.2 and abs(pt_[1] - o_[1]) < 3.2 for o_ in trees): continue
             trees.append(pt_)
     if True:                                                                                                            # monte, matorral, huertas y cementerios (sin suelo plano)
         for pt_ in wild_vegetation(wild_t, x0, z0, x1, z1):
+            if in_hill(pt_[0], pt_[1], hf): continue
             q_ = Point(pt_[0], pt_[1])
             if bidx is not None and any(bshapes[k_].distance(q_) < 2.0 for k_ in bidx.query(q_.buffer(2.0))): continue
             if any(abs(pt_[0] - o_[0]) < 3.2 and abs(pt_[1] - o_[1]) < 3.2 for o_ in trees): continue
             trees.append(pt_)
+    _osrc = f"{D}ortho_t/{tx}_{tz}.jpg"
+    if os.path.exists(_osrc) and any(x0 - r_ < c_[0] < x1 + r_ and z0 - r_ < c_[1] < z1 + r_ for c_, r_, _ in HILLS):     # pinar de los montes sacado de la ortofoto
+        try:
+            from PIL import Image
+            _img = np.asarray(Image.open(_osrc).convert("RGB")).astype(np.float32)
+            _wl = [LineString([P(q_) for q_ in e_["geometry"]]) for e_ in ways(gather(tx, tz, "barrier")) if len(e_["geometry"]) >= 2]
+            _wu = unary_union(_wl).buffer(2.6) if _wl else None
+            if _wu is not None: shapely.prepare(_wu)
+            _cell = {}
+            for o_ in trees: _cell.setdefault((int(o_[0] // 4), int(o_[1] // 4)), []).append(o_)
+            for pt_ in ortho_pines(_img, (x0, z0, x1, z1), hf):
+                q_ = Point(pt_[0], pt_[1]); ci_, cj_ = int(pt_[0] // 4), int(pt_[1] // 4)
+                if any(abs(pt_[0] - o_[0]) < 3.4 and abs(pt_[1] - o_[1]) < 3.4 for a_ in (-1, 0, 1) for b_ in (-1, 0, 1) for o_ in _cell.get((ci_ + a_, cj_ + b_), ())): continue
+                if _wu is not None and _wu.contains(q_): continue
+                if bidx is not None and any(bshapes[k_].distance(q_) < 2.0 for k_ in bidx.query(q_.buffer(2.0))): continue
+                trees.append(pt_); _cell.setdefault((ci_, cj_), []).append(pt_)
+        except Exception as ex_:
+            print("pinar:", tx, tz, repr(ex_), flush=True)
     def _bdist(q_, r_):                                                                                               # distancia al edificio más cercano (hasta r_)
         if bidx is None: return 99.0
         return min([bshapes[k_].distance(q_) for k_ in bidx.query(q_.buffer(r_))] or [99.0])
@@ -2895,6 +2937,10 @@ def build_tile(args):
         t = e["tags"]; pts = [P(q) for q in e["geometry"]]
         if len(pts) < 2: continue
         kind = "city" if (t.get("barrier") == "city_wall" or t.get("historic")) else "retain" if t.get("barrier") == "retaining_wall" else "wall"
+        if kind == "city" and in_hill(pts[len(pts) // 2][0], pts[len(pts) // 2][1], hf):                                   # murallas del Benacantil: sillería con talud, adarve, almenas y garitas
+            fp_, fo_ = fort_wall(pts, len(pts) > 3 and pts[0] == pts[-1], hf, (x0, z0, x1, z1))
+            castle_parts += fp_; wall_obst += fo_
+            continue
         htag = height_tag(t)
         th = 0.55 if kind != "wall" else 0.3
         col = PLASTER if (kind == "wall" and t.get("material") not in ("stone", "masonry") and t.get("wall") not in ("dry_stone", "stone")) else STONE
@@ -3042,9 +3088,8 @@ def build_tile(args):
             lm_obst.append({"id": fid, "h": 4, "p": [[round(fx + (R + 0.2) * math.cos(a * math.pi / 8), 2), round(fz + (R + 0.2) * math.sin(a * math.pi / 8), 2)] for a in range(17)]})
 
     # --- castillo ---
-    if x0 <= CASTLE_GUESS[0] < x1 and z0 <= CASTLE_GUESS[1] < z1:
-        castle_parts, cobst = build_castle()
-        lm_obst += cobst
+    _sfp, _sfo = san_fernando(hf, (x0, z0, x1, z1))                                                                    # Castillo de San Fernando (Tossal)
+    castle_parts += _sfp; lm_obst += _sfo
 
     # --- mallas ---
     parts = []
@@ -4519,97 +4564,6 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
             tx_ = mid[0] + dx * (-w * 0.32) + nx * 3.2; tz_ = mid[1] + dz * (-w * 0.32) + nz * 3.2
             lm_parts += tower_at(tx_, tz_, gg - 0.5, ytop + 13.0, 5.6, angp, stone, hexrgb(0xb2593a), 7.5)
             lm_parts.append(dome_at(cc.x, cc.y, ytop - 0.5, max(3.0, min(5.5, w * 0.2)), max(2.5, min(4.5, w * 0.17)), hexrgb(0x5f8f8a) if eid != 86300369 else hexrgb(0x3a78b8)))
-
-
-def build_castle():
-    """Castillo de Santa Bárbara: murallas por tramos que siguen la pendiente, almenas, torres y torre del Homenaje."""
-    HG, DXS, DZS = G["HG"], G["DXS"], G["DZS"]
-    best = None
-    for iz, zz in enumerate(DZS):
-        for ix, xx in enumerate(DXS):
-            if math.hypot(xx - CASTLE_GUESS[0], zz - CASTLE_GUESS[1]) <= 150 and (best is None or HG[iz, ix] > best[0]): best = (HG[iz, ix], xx, zz)
-    hmax, sx0, sz0 = best
-    cells = [box(xx - G["DST"] / 2, zz - G["DST"] / 2, xx + G["DST"] / 2, zz + G["DST"] / 2) for iz, zz in enumerate(DZS) for ix, xx in enumerate(DXS)
-             if math.hypot(xx - sx0, zz - sz0) <= 230 and HG[iz, ix] >= hmax * 0.90]
-    area = unary_union(cells).buffer(10).buffer(-10)
-    if isinstance(area, MultiPolygon): area = max(area.geoms, key=lambda g: g.area)
-    outer = area.simplify(4.0)
-    parts, obst = [], []
-    stone = hexrgb(0xcdb386); stone2 = hexrgb(0xc2a678); keepc = hexrgb(0xd9c398)
-    dark = [168, 140, 100, 255]; lite = [214, 190, 146, 255]; ocre = [196, 164, 116, 255]
-    ccw = outer.exterior.is_ccw
-    perim = outer.exterior.length
-    STEP = 3.0
-    n = max(8, int(perim / STEP))
-    P_ = [outer.exterior.interpolate(i * perim / n) for i in range(n)]
-    gs = np.array([float(hf(p.x, p.y)) for p in P_])
-    k = 4
-    gsm = np.array([np.mean([gs[(i + j) % n] for j in range(-k, k + 1)]) for i in range(n)])      # cota suavizada: la coronación sigue la ladera sin escalones
-    wm = _Mesh()
-    for i in range(n):
-        j = (i + 1) % n
-        ax, az = P_[i].x, P_[i].y; bx, bz = P_[j].x, P_[j].y
-        dx, dz = bx - ax, bz - az; L = math.hypot(dx, dz)
-        if L < 0.2: continue
-        tx_, tz_ = dx / L, dz / L
-        nx_, nz_ = (tz_, -tx_) if ccw else (-tz_, tx_)          # hacia fuera
-        ta, tb = gsm[i] + 7.0, gsm[j] + 7.0                      # coronación
-        ya, yb = gs[i] - 3.0, gs[j] - 3.0                        # enterrado en la roca
-        th = 1.1                                                 # grosor mitad
-        want = (nx_, 0.0, nz_)
-        def pt(x, z, y, d): return (x + nx_ * d, y, z + nz_ * d)
-        mid_a = ya + (ta - ya) * 0.42; mid_b = yb + (tb - yb) * 0.42
-        # cara exterior: zócalo oscuro y paño claro; la parte baja con talud
-        wm.quad([pt(ax, az, ya, 1.3), pt(bx, bz, yb, 1.3), pt(bx, bz, mid_b, th), pt(ax, az, mid_a, th)], want, dark)
-        wm.quad([pt(ax, az, mid_a, th), pt(bx, bz, mid_b, th), pt(bx, bz, tb, th), pt(ax, az, ta, th)], want, stone if i % 3 else lite)
-        wm.quad([pt(ax, az, ya, -th), pt(bx, bz, yb, -th), pt(bx, bz, tb - 1.0, -th), pt(ax, az, ta - 1.0, -th)], (-nx_, 0.0, -nz_), stone2)
-        wm.quad([pt(ax, az, ta, th), pt(bx, bz, tb, th), pt(bx, bz, tb, -th), pt(ax, az, ta, -th)], (0, 1, 0), ocre)           # adarve
-        # parapeto interior y almenas
-        wm.quad([pt(ax, az, ta - 1.0, -th), pt(bx, bz, tb - 1.0, -th), pt(bx, bz, tb + 0.6, -th), pt(ax, az, ta + 0.6, -th)], (-nx_, 0.0, -nz_), stone2)
-        if i % 2 == 0:
-            cxm, czm = (ax + bx) / 2 + nx_ * 0.75, (az + bz) / 2 + nz_ * 0.75; yy = (ta + tb) / 2
-            parts.append(box_at(cxm, czm, yy, yy + 1.25, 1.3, 0.6, -math.atan2(tz_, tx_), lite))
-    wv = wm.out()
-    if wv is not None: parts.append(wv)
-    # torres en los quiebros marcados y cada ~38 m
-    since = 0.0
-    for i in range(n):
-        j = (i + 1) % n; h_ = (i - 1) % n
-        a1 = math.atan2(P_[i].y - P_[h_].y, P_[i].x - P_[h_].x); a2 = math.atan2(P_[j].y - P_[i].y, P_[j].x - P_[i].x)
-        turn = abs((a2 - a1 + math.pi) % (2 * math.pi) - math.pi)
-        since += STEP
-        if turn > 0.35 or since > 38:
-            since = 0.0
-            x, z = P_[i].x, P_[i].y; g = gs[i]; top = gsm[i] + 11.5; ang = -a2
-            parts.append(box_at(x, z, g - 3.0, top, 5.8, 5.8, ang, stone2))
-            parts.append(box_at(x, z, top, top + 1.2, 6.6, 6.6, ang, lite))
-            for dxm, dzm in ((-2.7, -2.7), (2.7, -2.7), (2.7, 2.7), (-2.7, 2.7)):
-                parts.append(box_at(x + dxm * math.cos(a2) - dzm * math.sin(a2), z + dxm * math.sin(a2) + dzm * math.cos(a2), top + 1.2, top + 2.3, 1.4, 1.4, ang, lite))
-            if (i // 4) % 3 == 0: parts.append(pyramid_at(x, z, top + 1.2, 2.6, 3.2, hexrgb(0xb2593a), ang))
-            if (i // 4) % 2 == 0:                                                                                              # garita (garitón) de esquina con casquete
-                gx_, gz_ = x + 3.0 * math.cos(a2 + 0.8), z + 3.0 * math.sin(a2 + 0.8)
-                parts.append(cyl_at(gx_, gz_, top - 0.4, top + 2.0, 0.95, lite, 8))
-                parts.append(dome_at(gx_, gz_, top + 2.0, 1.15, 1.0, stone2))
-    rp = outer.representative_point(); hh = float(hf(rp.x, rp.y))
-    parts.append(box_at(rp.x, rp.y, hh - 1.0, hh + 17.0, 11.0, 11.0, 0.3, keepc))
-    parts.append(box_at(rp.x, rp.y, hh + 17.0, hh + 18.4, 12.2, 12.2, 0.3, stone))
-    parts.append(box_at(rp.x, rp.y, hh + 18.4, hh + 22.0, 5.0, 5.0, 0.3, stone2))
-    kx, kz = rp.x, rp.y                                                                          # torre del Homenaje: mástil con la bandera de España y antenas
-    parts.append(cyl_at(kx, kz, hh + 22.0, hh + 31.0, 0.12, hexrgb(0xb9bcc0), 6))
-    for (y0_, y1_, fc) in ((30.5, 31.0, 0xc8102e), (29.5, 30.5, 0xffc400), (29.0, 29.5, 0xc8102e)):
-        parts.append(box_at(kx + 1.6, kz, hh + y0_, hh + y1_, 3.0, 0.05, 0.3, hexrgb(fc)))
-    for ai, (ax_, az_) in enumerate(((3.0, 2.0), (-3.5, -1.5), (1.5, -4.0))):
-        parts.append(cyl_at(kx + ax_, kz + az_, hh + 22.0, hh + 28.0 + ai * 1.5, 0.08, hexrgb(0xe9e9e9 if ai % 2 else 0xc8102e), 6))
-    inner = outer.buffer(-16)
-    if not inner.is_empty:
-        pts_in = [(rp.x + 22, rp.y + 6), (rp.x - 24, rp.y - 8), (rp.x + 4, rp.y + 24), (rp.x - 8, rp.y - 26)]
-        for qi, (qx, qz) in enumerate(pts_in):
-            if not inner.contains(Point(qx, qz)): continue
-            g = float(hf(qx, qz)); sz = 9 + (qi % 2) * 4
-            parts.append(box_at(qx, qz, g - 1.0, g + 6.5, sz, sz * 0.7, 0.3 + qi * 0.5, stone2))
-            parts.append(box_at(qx, qz, g + 6.5, g + 7.1, sz + 0.8, sz * 0.7 + 0.8, 0.3 + qi * 0.5, hexrgb(0xa85a3c)))
-    obst.append({"id": -2, "h": 30, "p": [[round(x, 2), round(z, 2)] for x, z in outer.exterior.coords]})
-    return parts, obst
 
 
 def load_pois():
