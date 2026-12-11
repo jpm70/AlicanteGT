@@ -2766,9 +2766,11 @@ def build_tile(args):
         gy = [float(hf(x_, z_)) for x_, z_ in ext]
         yb = min(gy); top = max(gy) + H
         yp = float(hf(cx, cz)) + 0.25
+        if bull: yp = max(float(hf(cx + (x_ - cx) * f_, cz + (z_ - cz) * f_)) for x_, z_ in ext for f_ in (0.0, 0.3, 0.6)) + 0.25   # ruedo: cota más alta de su huella (el relieve asomaba por la arena)
         CON = [186, 184, 178, 255]; CON2 = [168, 166, 160, 255]; SEAT = [[34, 76, 150, 255], [226, 226, 228, 255], [180, 40, 44, 255]]
         def ring(f): return [(cx + (x_ - cx) * f, cz + (z_ - cz) * f) for x_, z_ in ext]
-        R_out, R_roof, R_t1a, R_t1b, R_t2a, R_t2b = ring(1.0), ring(0.82), ring(0.80), ring(0.70), ring(0.67), ring(0.57)
+        R_out, R_roof, R_t1a, R_t1b, R_t2a, R_t2b = ring(1.0), ring(0.785 if bull else 0.82), ring(0.80), ring(0.70), ring(0.67), ring(0.57)
+        BF_BAR, BF_CAL, BF_TOP, BF_COL, BF_BACK, NSTEP = 0.575, 0.605, 0.78, 0.80, 0.86, 16     # plaza de toros: barrera, callejón, tendidos, columnas de la grada cubierta, muro del fondo
         for i in range(n):
             j = (i + 1) % n
             mx, mz = (ext[i][0] + ext[j][0]) / 2, (ext[i][1] + ext[j][1]) / 2
@@ -2777,7 +2779,7 @@ def build_tile(args):
             if L < 0.5: continue
             nx, nz = (ext[j][1] - ext[i][1]) / L, -(ext[j][0] - ext[i][0]) / L
             if nx * (mx - cx) + nz * (mz - cz) < 0: nx, nz = -nx, -nz
-            col = (CON if i % 2 == 0 else CON2) if not bull else ([238, 210, 158, 255] if i % 2 == 0 else [232, 203, 150, 255])   # arenisca (fotos del usuario)
+            col = (CON if i % 2 == 0 else CON2) if not bull else ([240, 226, 196, 255] if i % 2 == 0 else [236, 221, 190, 255])   # crema claro (fotos aéreas del usuario)
             def P3(r, k, y): return (r[k][0], y, r[k][1])
             # muro exterior (de la cota del terreno al borde superior) con friso oscuro arriba
             det.quad([(ext[i][0], gy[i] - 0.5, ext[i][1]), (ext[j][0], gy[j] - 0.5, ext[j][1]), (ext[j][0], top - 1.4, ext[j][1]), (ext[i][0], top - 1.4, ext[i][1])], (nx, 0.0, nz), col)
@@ -2798,6 +2800,35 @@ def build_tile(args):
                             det.quad([(xm_ - ux2 * f_, ym_ + ya0, zm_ - uz2 * f_), (xm_ + ux2 * f_, ym_ + ya0, zm_ + uz2 * f_), (xm_ + ux2 * f_, ym_ + ya1, zm_ + uz2 * f_), (xm_ - ux2 * f_, ym_ + ya1, zm_ - uz2 * f_)], (nx, 0.0, nz), cw)
             # cubierta: de la cornisa hacia dentro, algo más baja
             det.quad([P3(R_out, i, top), P3(R_out, j, top), P3(R_roof, j, top - 2.2), P3(R_roof, i, top - 2.2)], (-nx * 0.3, 1.0, -nz * 0.3), [214, 214, 210, 255] if not bull else [196, 94, 56, 255])
+            if bull:
+                # coso: barrera roja, callejón, tendidos de piedra a escalones con escaleras claras y grada cubierta con columnas bajo el tejado
+                def Rf(f_, k_): return (cx + (ext[k_][0] - cx) * f_, cz + (ext[k_][1] - cz) * f_)
+                def Q(f_, k_, y_): q_ = Rf(f_, k_); return (q_[0], y_, q_[1])
+                yb_, ytt = yp + 1.75, top - 6.2
+                det.quad([Q(BF_BAR, i, yp), Q(BF_BAR, j, yp), Q(BF_BAR, j, yp + 1.6), Q(BF_BAR, i, yp + 1.6)], (-nx, 0.0, -nz), [128, 34, 28, 255])      # barrera (tablas rojas)
+                det.quad([Q(BF_BAR, i, yp + 1.6), Q(BF_BAR, j, yp + 1.6), Q(BF_BAR + 0.006, j, yp + 1.6), Q(BF_BAR + 0.006, i, yp + 1.6)], (0.0, 1.0, 0.0), [92, 26, 22, 255])
+                det.quad([Q(BF_BAR, i, yp + 0.01), Q(BF_BAR, j, yp + 0.01), Q(BF_CAL, j, yp + 0.01), Q(BF_CAL, i, yp + 0.01)], (0.0, 1.0, 0.0), [150, 140, 124, 255])   # callejón
+                det.quad([Q(BF_CAL, i, yp), Q(BF_CAL, j, yp), Q(BF_CAL, j, yb_), Q(BF_CAL, i, yb_)], (-nx, 0.0, -nz), [226, 218, 200, 255])                  # contrabarrera
+                for s_ in range(NSTEP):                                                                                        # tendidos a escalones
+                    f0_ = BF_CAL + (BF_TOP - BF_CAL) * s_ / NSTEP; f1_ = BF_CAL + (BF_TOP - BF_CAL) * (s_ + 1) / NSTEP
+                    y0_ = yb_ + (ytt - yb_) * s_ / NSTEP; y1_ = yb_ + (ytt - yb_) * (s_ + 1) / NSTEP
+                    det.quad([Q(f0_, i, y1_), Q(f0_, j, y1_), Q(f0_, j, y0_), Q(f0_, i, y0_)], (-nx, 0.0, -nz), [176, 166, 150, 255])                 # contrahuella
+                    det.quad([Q(f0_, i, y1_), Q(f0_, j, y1_), Q(f1_, j, y1_), Q(f1_, i, y1_)], (0.0, 1.0, 0.0), [216, 208, 190, 255] if s_ % 2 else [206, 198, 180, 255])
+                if i % max(1, n // 10) == 0:                                                                                   # escaleras entre tendidos
+                    a_, b_ = Rf(BF_CAL, i), Rf(BF_TOP, i); ux3, uz3 = (ext[j][0] - ext[i][0]) / L, (ext[j][1] - ext[i][1]) / L
+                    det.quad([(a_[0], yb_ + 0.06, a_[1]), (a_[0] + ux3 * 1.1, yb_ + 0.06, a_[1] + uz3 * 1.1), (b_[0] + ux3 * 1.1, ytt + 0.06, b_[1] + uz3 * 1.1), (b_[0], ytt + 0.06, b_[1])], (-nx * 0.5, 0.85, -nz * 0.5), [238, 234, 224, 255])
+                det.quad([Q(BF_TOP, i, ytt), Q(BF_TOP, j, ytt), Q(BF_BACK, j, ytt), Q(BF_BACK, i, ytt)], (0.0, 1.0, 0.0), [150, 104, 64, 255])      # grada cubierta (tablazón)
+                det.quad([Q(BF_BACK, i, ytt), Q(BF_BACK, j, ytt), Q(BF_BACK, j, top - 1.4), Q(BF_BACK, i, top - 1.4)], (-nx, 0.0, -nz), [70, 52, 42, 255])   # fondo en sombra
+                det.quad([Q(0.785, i, top - 2.2), Q(0.785, j, top - 2.2), Q(1.0, j, top - 1.4), Q(1.0, i, top - 1.4)], (0.0, -1.0, 0.0), [190, 170, 140, 255])   # intradós del tejado
+                cq_ = Rf(BF_COL, i); ang3 = -math.atan2(ext[j][1] - ext[i][1], ext[j][0] - ext[i][0])
+                det.add_parts([box_at(cq_[0], cq_[1], ytt, top - 2.0, 0.35, 0.35, ang3, [236, 226, 204, 255])])                                       # columna
+                det.add_parts([box_at((Rf(BF_COL, i)[0] + Rf(BF_COL, j)[0]) / 2, (Rf(BF_COL, i)[1] + Rf(BF_COL, j)[1]) / 2, ytt + 0.9, ytt + 1.0, L * BF_COL, 0.1, ang3, [96, 66, 44, 255])])   # barandilla
+                for rf_ in (0.40, 0.27):                                                                                       # rayas del tercio en la arena
+                    a_, b_ = Rf(rf_, i), Rf(rf_, j); w_ = 0.09
+                    det.quad([(a_[0] + nx * w_, yp + 0.04, a_[1] + nz * w_), (b_[0] + nx * w_, yp + 0.04, b_[1] + nz * w_), (b_[0] - nx * w_, yp + 0.04, b_[1] - nz * w_), (a_[0] - nx * w_, yp + 0.04, a_[1] - nz * w_)], (0.0, 1.0, 0.0), [244, 242, 236, 255])
+                if i % max(1, n // 4) == 0:                                                                                    # burladeros
+                    q_ = Rf(BF_BAR - 0.02, i); det.add_parts([box_at(q_[0], q_[1], yp, yp + 1.6, 2.2, 0.25, -math.atan2(ext[j][1] - ext[i][1], ext[j][0] - ext[i][0]), [128, 34, 28, 255])])
+                continue
             # gradas altas, pasillo y gradas bajas (colores a franjas)
             yt1 = top - 3.0; ym = yp + (yt1 - yp) * 0.5; yw = ym - 0.2
             sc = SEAT[(i // 2) % len(SEAT)] if not bull else [206, 186, 150, 255]
@@ -2814,7 +2845,7 @@ def build_tile(args):
                 if gp.area < 2: continue
                 m_ = tri_mesh(gp, y, colr)
                 if m_ is not None: det.add_parts([(np.asarray(m_.vertices), np.asarray(m_.faces), np.asarray(m_.visual.vertex_colors))])
-        if bull: fill(ring(0.57), yp, [214, 188, 140, 255])
+        if bull: fill(ring(BF_BAR), yp, [208, 158, 82, 255])                                       # arena
         else:
             if athl or pg.area > 15000: fill(ring(0.57), yp - 0.02, [172, 70, 52, 255])
             fill(ring(0.50 if (athl or pg.area > 15000) else 0.57), yp, [64, 142, 74, 255])
