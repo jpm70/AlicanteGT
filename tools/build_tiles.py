@@ -1450,7 +1450,7 @@ def build_tile(args):
             if e["id"] == LM_AYTO: rcol = hexrgb(0xb0664c)                                                                     # teja roja del Ayuntamiento (foto del usuario)
             if e["id"] == LM_OLD: rcol = hexrgb(0x9a5a40)
             if e["id"] == LM_BIBLIO: rcol = hexrgb(0x8c8c88)
-            if e["id"] == LM_MELIA: rcol = hexrgb(0xb9b5ab)
+            if e["id"] == LM_MELIA: rcol = hexrgb(0xb35a40)                                                                    # teja roja (ortofoto PNOA), no gris
             if _chir: col = hexrgb((0xf3ead6, 0xe9d8b4, 0xf1f1ec)[seed % 3]); rcol = hexrgb(0x9c7a52); st = 2; chiri.append((poly.centroid.x, poly.centroid.y))
             if not is_lm and not _chir and e["id"] not in HOSP_GEN and e["id"] not in LM_COL:                                            # locales de planta baja con más variedad: panadería (ensanche) y librería (bloques)
                 if st == 0:
@@ -4212,6 +4212,18 @@ def landmark_extras(eid, poly, rh, ytop, lm_parts, road_lines):
         lm_parts.append(box_at(tx_, tz_, ytop, ytop + 9.0, 11.0, min(sl_ * 0.8, 15.0), ang_u, cream))                                                   # torre: primer cuerpo
         lm_parts.append(box_at(tx_, tz_, ytop + 9.0, ytop + 12.4, 8.0, min(sl_ * 0.55, 10.0), ang_u, slab))                                           # segundo cuerpo retranqueado
         lm_parts.append(box_at(tx_, tz_, ytop + 12.4, ytop + 14.0, 5.0, 5.0, ang_u, graye))                                                             # remate técnico
+        tile_r = hexrgb(0xb35a40); panel = hexrgb(0x2f3a4c)
+        lm_parts.append(box_at(tx_, tz_, ytop + 9.0, ytop + 9.15, 11.1, min(sl_ * 0.8, 15.0) + 0.1, ang_u, tile_r))                                  # azotea de teja del primer cuerpo
+        inner = poly.buffer(-2.5)
+        if not inner.is_empty:                                                                                                                          # filas de placas solares sobre la teja (ortofoto)
+            bx0, bz0, bx1, bz1 = inner.bounds; vx, vz = -uz, ux
+            for ib, b_ in enumerate(np.arange(-sl_ / 2, sl_ / 2, 2.4)):                                                                              # en filas corridas a lo largo del edificio
+                if ib % 3 != 1: continue
+                for a_ in np.arange(-ll / 2, ll / 2, 2.1):
+                    qx, qz = cx_ + ux * a_ + vx * b_, cz_ + uz * a_ + vz * b_
+                    if not inner.contains(Point(qx, qz)): continue
+                    if math.hypot(qx - tx_, qz - tz_) < 9.0: continue
+                    lm_parts.append(box_at(qx, qz, ytop + 0.05, ytop + 0.35, 2.0, 2.0, ang_u, panel))
         for k in range(3):
             lm_parts.append(box_at(tx_, tz_, ytop + 1.5 + k * 3.0, ytop + 2.6 + k * 3.0, 11.2, min(sl_ * 0.8, 15.0) + 0.2, ang_u, teal))               # cintas de la torre
         lm_parts.append(box_at(cx_ - ux * ll * 0.12, cz_ - uz * ll * 0.12, ytop + 0.35, ytop + 2.2, 26.0, 0.5, ang_u, hexrgb(0xf7f7f4)))              # soporte del rótulo
