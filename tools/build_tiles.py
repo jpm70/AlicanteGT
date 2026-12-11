@@ -314,6 +314,40 @@ def drape(geom, off, color, terrain_tint=False, uvfn=None, colfn=None):
     return np.vstack(V), np.vstack(F), np.vstack(C).astype(np.uint8), (np.vstack(U) if U else None)
 
 
+def coast_skirt(sea, tbox, y_bot=-2.2, step=1.5):
+    """Pared vertical a lo largo de la línea de costa, desde la altura del terreno hasta debajo del agua (y = -0,45).
+    El suelo acaba en la costa a la cota del relieve (varios metros en las rocas de la Albufereta, el Cabo o el puerto) y el mar es plano:
+    sin esta pared quedaba una rendija por la que, desde el helicóptero, se veía el cielo como una franja blanca entre el agua y la tierra."""
+    if sea is None or sea.is_empty: return None
+    ln = sea.boundary.intersection(tbox)
+    V, F, C = [], [], []
+    for l in (ln.geoms if hasattr(ln, "geoms") else [ln]):
+        if l.geom_type != "LineString" or l.length < 0.5: continue
+        c = list(l.coords); pts = []
+        for (ax, az), (bx, bz) in zip(c[:-1], c[1:]):
+            L = math.hypot(bx - ax, bz - az); n = max(1, int(math.ceil(L / step)))
+            pts += [(ax + (bx - ax) * k / n, az + (bz - az) * k / n) for k in range(n)]
+        pts.append(c[-1])
+        if len(pts) < 2: continue
+        P = np.array(pts); ys = hf(P[:, 0], P[:, 1])
+        for i in range(len(P) - 1):
+            ya, yb = float(ys[i]), float(ys[i + 1])
+            if max(ya, yb) < -0.35: continue
+            (ax, az), (bx, bz) = P[i], P[i + 1]
+            dx, dz = bx - ax, bz - az; L = math.hypot(dx, dz)
+            if L < 1e-3: continue
+            nx, nz = dz / L, -dx / L                                                       # normal; se orienta hacia el mar
+            mx, mz = (ax + bx) / 2, (az + bz) / 2
+            if not sea.contains(Point(mx + nx * 0.3, mz + nz * 0.3)): nx, nz = -nx, -nz
+            b = len(V)
+            V += [(ax, ya, az), (bx, yb, bz), (bx, y_bot, bz), (ax, y_bot, az)]
+            fn = np.cross(np.subtract(V[b + 1], V[b]), np.subtract(V[b + 3], V[b]))
+            F += [[b, b + 1, b + 2], [b, b + 2, b + 3]] if np.dot(fn, (nx, 0, nz)) >= 0 else [[b, b + 2, b + 1], [b, b + 3, b + 2]]
+            C += [[150, 112, 78, 255], [150, 112, 78, 255], [92, 82, 70, 255], [92, 82, 70, 255]]
+    if not V: return None
+    return np.array(V, dtype=float), np.array(F), np.array(C, dtype=np.uint8)
+
+
 # ---------- Catastro ----------
 def load_catastro():
     G["CAT_POLYS"], G["CAT_META"], G["CAT_B"], G["CAT_TREE"] = [], [], {}, None
@@ -3165,6 +3199,12 @@ def build_tile(args):
             _sb = [q_ for b_ in (dist_bands(_sand, _sea_n, [1.5, 4, 8, 14, 25]) if not _sea_n.is_empty else [_sand]) for q_ in polys_of(b_)]   # franjas sin fundir: sus bordes son vértices a 1,5, 4, 8… m del agua
             if _sb: add("Sand", MultiPolygon(_sb), 0.03, hexrgb(0xe2c492), colfn=_sandcol); _sand_drawn = _sand
     add("Ground", ground_g.difference(_sand_drawn) if _sand_drawn is not None else ground_g, 0.0, hexrgb(0xb7ad98), tint=True)   # sin suelo bajo la arena: sus triángulos grandes asomaban por encima
+    _sk = coast_skirt(G["SEA"], tbox)                                                                           # acantilado: del borde del suelo al fondo, bajo el agua (se veía el cielo por la rendija)
+    if _sk is not None:
+        for _i, _pt in enumerate(parts):
+            if _pt[0] == "Ground":
+                parts[_i] = ("Ground", np.vstack([_pt[1], _sk[0]]), np.vstack([_pt[2], _sk[1] + len(_pt[1])]), np.vstack([_pt[3][:, :4], _sk[2]]), None); break
+        else: parts.append(("Ground", _sk[0], _sk[1], _sk[2], None))
     add("Park", parks_t, 0.02, hexrgb(0x5f8a4a))
     add("Road", roads_t, 0.03, hexrgb(0x33363b))
     _walk_draw = walk_t.difference(paseo_t) if not paseo_t.is_empty else walk_t
