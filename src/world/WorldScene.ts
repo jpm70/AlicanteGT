@@ -1026,6 +1026,7 @@ export class WorldScene {
           vec2 ouv = (vOXZ - uOB.xy) / uOB.zw;
           if (uOMix > 0.0 && ouv.x > 0.0 && ouv.x < 1.0 && ouv.y > 0.0 && ouv.y < 1.0) {
             vec3 oc = texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb;
+            ${name === 'Ground' ? `oc = mix(oc, oc * vec3(0.88, 0.8, 0.68), smoothstep(0.4, 0.8, dot(oc, vec3(0.299, 0.587, 0.114))));   // caliza y tierra desnuda (laderas del Benacantil y del Tossal, solares): con sol y bruma salían blanco azulado, como nieve` : ''}
             diffuseColor.rgb = mix(diffuseColor.rgb, oc, uOMix);
           }
           float wFoam = 0.0, sWet = 0.0;
@@ -1555,7 +1556,7 @@ export class WorldScene {
 
   private addTreesGroup(lt: LoadedTile, trees: TreeRec[], cx: number, cz: number, r: number) {
     const palms = trees.filter((t) => t[2] === 1);
-    const broad = trees.filter((t) => t[2] === 0);
+    const broad = trees.filter((t) => t[2] === 0 || t[2] === 2);                    // 2 = árbol de monte (Benacantil, Tossal): pino carrasco, alguno acebuche
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const one = new THREE.Vector3(1, 1, 1);
@@ -1579,7 +1580,8 @@ export class WorldScene {
     const mons = new Map<number, TreeRec[]>();                                      // árboles monumentales del catálogo, por especie
     for (const t of broad) {
       if (t[3]) { const c = t[6] ?? 0; if (!mons.has(c)) mons.set(c, []); mons.get(c)!.push(t); continue; }
-      const sp: TreeSpecies = h01(t[0], t[1], 1) < 0.75 ? pickSp(h01(Math.floor(t[0] / 45), Math.floor(t[1] / 45), 2)) : pickSp(h01(t[0], t[1], 3));
+      const sp: TreeSpecies = t[2] === 2 ? (h01(t[0], t[1], 8) < 0.82 ? 'pino' : 'olivo')
+        : h01(t[0], t[1], 1) < 0.75 ? pickSp(h01(Math.floor(t[0] / 45), Math.floor(t[1] / 45), 2)) : pickSp(h01(t[0], t[1], 3));
       if (!bySp.has(sp)) bySp.set(sp, []);
       bySp.get(sp)!.push(t);
     }
