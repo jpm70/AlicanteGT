@@ -221,8 +221,22 @@ def pagoda_kiosk(cx, cz, g, sc=1.0):
 def luceros_at(cx, cz, g, R):
     """Fuente de la Plaza de los Luceros (Daniel Bañuls, 1930s): pila circular de arenisca con borde festoneado, cuerpo central escalonado,
     cuatro grupos de caballos y una torre estrecha y escalonada con figura en relieve y remate en punta (referencia: fotos aportadas por el usuario)."""
-    sand = hexrgb(0xd2b78c); dark = hexrgb(0xb89a6c); light = hexrgb(0xe3d2b0); water = hexrgb(0x4aa3d6); foam = hexrgb(0xdff1fa)
+    sand = hexrgb(0xd2b78c); dark = hexrgb(0xb89a6c); light = hexrgb(0xe3d2b0); water = hexrgb(0x8cc6d2); foam = hexrgb(0xdff1fa)   # agua somera y clara (ortofoto: la pila se ve casi blanca)
     P = []
+    # isleta de la plaza (ortofoto PNOA): anillo pavimentado en crema, seto bajo alrededor de la pila y dos accesos hacia los pasos de cebra (NO y SE)
+    pave, pave2, hedge = hexrgb(0xdccaa6), hexrgb(0xcfba92), hexrgb(0x3f6b34)
+    P.append(cyl_at(cx, cz, g - 1.2, g + 0.14, 21.0, pave, 64))
+    for k in range(24):                                                                         # despiece radial del pavimento
+        a = k * 2 * math.pi / 24 + 0.13
+        P.append(box_at(cx + math.cos(a) * 17.0, cz + math.sin(a) * 17.0, g + 0.14, g + 0.16, 7.6, 0.22, -a, pave2))
+    P.append(cyl_at(cx, cz, g + 0.14, g + 0.16, R + 3.9, pave2, 64))
+    P.append(cyl_at(cx, cz, g + 0.16, g + 0.18, R + 3.6, pave, 64))
+    for k in range(30):                                                                         # seto en corona, con huecos frente a los accesos
+        a = k * 2 * math.pi / 30
+        if min(abs(math.remainder(a - aa, 2 * math.pi)) for aa in (-2.21, 1.03)) < 0.16: continue
+        P.append(box_at(cx + math.cos(a) * (R + 2.1), cz + math.sin(a) * (R + 2.1), g + 0.14, g + 0.95, 1.2, 2.0 * math.pi * (R + 2.1) / 30 + 0.1, -a, hedge))
+    for aa in (-2.21, 1.03):                                                                    # accesos pavimentados hasta el bordillo
+        P.append(box_at(cx + math.cos(aa) * 25.0, cz + math.sin(aa) * 25.0, g - 1.2, g + 0.14, 9.0, 5.0, -aa, pave))
     P.append(cyl_at(cx, cz, g - 0.5, g + 0.6, R, sand, 48))                                   # muro de la pila
     P.append(cyl_at(cx, cz, g + 0.4, g + 0.82, R - 0.9, water, 48))                             # agua
     for k in range(40):                                                                         # borde festoneado: media esfera por «gallón»
