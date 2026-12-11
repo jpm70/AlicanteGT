@@ -2200,8 +2200,8 @@ def build_tile(args):
     if niza_lines and beach_geoms:                                                                                                     # arena de San Juan: pasarelas, palmeras, casetas, vóley, juegos y calistenia
         def _nearb(px_, pz_, r_):
             return bidx is not None and any(bshapes[q_].distance(Point(px_, pz_)) < r_ for q_ in bidx.query(Point(px_, pz_).buffer(r_)))
-        _sjp, _sjt, _sjk, _sjo = sanjuan_beach(hf, (x0, z0, x1, z1), niza_lines, unary_union(beach_geoms), roads_t, _nearb)
-        lm_parts += _sjp; trees += _sjt; beach_taken += _sjk; lm_obst += _sjo                                                     # a «Landmark»: se ve desde el helicóptero aunque el jugador esté lejos
+        _sjp, _sjt, _sjk, _sjo, _sjs = sanjuan_beach(hf, (x0, z0, x1, z1), niza_lines, unary_union(beach_geoms), roads_t, _nearb)
+        lm_parts += _sjp; trees += _sjt; beach_taken += _sjk; lm_obst += _sjo; LM_SIGNS.extend(_sjs)                                                     # a «Landmark»: se ve desde el helicóptero aunque el jugador esté lejos
     if bparts: det.add_parts(bparts)
     # --- Plaza de Castalla (rotonda de la Gran Vía): isleta de césped con paseos, bordillo y arbolado ---
     if x0 <= GV_C[0] < x1 and z0 <= GV_C[1] < z1:
