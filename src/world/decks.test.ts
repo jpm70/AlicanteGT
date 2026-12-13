@@ -129,6 +129,14 @@ describe('clampPush: pretiles del puente', () => {
   });
   test('por la calle de debajo no hay pretil', () => expect(d.clampPush(80, 4.5, 0, 0)).toBeNull());
   test('al pie de la rampa (menos de 0,6 m de altura) no hay pretil', () => expect(d.clampPush(3, 4.5, 0, 0.45)).toBeNull());
+  test('por la calle de al lado de la rampa (fuera del tablero, a ras de calle) no hay pretil', () => {
+    expect(d.clampPush(6, 7.5, 0, 0)).toBeNull();                                  // rampa a +0,9 m, coche 2,2 m fuera de su huella
+  });
+  test('si se ha salido del tablero a su cota, el pretil lo devuelve dentro', () => {
+    const r = d.clampPush(6, 7.5, 0, 0.9)!;
+    expect(r.push).toBeCloseTo(7.5 - 3.95, 6);
+    expect(r.nz).toBeCloseTo(1, 6);
+  });
 });
 
 describe('openCut: hueco de las trincheras abiertas (peatones)', () => {

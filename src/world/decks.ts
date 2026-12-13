@@ -196,6 +196,10 @@ export class DeckIndex {
       if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw) continue;
       h0 = Math.min(h0, Math.abs(base + sg.ao + (sg.bo - sg.ao) * t - carY));
     }
+    // fuera de la huella de todos los tableros y a ras de calle: va por la calle de al lado, no por el tablero (junto a la boca norte de la Av. de Dénia la rampa
+    // del otro sentido, a 5 m y a −0,9 m, lo «atrapaba» y lo devolvía 2,6 m hacia ella en cada fotograma: el coche se quedaba clavado). Si va a la cota
+    // del tablero (se ha salido de un puente o una rampa en un fotograma lento), el pretil sí lo devuelve dentro.
+    if (h0 === Infinity && Math.abs(carY - base) < 0.45) return null;
     for (const sg of arr) {
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
