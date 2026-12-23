@@ -8,6 +8,22 @@ import type { CarState } from '../types/game';
 import type { Signals } from './signals';
 import { buildSignCells, CELL_CITY, PLATE0, PLATES } from './busSigns';
 import { CarSet, MOVING_IDS, VARIANT_IDS, VARIANT_LEN, VehicleLib, type VariantId } from './vehicles';
+import { ADD } from './wet';
+
+/** Lo que alumbran los faros en el asfalto: ancho y largo (m). */
+const BEAM_W = 5.6, BEAM_L = 15;
+/** Vista desde arriba: dos haces que se abren y se apagan con la distancia, sin cortes en los bordes. La primera fila es la más lejana. */
+function beamTexture(): THREE.DataTexture {
+  const W = 64, H = 128, px = new Uint8Array(W * H * 4), ss = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const far = 1 - (j + 0.5) / H, d = far * BEAM_L, u = (i + 0.5) / W * 2 - 1, x = u * BEAM_W / 2, w = 0.4 + 0.12 * d, lobe = (c: number) => Math.exp(-(((x - c) / w) ** 2));
+    const k = Math.min(1, 0.8 * (lobe(-0.62) + lobe(0.62))) * ss(0.2, 2.2, d) * (1 - far) ** 1.5 * (1 - ss(0.7, 1, Math.abs(u)));
+    px.set([255, 240, 200, Math.round(255 * k)], (j * W + i) * 4);
+  }
+  const t = new THREE.DataTexture(px, W, H); t.colorSpace = THREE.SRGBColorSpace;
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+}
 
 /** Vía conducible de OSM: [id, clase, sentido (0 doble, 1 único, 2 único inverso), ancho, puntos]. */
 export type RoadRec = [number, string, number, number, number[][]];
@@ -112,21 +128,9 @@ export class Traffic {
       const set = this.lib.makeSet(v, POOL_CAP[v], true, false);
       set.count = 0; set.addTo(scene); this.pool.set(v, set);
     }
-    // haces de los faros sobre el asfalto (aditivos, solo de noche y al atardecer)
-    const cv = document.createElement('canvas');
-    cv.width = 64; cv.height = 128;
-    const c2 = cv.getContext('2d')!;
-    const g = c2.createLinearGradient(0, 128, 0, 0);
-    g.addColorStop(0, 'rgba(255,240,200,0.9)'); g.addColorStop(0.5, 'rgba(255,235,190,0.35)'); g.addColorStop(1, 'rgba(255,230,180,0)');
-    c2.fillStyle = g; c2.fillRect(0, 0, 64, 128);
-    const mask = c2.createLinearGradient(0, 0, 64, 0);
-    mask.addColorStop(0, 'rgba(0,0,0,1)'); mask.addColorStop(0.5, 'rgba(0,0,0,0)'); mask.addColorStop(1, 'rgba(0,0,0,1)');
-    c2.globalCompositeOperation = 'destination-out';
-    c2.fillStyle = mask; c2.globalAlpha = 0.85; c2.fillRect(0, 0, 64, 128);
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    this.beamMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    this.beams = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.6, 12).rotateX(-Math.PI / 2).translate(0, 0, 8.5), this.beamMat, MAX_AGENTS);
+    // luz de los faros sobre el asfalto (aditiva)
+    this.beamMat = new THREE.MeshBasicMaterial({ map: beamTexture(), transparent: true, depthWrite: false, ...ADD, opacity: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.beams = new THREE.InstancedMesh(new THREE.PlaneGeometry(BEAM_W, BEAM_L).rotateX(-Math.PI / 2).translate(0, 0, BEAM_L / 2), this.beamMat, MAX_AGENTS);
     this.beams.frustumCulled = false;
     this.beams.count = 0;
     this.beams.renderOrder = 6;
@@ -184,11 +188,12 @@ export class Traffic {
   }
 
   /** Nivel de luz artificial (0 día, 0,35 atardecer, 1 noche): faros y pilotos de los coches en marcha, haces sobre el asfalto. */
-  setLightLevel(lv: number) {
-    this.lightLevel = lv;
+  /** `lv`: brillo de faros y pilotos; `ground`: cuánto se nota su luz en el asfalto (de día, con lluvia, van encendidos pero apenas alumbran). */
+  setLightLevel(lv: number, ground = lv) {
+    this.lightLevel = ground;
     this.lib.setLightLevel(lv);
-    this.beamMat.opacity = 0.55 * lv;
-    this.beams.visible = lv > 0;
+    this.beamMat.opacity = 0.32 * ground;
+    this.beams.visible = ground > 0;
   }
 
   /** Coloca un vehículo: sigue la pendiente del terreno (cabeceo según la distancia entre ejes). */
@@ -630,11 +635,13 @@ export class Traffic {
       const n = Math.min(this.agents.length, MAX_AGENTS);
       for (let i = 0; i < n; i++) {
         const a = this.agents[i];
-        const yaw = a.ry, sx = Math.sin(a.ry), sz = Math.cos(a.ry);
-        this.tmpQ.setFromAxisAngle(this.tmpV.set(0, 1, 0), yaw);
-        this.tmpM.compose(this.tmpV.set(a.rx + sx * (a.len / 2 - 2.1), heightAt(a.rx, a.rz) + (this.onDeck(a.way) ? deckHook.off(a.rx, a.rz, sx, sz) : 0) + 0.12, a.rz + sz * (a.len / 2 - 2.1)), this.tmpQ, this.tmpS);
+        const sx = Math.sin(a.ry), sz = Math.cos(a.ry), x = a.rx + sx * a.len / 2, z = a.rz + sz * a.len / 2, deck = this.onDeck(a.way);
+        const up = (qx: number, qz: number) => heightAt(qx, qz) + (deck ? deckHook.off(qx, qz, sx, sz) : 0), y = up(x, z);
+        this.tmpQ.setFromEuler(this.tmpE.set(-Math.atan2(up(x + sx * BEAM_L, z + sz * BEAM_L) - y, BEAM_L), a.ry, 0));                  // sigue la pendiente
+        this.tmpM.compose(this.tmpV.set(x, y + 0.1, z), this.tmpQ, this.tmpS.set(a.variant.startsWith('moto') ? 0.45 : 1, 1, 1));        // las motos, un solo faro
         this.beams.setMatrixAt(i, this.tmpM);
       }
+      this.tmpS.set(1, 1, 1);
       this.beams.count = n;
       this.beams.instanceMatrix.needsUpdate = true;
     }

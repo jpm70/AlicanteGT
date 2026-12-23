@@ -52,6 +52,7 @@ import { levelDecks, shiftDecks } from './decklevel';
 import { moveWalks, walkShifts } from './deckwalk';
 import { addSeams, SEAM_MESHES } from './seams';
 import { DofPass } from './dof';
+import { ADD, mirrorAlpha, mirrorMaterial, ReflectPass, WET } from './wet';
 import { DayClock, daylight, HOUR, keyOffset, nearestMode, type Daylight, type RGB } from './daytime';
 import { drive, eye, FILTERS, fit, pan, settle, startCam, type PhotoCam, type PhotoFilter, type PhotoMove } from '../game/photo';
 import { DeckIndex, type DeckLine, MOUTH, OPEN_LIMIT, PARAPET_OUT } from './decks';
@@ -98,7 +99,7 @@ const LOOK = {
       col *= 1.0 - uVig * smoothstep(0.35, 1.0, radius);
       float n = fract(sin(dot(gl_FragCoord.xy + floor(uTime * 24.0) * vec2(61.7, 37.3), vec2(12.9898, 78.233))) * 43758.5453);   // grano fino de película (cambia 24 veces por segundo): rompe el bandeado del cielo y el aspecto «demasiado limpio» de lo generado
       col *= 1.0 + (n - 0.5) * uGrain;
-      gl_FragColor = vec4(col, t.a); }`,
+      gl_FragColor = vec4(col, 1.0); }`,                                                      // el alfa de la escena lleva los reflejos del suelo mojado (wet.ts): aquí acaba su viaje
 };
 
 /** Bruma atmosférica (perspectiva aérea) en espacio de pantalla: lee la profundidad y mezcla cada píxel con el color del cielo del horizonte, con más densidad a ras de suelo
@@ -226,7 +227,8 @@ export class WorldScene {
   private rainK = 0;                                  // lluvia que se nota ahora (0–1): entra y se va poco a poco
   /** 0 a cielo abierto … 1 dentro de un túnel (suave); lo usa el sonido para la reverberación. */
   tunnelK = 0;
-  private wetU = { value: 0 };                       // humedad del asfalto: 0 de día, 0,45 al atardecer, 1 de noche (charcos con reflejo del cielo)
+  private dryK = 0;                                  // 1 bajo techo (dentro de un túnel): ahí no llueve
+  private readonly wetU = WET.uWet;                       // humedad del asfalto: 0 de día, 0,45 al atardecer, 1 de noche (charcos con reflejo del cielo)
   private mosaicMat: THREE.MeshStandardMaterial | null = null;
   private paseoMat: THREE.MeshStandardMaterial | null = null;
   private plainMats: Record<string, THREE.Material> = {};
@@ -395,7 +397,7 @@ export class WorldScene {
     c.fillStyle = g; c.fillRect(0, 0, 128, 128);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
-    this.poolMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 * this.light.lamp, visible: this.light.lamp > 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.poolMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, ...ADD, opacity: 0.6 * this.light.lamp, visible: this.light.lamp > 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     return this.poolMat;
   }
 
@@ -503,6 +505,8 @@ export class WorldScene {
     c.addPass(new RenderPass(this.scene, this.camera));
     const aero = new AeroPass(this.camera);
     c.addPass(aero);
+    this.mirror = new ReflectPass(this.camera);                                                           // solo con lluvia y en calidad máxima
+    c.addPass(this.mirror);
     const gtao = new GTAOPass(this.scene, this.camera, w, h);
     gtao.updateGtaoMaterial({ radius: 1.8, distanceExponent: 1.4, thickness: 2.5, scale: 1.2, samples: 12, distanceFallOff: 1 });
     gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
@@ -615,6 +619,7 @@ export class WorldScene {
     await this.ensureTile(Math.floor(startX / TILE), Math.floor(startZ / TILE));
     this.streamTiles(startX, startZ);
     await this.warmUp([this.scene], 30000);                                                               // precompila los shaders (evita el tirón al ver algo nuevo)
+    if (this.quality === 0 && !this.renderer.extensions.has('KHR_parallel_shader_compile')) this.mirror?.prepare(this.renderer, true);      // Firefox no sabe compilar en segundo plano: la primera lluvia daría un tirón
     this.drawing = true;
     await nextFrame(); await nextFrame();                                                            // el primer dibujo, aún tapado: sube el mundo a la gráfica y compila lo poco que falta (sombras y efectos)
     onProgress?.(`Mundo listo · ${this.loadedCount} teselas`);
@@ -769,9 +774,11 @@ export class WorldScene {
         } else if (n === 'Walls') {
           m.material = this.wallMat ??= this.makeWallMaterial();
         } else if (n === 'Paseo') {
-          m.material = this.paseoMat ??= new THREE.MeshStandardMaterial({ map: createPaseoTexture(), roughness: 0.55, metalness: 0.02 });
+          m.material = this.paseoMat ??= mirrorMaterial(new THREE.MeshStandardMaterial({ map: createPaseoTexture(), roughness: 0.55, metalness: 0.02 }), 0.42, 0);
         } else if (n === 'Mosaic') {
-          m.material = this.mosaicMat ??= new THREE.MeshStandardMaterial({ map: createMosaicTexture(), roughness: 0.6, metalness: 0.05 });
+          m.material = this.mosaicMat ??= mirrorMaterial(new THREE.MeshStandardMaterial({ map: createMosaicTexture(), roughness: 0.6, metalness: 0.05 }), 0.44, 0);
+        } else if (n === 'Marks') {                                                                             // líneas pintadas: se mojan con la calzada
+          m.material = this.plainMats[n] ??= mirrorMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 0.36, 1);
         } else {
           m.material = this.plainMats[n] ??= n === 'Glow' ? new THREE.MeshBasicMaterial({ vertexColors: true })
             : n === 'AO' ? new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }) : new THREE.MeshStandardMaterial({
@@ -779,9 +786,6 @@ export class WorldScene {
             flatShading: true,
             roughness: n === 'Road' ? 0.92 : n === 'Water' ? 0.12 : 0.85,
             metalness: n === 'Water' ? 0.25 : 0,
-            polygonOffset: n === 'Marks',
-            polygonOffsetFactor: n === 'Marks' ? -4 : 0,
-            polygonOffsetUnits: n === 'Marks' ? -4 : 0,
           });
         }
         await this.chunkMesh(m, lt, info.tx * TILE, info.tz * TILE);
@@ -1310,16 +1314,22 @@ export class WorldScene {
             roughnessFactor = clamp(mix(roughnessFactor - wkR, 0.42, uWet), 0.04, 1.0);`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
             normal = normalize(normal + (viewMatrix * vec4(wkN.x, 0.0, wkN.y, 0.0)).xyz);`);
+        mirrorAlpha(sh, 'wkM');
+      }
+      if (name === 'Ground' || name === 'Park') {                                          // tierra y césped: mojados, solo se oscurecen; la tierra pisada brilla un poco
+        mirrorAlpha(sh, name === 'Ground' ? '0.2' : '0.0');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\ndiffuseColor.rgb *= mix(1.0, 0.72, uMirror);');
       }
       if (kind === 1) {
+        mirrorAlpha(sh, 'max(0.36, pud)');
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
             ${field ? 'roughnessFactor -= 0.3 * rdGloss;' : ''}
-            roughnessFactor = clamp(mix(roughnessFactor, mix(0.6, 0.3, pud), uWet), 0.04, 1.0);   // charco satinado, no espejo: el espejo reflejaba el cielo del día como una mancha blanca`)
+            roughnessFactor = clamp(mix(roughnessFactor, mix(mix(0.6, 0.3, pud), 0.72, uMirror), uWet), 0.04, 1.0);   // con reflejos de verdad (wet.ts), sin brillos inventados; sin ellos, charco satinado, no espejo: el espejo reflejaba el cielo del día como una mancha blanca`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
             { float fr = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
               vec3 refl = uSkyRefl * 2.2 + vec3(0.045, 0.028, 0.014);                                 // reflejo del cielo + resplandor anaranjado de la ciudad
-              totalEmissiveRadiance += uWet * pud * (0.02 + 0.5 * fr) * refl * 0.3; }`);   // charco: reflejo tenue y azulado del cielo sobre asfalto oscuro (antes saturaba a blanco, como nieve)
+              totalEmissiveRadiance += uWet * pud * (0.02 + 0.5 * fr) * refl * 0.3 * (1.0 - uMirror); }`);   // charco: reflejo tenue y azulado del cielo sobre asfalto oscuro (antes saturaba a blanco, como nieve)
       }
     };
     return mat;
@@ -1978,12 +1988,24 @@ export class WorldScene {
     for (const m of this.lampMats) m.emissiveIntensity = 0.6 + 3.4 * d.lamp;
     if (this.poolMat) { this.poolMat.opacity = 0.6 * d.lamp; this.poolMat.visible = d.lamp > 0; }
     if (d.lamp <= 0) for (const l of this.lampLights) l.intensity = 0;
-    this.traffic.setLightLevel(d.lamp);
+    this.traffic.setLightLevel(Math.max(d.lamp, 0.45 * this.rainK), Math.max(d.lamp, 0.06 * this.rainK));     // con lluvia se circula con las luces puestas
     this.rig.setLight(d);
+    if (this.mirror) setRgb(this.mirror.sky, d.horizon);
     this.applyFogRange(); this.applyFx();
     this.envOld = true;
     const m = nearestMode(this.clock.hour);
     if (m !== this.mode) { this.mode = m; this.onMode?.(m); }
+  }
+
+  private mirror: ReflectPass | null = null;
+  /** Reflejos de verdad en el suelo mojado (wet.ts): solo mientras llueve y en calidad máxima. */
+  private tickMirror(dt: number) {
+    const p = this.mirror; if (!p) return;
+    const want = this.quality === 0 ? this.rainK : 0;
+    if (want > 0) p.prepare(this.renderer);
+    const k = Math.min(p.ready ? want : 0, WET.uMirror.value + dt / 1.5), was = p.enabled;
+    WET.uMirror.value = k; p.enabled = k > 0; p.still = !!this.photo;
+    if (was && !k) p.release();
   }
 
   /** Avanza la hora y la lluvia. */
@@ -1992,6 +2014,7 @@ export class WorldScene {
     let moved = this.photo && !c.travelling ? false : c.step(dt);                                     // en el modo foto el reloj espera, pero se puede cambiar de ambiente
     if (this.rainK !== to) { const k = dt / 2.5; this.rainK += Math.max(-k, Math.min(k, to - this.rainK)); this.rain.visible = this.rainK > 0; moved = true; }
     if (moved) this.applyLight();
+    this.tickMirror(dt);
     if (c.running && c.hour > 17 && c.hour < 18.6) this.readyLamps();                                 // con tiempo, antes de que se enciendan
     const quick = c.travelling || this.rainK !== to;
     this.envWait -= dt;                                                                               // los reflejos cuestan unos 2 ms de GPU: a saltos mientras cambia la luz, y al acabar los definitivos
@@ -2141,7 +2164,7 @@ export class WorldScene {
     }
     if (!pt) return;
     const g = new THREE.Group();
-    const mat = (o: number) => new THREE.MeshBasicMaterial({ color: 0xffc233, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const mat = (o: number) => new THREE.MeshBasicMaterial({ color: 0xffc233, transparent: true, opacity: o, ...ADD, depthWrite: false, side: THREE.DoubleSide, fog: false });
     const col = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 220, 24, 1, true), mat(0.34));
     col.position.y = 110; g.add(col);
     const core = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 220, 10, 1, true), mat(0.7));
@@ -2471,8 +2494,8 @@ export class WorldScene {
     this.peds.update(dt, p.x, p.z, hd, Math.abs(state.speedMps), this.light.walkers);
     if (this.prof) this.mark('peds', t_peds);
     const t_sky = this.prof ? performance.now() : 0;
-    { const depth = heightAt(p.x, p.z) - this.carY; this.tunnelK += ((depth > 2 ? 1 : 0) - this.tunnelK) * Math.min(1, dt * 3); }
-    this.rain.update(dt, this.camera.position, Math.sin(hd) * state.speedMps, -Math.cos(hd) * state.speedMps, (0.45 - 0.15 * this.light.dark) * this.rainK);
+    { const depth = heightAt(p.x, p.z) - this.carY; this.tunnelK += ((depth > 2 ? 1 : 0) - this.tunnelK) * Math.min(1, dt * 3); this.dryK += ((depth > 2 && !this.decks.openCut(p.x, p.z) ? 1 : 0) - this.dryK) * Math.min(1, dt * 5); }
+    this.rain.update(dt, this.camera.position, Math.sin(hd) * state.speedMps, -Math.cos(hd) * state.speedMps, (0.45 - 0.15 * this.light.dark) * this.rainK * (1 - this.dryK));
     this.redCool -= dt;
     if (this.redCool <= 0 && !H && Math.abs(state.speedKmh) > 25) {                      // semáforo en rojo saltado: el que está ≤ 7 m delante y en rojo para tu eje
       const pr = this.signals.probe(p.x + Math.sin(hd) * 3, p.z - Math.cos(hd) * 3, Math.sin(hd), -Math.cos(hd));
@@ -2622,7 +2645,7 @@ export class WorldScene {
     this.aimSun(cam.position.x + (dir.x / l) * SHADOW_HALF * 0.6, this.modelId === 'heli' ? heightAt(this.carX, this.carZ) : this.carY, cam.position.z + (dir.z / l) * SHADOW_HALF * 0.6);
     this.key.shadow.autoUpdate = false; this.key.shadow.needsUpdate = true; this.renderer.shadowMap.needsUpdate = true;
     this.updateLampLights(this.carX, this.carZ, dt);
-    this.rain.update(0, cam.position, 0, 0, (0.45 - 0.15 * this.light.dark) * this.rainK);
+    this.rain.update(0, cam.position, 0, 0, (0.45 - 0.15 * this.light.dark) * this.rainK * (1 - this.dryK));
     this.tickSky(this.carX, this.carZ, 0);
     this.draw(dt);
   }
@@ -2658,6 +2681,7 @@ export class WorldScene {
     this.pmrem?.dispose();
     this.composer?.dispose();
     this.dof?.dispose();
+    this.mirror?.dispose();
     this.cyclists.dispose();
     this.trams.dispose();
     this.peds.dispose();
