@@ -33,23 +33,23 @@ export class DeckCutter {
   /** Acera quitada delante de los tableros: triángulos [x, z] del mundo que hay que asfaltar (endSkirts). */
   readonly paved: number[] = [];
 
-  /** Coordenadas del mundo. Solo se guardan los tramos que pisan [x0,x1]×[z0,z1]. */
-  constructor(decks: DeckLine[], hf: (x: number, z: number) => number, x0: number, z0: number, x1: number, z1: number) {
+  /** Coordenadas del mundo. Solo se guardan los tramos que pisan [x0,x1]×[z0,z1]. `inset` > 0: solo el carril de los puentes, sin esa franja de cada borde (donde va su propio pretil), y 6 m más allá de cada extremo. */
+  constructor(decks: DeckLine[], hf: (x: number, z: number) => number, x0: number, z0: number, x1: number, z1: number, inset = 0) {
     for (const d of decks) {
-      if (!drivable(d)) continue;
+      if (!drivable(d) || (inset && !d.p.some((q) => q[2] > 0.5))) continue;
       const P = d.p, n = P.length;
       const nor = P.map((_, i) => { const a = P[Math.max(i - 1, 0)], b = P[Math.min(i + 1, n - 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; });
       // tramos del tablero y, delante de cada extremo a ras de calle, uno más sobre la calzada (i = −1 y n − 1)
-      const ext = (e: number[], f: number[]) => { const l = Math.hypot(e[0] - f[0], e[1] - f[1]) || 1; return [e[0] + ((e[0] - f[0]) / l) * APRON, e[1] + ((e[1] - f[1]) / l) * APRON, e[2]]; };
+      const ext = (e: number[], f: number[]) => { const l = Math.hypot(e[0] - f[0], e[1] - f[1]) || 1, A = inset ? 6 : APRON; return [e[0] + ((e[0] - f[0]) / l) * A, e[1] + ((e[1] - f[1]) / l) * A, e[2]]; };
       for (let i = -1; i < n; i++) {
         const apron = i < 0 || i === n - 1;
         if (apron && Math.abs(P[i < 0 ? 0 : n - 1][2]) > 0.3) continue;
         const [ax, az, ao] = i < 0 ? ext(P[0], P[1]) : P[i], [bx, bz, bo] = i === n - 1 ? ext(P[n - 1], P[n - 2]) : P[i + 1], l2 = (bx - ax) ** 2 + (bz - az) ** 2;
         if (l2 < 1e-4) continue;
-        const na = nor[Math.max(i, 0)], nb = nor[Math.min(i + 1, n - 1)], h = d.w / 2 - (apron ? APRON_IN : 0);
+        const na = nor[Math.max(i, 0)], nb = nor[Math.min(i + 1, n - 1)], h = d.w / 2 - (inset || (apron ? APRON_IN : 0));
         const q = [[ax - na[0] * h, az - na[1] * h], [bx - nb[0] * h, bz - nb[1] * h], [bx + nb[0] * h, bz + nb[1] * h], [ax + na[0] * h, az + na[1] * h]];
         const X = q.map((v) => v[0]), Z = q.map((v) => v[1]);
-        const p: Prism = { n: new Float64Array(12), gx: 0, gz: 0, g0: 0, ox: 0, oz: 0, o0: 0, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z), apron, open: !apron && open(ao, bo) };
+        const p: Prism = { n: new Float64Array(12), gx: 0, gz: 0, g0: 0, ox: 0, oz: 0, o0: 0, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z), apron: apron && !inset, open: !apron && open(ao, bo) };
         if (p.x1 < x0 || p.x0 > x1 || p.z1 < z0 || p.z0 > z1) continue;
         const cx = (X[0] + X[1] + X[2] + X[3]) / 4, cz = (Z[0] + Z[1] + Z[2] + Z[3]) / 4;
         for (let k = 0; k < 4; k++) {
@@ -60,7 +60,7 @@ export class DeckCutter {
         }
         const ya = hf(ax, az) + ao + DECK_UP, yb = hf(bx, bz) + bo + DECK_UP, g = (yb - ya) / l2;
         p.gx = g * (bx - ax); p.gz = g * (bz - az); p.g0 = ya - p.gx * ax - p.gz * az;
-        const go = (bo - ao) / l2; p.ox = go * (bx - ax); p.oz = go * (bz - az); p.o0 = ao - p.ox * ax - p.oz * az;
+        const a0 = d.o0 && !apron ? d.o0[i] : ao, go = ((d.o0 && !apron ? d.o0[i + 1] : bo) - a0) / l2; p.ox = go * (bx - ax); p.oz = go * (bz - az); p.o0 = a0 - p.ox * ax - p.oz * az;
         this.count++;
         this.bx0 = Math.min(this.bx0, p.x0); this.bx1 = Math.max(this.bx1, p.x1); this.bz0 = Math.min(this.bz0, p.z0); this.bz1 = Math.max(this.bz1, p.z1);
         for (let i2 = Math.floor(p.x0 / CELL); i2 <= Math.floor(p.x1 / CELL); i2++) for (let j = Math.floor(p.z0 / CELL); j <= Math.floor(p.z1 / CELL); j++) {
