@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { AtmosphereMode, CarPaintPreset, CarState } from '../types/game';
-import { ATMOSPHERE_SPECS } from '../game/constants';
+import type { CarPaintPreset, CarState } from '../types/game';
+import type { Daylight } from '../world/daytime';
 import { CAR, createBodyGeometry, createCabinGeometry, createRimGeometry, createTireGeometry } from './carBody';
 
 export interface SportsCarRig {
@@ -8,7 +8,8 @@ export interface SportsCarRig {
   chassisGroup: THREE.Group;
   updateFromState: (state: CarState, dt: number) => void;
   setPaint: (paint: CarPaintPreset) => void;
-  setAtmosphere: (mode: AtmosphereMode) => void;
+  /** Faros, pilotos y brillos según la luz de la hora. */
+  setLight: (light: Daylight) => void;
   setBodyVisible: (visible: boolean) => void;
   dispose: () => void;
 }
@@ -128,7 +129,7 @@ function createSmokeTexture(): THREE.CanvasTexture {
  */
 export function createSportsCar(
   initialPaint: CarPaintPreset,
-  initialAtmosphere: AtmosphereMode
+  light: Daylight
 ): SportsCarRig {
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -536,7 +537,7 @@ export function createSportsCar(
     new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
-      opacity: ATMOSPHERE_SPECS[initialAtmosphere].shadowOpacity,
+      opacity: light.shadow,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -701,31 +702,28 @@ export function createSportsCar(
   const dullColor = new THREE.Color();
   const dustColor = new THREE.Color(0x9b8a70);
 
-  let currentAtmosphere: AtmosphereMode = initialAtmosphere;
+  const applyLight = (d: Daylight) => {
+    light = d;
+    bodyPaintMat.envMapIntensity = d.paintEnv;
+    glassMat.envMapIntensity = d.paintEnv * 1.15;
+    shadowMat.opacity = d.shadow;
 
-  const applyAtmosphereEffects = (mode: AtmosphereMode) => {
-    currentAtmosphere = mode;
-    const spec = ATMOSPHERE_SPECS[mode];
-    bodyPaintMat.envMapIntensity = spec.envIntensity;
-    glassMat.envMapIntensity = spec.envIntensity * 1.15;
-    shadowMat.opacity = spec.shadowOpacity;
-
-    const hl = spec.headlightStrength;
+    const hl = d.head;
     headlightLensMat.emissiveIntensity = 1.4 + hl * 2.8;
     beamBase = hl * 0.1;
     beamConeMat.opacity = beamBase;
-    beamConeMat.color.setHex(mode === 'sunset' ? 0xffe4b8 : 0xe4f3ff);
+    beamConeMat.color.setRGB(...d.beam);
     poolMat.opacity = hl * 0.85;
-    poolMat.color.setHex(mode === 'sunset' ? 0xffdfb0 : 0xdbf0ff);
+    poolMat.color.setRGB(...d.pool);
     headlightPool.visible = hl > 0.05;
     leftBeam.visible = hl > 0.05;
     rightBeam.visible = hl > 0.05;
 
-    underglowMat.opacity = spec.underglowStrength * 0.42;
-    underglowMesh.visible = spec.underglowStrength > 0.02;
+    underglowMat.opacity = d.under * 0.42;
+    underglowMesh.visible = d.under > 0.02;
   };
 
-  applyAtmosphereEffects(initialAtmosphere);
+  applyLight(light);
 
   const updateFromState = (state: CarState, dt: number) => {
     // 1. Visual front wheel steering (right turn = negative rotation.y)
@@ -744,13 +742,12 @@ export function createSportsCar(
 
     // 4. Dynamic rear brake lights flare brightly when braking or handbrake drifting
     const b = state.brakeIntensity;
-    const nightBoost = currentAtmosphere === 'night' ? 1.35 : 1.0;
-    brakeLightMat.emissiveIntensity = (1.35 + b * 4.4) * nightBoost;
-    brakeHaloMat.opacity = (0.18 + b * 0.68) * nightBoost;
+    brakeLightMat.emissiveIntensity = (1.35 + b * 4.4) * light.tail;
+    brakeHaloMat.opacity = (0.18 + b * 0.68) * light.tail;
     const haloScale = 0.85 + b * 0.55;
     brakeHaloLeft.scale.set(haloScale, haloScale, 1);
     brakeHaloRight.scale.set(haloScale, haloScale, 1);
-    rearRoadGlowMat.opacity = (0.08 + b * 0.46) * (currentAtmosphere === 'day' ? 0.45 : nightBoost);
+    rearRoadGlowMat.opacity = (0.08 + b * 0.46) * light.road;
 
     // 4b. Daños: la pintura se apaga y, muy tocado, sale humo del capó
     const dmg = state.damage ?? 0;
@@ -833,7 +830,7 @@ export function createSportsCar(
       const t = p.age / p.life;
       p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
       p.mesh.scale.setScalar(0.25 + t * 1.1);
-      p.mat.opacity = (1 - t) * (1 - t) * (p.mat.userData.k as number) * (currentAtmosphere === 'night' ? 0.7 : 1);
+      p.mat.opacity = (1 - t) * (1 - t) * (p.mat.userData.k as number) * (1 - 0.3 * light.dark);
     }
 
     // 5. Drift tire smoke puffs from rear tires (disabled in cockpit view)
@@ -870,7 +867,7 @@ export function createSportsCar(
       p.mesh.position.z += p.vz * dt;
       const s = 0.55 + t * 1.75;
       p.mesh.scale.setScalar(s);
-      p.mat.opacity = (1 - t) * (1 - t) * (currentAtmosphere === 'night' ? 0.34 : 0.44);
+      p.mat.opacity = (1 - t) * (1 - t) * (0.44 - 0.1 * light.dark);
     }
   };
 
@@ -891,8 +888,7 @@ export function createSportsCar(
     for (let i = 0; i < allWheelPivots.length; i++) {
       allWheelPivots[i].visible = visible;
     }
-    const spec = ATMOSPHERE_SPECS[currentAtmosphere];
-    underglowMesh.visible = visible && spec.underglowStrength > 0.02;
+    underglowMesh.visible = visible && light.under > 0.02;
     if (!visible) {
       for (let i = 0; i < particles.length; i++) {
         particles[i].mesh.visible = false;
@@ -912,8 +908,8 @@ export function createSportsCar(
     chassisGroup,
     updateFromState,
     setPaint,
-    setAtmosphere: (mode: AtmosphereMode) => {
-      applyAtmosphereEffects(mode);
+    setLight: (d: Daylight) => {
+      applyLight(d);
       if (!bodyVisible) {
         underglowMesh.visible = false;
       }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { AtmosphereMode, CarPaintPreset, CarState } from '../types/game';
+import type { CarPaintPreset, CarState } from '../types/game';
+import type { Daylight } from '../world/daytime';
 import type { SportsCarRig } from './createSportsCar';
 
 /**
@@ -7,7 +8,7 @@ import type { SportsCarRig } from './createSportsCar';
  * carenado del motor, botalón de cola con deriva y estabilizador, rotor de cola a la izquierda, rotor principal de cuatro palas y patines.
  * Mira a −Z, como los coches del jugador; el origen está en el suelo, bajo los patines. Mismo contrato que los coches (`SportsCarRig`).
  */
-export function createHelicopter(paint: CarPaintPreset, atmosphere: AtmosphereMode): SportsCarRig {
+export function createHelicopter(paint: CarPaintPreset, light: Daylight): SportsCarRig {
   const root = new THREE.Group();
   const chassisGroup = new THREE.Group();                         // se inclina (morro y alabeo) alrededor del centro de la cabina
   chassisGroup.position.y = 1.4;
@@ -82,7 +83,7 @@ export function createHelicopter(paint: CarPaintPreset, atmosphere: AtmosphereMo
   for (let k = 0; k < 2; k++) { const tb = add(new THREE.BoxGeometry(0.03, 1.5, 0.14), bladeMat, tail); tb.rotation.x = k * Math.PI / 2; }
   const tailDisc = add(new THREE.CircleGeometry(0.76, 24).rotateY(Math.PI / 2), discMat, tail, false);
 
-  let clock = 0, night = atmosphere === 'night', inside = false;
+  let clock = 0, inside = false;
   const updateFromState = (state: CarState, dt: number) => {
     const H = state.heli;
     clock += dt;
@@ -96,18 +97,15 @@ export function createHelicopter(paint: CarPaintPreset, atmosphere: AtmosphereMo
     chassisGroup.rotation.x = -H.pitch * 0.85;
     chassisGroup.rotation.z = -H.roll;
     const blink = (clock % 1.1) < 0.12 ? 1 : 0;
-    beaconMat.emissiveIntensity = blink * (night ? 4 : 2.5);
+    beaconMat.emissiveIntensity = blink * (2.5 + 1.5 * light.dark);
     tailLight.visible = beacon.visible = true;
   };
   const setPaint = (p: CarPaintPreset) => { paintMat.color.setHex(p.hex); };
-  const setAtmosphere = (m: AtmosphereMode) => {
-    night = m === 'night';
-    navR.emissiveIntensity = navG.emissiveIntensity = night ? 3 : 1;
-  };
-  setAtmosphere(atmosphere);
+  const setLight = (d: Daylight) => { light = d; navR.emissiveIntensity = navG.emissiveIntensity = 1 + 2 * d.dark; };
+  setLight(light);
   const setBodyVisible = (v: boolean) => { fuselage.visible = v; inside = !v; };
   const dispose = () => {
     root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } });
   };
-  return { root, chassisGroup, updateFromState, setPaint, setAtmosphere, setBodyVisible, dispose };
+  return { root, chassisGroup, updateFromState, setPaint, setLight, setBodyVisible, dispose };
 }

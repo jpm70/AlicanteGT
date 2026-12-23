@@ -25,7 +25,7 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 
 - Deportivo GT procedimental en Three.js (carrocería con clearcoat, 4 ruedas, faros, luces de freno, humo al derrapar, 5 pinturas).
 - 3 cámaras: **Persecución**, **Modo Conductor** (cockpit interactivo) y **Aérea**.
-- 3 ambientes: **Atardecer Mediterráneo**, **Noche Neón** y **Día**.
+- 3 ambientes: **Atardecer Mediterráneo**, **Noche Neón** y **Día**. Se pasa de uno a otro poco a poco (baja el sol, se enciende el cielo, se encienden ventanas y farolas, sale la luna) y, si se quiere, **el día avanza solo** (`4`): 24 horas en 24 minutos.
 - **Modo foto** (`O`): para la partida y deja mover la cámara libremente alrededor del coche, con objetivo de 12 a 114 mm, desenfoque de fondo, filtros, cuadrícula y cambio de hora y de tiempo. La foto se guarda en grande (3840 px de lado mayor en calidad alta con tarjeta gráfica dedicada; 1920 px en el resto), con el nombre de la calle y la atribución de los datos.
 - Motor y derrape sintetizados con Web Audio (sin archivos de audio).
 - 15 puntos de salida: Explanada, Castillo, Ayuntamiento, Mercado Central, Santa Cruz, Luceros, Concatedral, Santa María, Estación Terminal, Auditorio ADDA, Túnel de Dénia, Puente del Dr. Jiménez, Puerto, Postiguet y Alfonso X (más Puerto, Postiguet y Alfonso X).
@@ -40,6 +40,7 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 | Freno de mano / derrape | `Espacio` | Botón **Derrape** |
 | Cambiar cámara | `C` | Botón de cámara |
 | Cambiar ambiente | `1` / `2` / `3` | Selector del HUD |
+| El día avanza solo / se queda en esa hora | `4` | Botón **Auto** del selector |
 | Reiniciar posición | `R` | Botón reiniciar |
 | Ocultar / mostrar panel | `H` | Pestaña superior |
 | Mapa / lugares | `M` / `L` | Botón **Lugares** |
@@ -64,6 +65,7 @@ Sin tocar nada mantiene la altura; al soltar `W`/`S` se nivela y se va parando. 
 | Acercar / alejar | Rueda, o `W` / `S` | Pellizcar | RT / LT |
 | Desplazar el encuadre | Botón derecho (o `Mayús`) y arrastrar, o `A` / `D` y `E` / `Q` | Dos dedos | Stick izquierdo |
 | Zoom del objetivo | `Z` / `X`, o la barra **Objetivo** | Barra **Objetivo** | RB / LB |
+| Hora del día, de 5:00 a 23:00 | Barra **Hora** | Barra **Hora** | — |
 | Enfocar (con desenfoque) | Clic en lo que se quiere nítido | Tocarlo | — |
 | Hacer la foto | `Espacio` o `Intro` | Botón redondo | A |
 | Ocultar las opciones / encuadre inicial | `H` / `R` | Botones junto al disparador | Y / — |

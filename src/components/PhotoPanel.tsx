@@ -3,6 +3,7 @@ import { Aperture, Car, ChevronDown, ChevronUp, CloudRain, Grid3x3, Moon, Rotate
 import type { AtmosphereMode } from '../types/game';
 import { dolly, FILTERS, lensMm, LIMITS, orbit } from '../game/photo';
 import type { WorldScene } from '../world/WorldScene';
+import { clockText, HOUR } from '../world/daytime';
 import { useCoarsePointer } from './TouchControls';
 
 interface Props {
@@ -53,6 +54,10 @@ export const PhotoPanel: React.FC<Props> = ({ world, atmosphere, onAtmosphere, r
   const [filter, setFilter] = useState(FILTERS[0].id);
   const [car, setCar] = useState(true);
   const [grid, setGrid] = useState(false);
+  useEffect(() => {                                                                               // mientras la luz va de un ambiente a otro, la barra de la hora la sigue
+    const t = window.setInterval(() => { if (world.clock.travelling) redraw((n) => n + 1); }, 100);
+    return () => window.clearInterval(t);
+  }, [world]);
   const [ring, setRing] = useState<{ x: number; y: number; n: number; text: string } | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const ptr = useRef(new Map<number, { x: number; y: number }>());
@@ -102,7 +107,7 @@ export const PhotoPanel: React.FC<Props> = ({ world, atmosphere, onAtmosphere, r
   const letGo = useCallback((e: React.MouseEvent) => { if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur(); }, []);
 
   if (!cam) return null;
-  const mm = Math.min(MM[1], Math.max(MM[0], lensMm(cam.fov)));
+  const mm = Math.min(MM[1], Math.max(MM[0], lensMm(cam.fov))), h = world.clock.hour, hour = h < 5 ? HOUR.night : h;      // de 23:00 a 5:00 la luz es la misma
   return (
     <div onClick={letGo}>
       <div
@@ -164,7 +169,8 @@ export const PhotoPanel: React.FC<Props> = ({ world, atmosphere, onAtmosphere, r
                   <button key={f.id} type="button" aria-pressed={filter === f.id} title={f.id === 'bn' ? 'Blanco y negro' : undefined} onClick={() => { world.setPhotoFilter(f); setFilter(f.id); }} className={chip(filter === f.id)}>{f.label}</button>
                 ))}
               </div>
-              <div className="flex items-center gap-x-5 gap-y-1 [@media(max-width:640px)]:flex-wrap">
+              <div className="grid items-center gap-x-5 gap-y-1 sm:grid-cols-2 lg:grid-cols-4">
+                <Slider label="Hora" text={clockText(hour, 5)} min={5} max={HOUR.night} step={1 / 12} value={hour} onChange={(v) => { world.setHour(v); redraw((n) => n + 1); }} />
                 <Slider label="Objetivo" text={`${mm} mm`} min={Math.log(MM[0])} max={Math.log(MM[1])} step={0.01} value={Math.log(mm)} onChange={(v) => { cam.fov = Math.min(LIMITS.wide, Math.max(LIMITS.tele, fovOf(Math.exp(v)))); redraw((n) => n + 1); }} />
                 <Slider label="Inclinación" text={`${Math.round(cam.roll)}°`} min={-LIMITS.roll} max={LIMITS.roll} step={1} value={cam.roll} onChange={(v) => { cam.roll = Math.abs(v) < 2 ? 0 : v; redraw((n) => n + 1); }} />
                 {world.photoFx && <Slider label="Desenfoque" text={`${Math.round(blur * 100)} %`} min={0} max={1} step={0.01} value={blur} onChange={(v) => { world.setPhotoBlur(v); setBlur(v); }} />}
