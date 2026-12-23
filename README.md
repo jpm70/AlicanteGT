@@ -10,6 +10,7 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 
 - **Calles, aceras y plazas reales** de OpenStreetMap, con ancho según el tipo de vía y la ortofoto aérea del **PNOA** (IGN, 0,5 m/px) sobre el suelo, la calzada y el mar: se ven carriles, pasos de cebra y el puerto con sus barcos.
 - **Tejados con su color real**: el de la ortofoto del PNOA, corregido porque los edificios altos salen inclinados en ella, y de cerca baldosín, grava o tela asfáltica con sus juntas.
+- **Asfalto gastado**: rodadas donde circula el tráfico, parches y tapas de registro alineados con cada calle, grietas finas y polvo junto al bordillo.
 - **Edificios con su altura real**: plantas por volumen del **Catastro** (INSPIRE) sobre las huellas de OSM, con retranqueos, cuerpos bajos y patios interiores. El **año de construcción** y el uso eligen el estilo de fachada (ensanche, casco antiguo, bloque de los 60-70 o moderno), con planta baja distinta, balcones, persianas, toldos y **ventanas que se encienden de noche**.
 - **Relieve real** (EU-DEM 25 m): la subida al Benacantil, el barrio de Santa Cruz en ladera. Coche y cámara siguen la pendiente.
 - **Mar, costa, muelles, parques**, 738 árboles (62 palmeras *Phoenix canariensis*), farolas y semáforos de OSM.
@@ -98,6 +99,7 @@ Parámetros de la URL (útiles para depurar o comparar):
 | `?ao=1` | oclusión ambiental propia; `?gtao=1` la GTAO de three.js (experimental, rota) |
 | `?walls=0` | sin las texturas fotográficas de fachada |
 | `?roofs=0` | tejados de color liso, sin la ortofoto ni el detalle |
+| `?road=0` | asfalto anterior, sin rodadas, parches ni tapas |
 | `?traffic=0` · `?peds=0` | sin tráfico / sin peatones |
 | `?pedtest=1` · `?cartest=1` · `?cyctest=1` | bancos de pruebas de peatones, coches y ciclistas delante del coche |
 

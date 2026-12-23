@@ -41,6 +41,7 @@ import { Signals } from './signals';
 import { Rain } from './rain';
 import { Police, type PoliceEvent } from './police';
 import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
+import { makeDeckMaterial, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
 import { DeckIndex, type DeckLine, MOUTH, OPEN_LIMIT, PARAPET_OUT } from './decks';
@@ -609,7 +610,9 @@ export class WorldScene {
         m.receiveShadow = n !== 'Water';
         m.castShadow = n === 'Walls' || n === 'Roofs' || n === 'Castle' || n === 'Landmark' || n === 'Struct';
         if ((orthoTex && n in orthoMix) || n === 'Road' || n === 'Sidewalk' || n === 'Water' || n === 'Sand') {
-          const mat = this.makeOrthoMaterial(n, orthoMix[n] ?? 0, orthoTex, info);
+          let field: THREE.DataTexture | null = null;
+          if (n === 'Road' && this.roadOn) { field = await roadTexture((col.roads ?? []) as RoadRec[], info.tx, info.tz, () => this.yieldIfLong()); lt.textures.push(field); }   // plano de calles: rodadas, parches y tapas (?road=0: asfalto anterior)
+          const mat = this.makeOrthoMaterial(n, orthoMix[n] ?? 0, orthoTex, info, field);
           lt.materials.push(mat);
           m.material = mat;
         } else if (n === 'Signs') {
@@ -631,7 +634,7 @@ export class WorldScene {
         } else if (n === 'Mosaic') {
           m.material = this.mosaicMat ??= new THREE.MeshStandardMaterial({ map: createMosaicTexture(), roughness: 0.6, metalness: 0.05 });
         } else {
-          m.material = this.plainMats[n] ??= n === 'Glow' ? new THREE.MeshBasicMaterial({ vertexColors: true })
+          m.material = this.plainMats[n] ??= n === 'Deck' && this.roadOn ? makeDeckMaterial() : n === 'Glow' ? new THREE.MeshBasicMaterial({ vertexColors: true })
             : n === 'AO' ? new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }) : new THREE.MeshStandardMaterial({
             vertexColors: true,
             flatShading: true,
@@ -985,7 +988,7 @@ export class WorldScene {
   }
 
   /** Suelo/calzada/mar: color de vértice mezclado con la ortofoto del PNOA (mapeo plano en x,z). */
-  private makeOrthoMaterial(name: string, mix: number, tex: THREE.Texture | null, info: TileInfo): THREE.MeshStandardMaterial {
+  private makeOrthoMaterial(name: string, mix: number, tex: THREE.Texture | null, info: TileInfo, field: THREE.Texture | null = null): THREE.MeshStandardMaterial {
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       flatShading: true,
@@ -998,11 +1001,12 @@ export class WorldScene {
     const kind = name === 'Road' ? 1 : name === 'Sidewalk' ? 2 : 0;
     const dummy = this.dummyTex ??= new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
     dummy.needsUpdate = true;
-    mat.customProgramCacheKey = () => `ortho-${name}`;                      // sin esto Suelo, Calzada y Acera compartían programa (la misma cadena onBeforeCompile) y solo valía el código del primero
+    mat.customProgramCacheKey = () => `ortho-${name}${field ? '-calles' : ''}`;                      // sin esto Suelo, Calzada y Acera compartían programa (la misma cadena onBeforeCompile) y solo valía el código del primero
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uOrtho = { value: tex ?? dummy };
       sh.uniforms.uOB = { value: new THREE.Vector4(info.tx * TILE, info.tz * TILE, TILE, TILE) };
       sh.uniforms.uOMix = { value: tex ? mix : 0 };
+      if (field) sh.uniforms.uRoadF = { value: field };
       sh.uniforms.uWet = this.wetU;
       sh.uniforms.uLow = this.lowU;
       sh.uniforms.uSkyRefl = { value: this.skyU.uHorizon.value };
@@ -1030,7 +1034,8 @@ export class WorldScene {
           float crackD(vec2 p){ vec2 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0;
             for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(float(x), float(y)); vec2 o = vec2(hs(i + g), hs(i + g + 19.3)); vec2 r = g + o - f; float d = dot(r, r);
               if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
-            return sqrt(d2) - sqrt(d1); }`)
+            return sqrt(d2) - sqrt(d1); }
+          ${field ? ROAD_PARS : ''}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 ouv = (vOXZ - uOB.xy) / uOB.zw;
           if (uOMix > 0.0 && ouv.x > 0.0 && ouv.x < 1.0 && ouv.y > 0.0 && ouv.y < 1.0) {
@@ -1093,7 +1098,7 @@ export class WorldScene {
             rock *= 0.9 + 0.2 * n1 + 0.08 * (vn(vOXZ * 0.35 + vWP.y * 0.3) - 0.5);
             diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep * 0.92);
           }` : ''}
-          ${kind === 1 ? `float g1 = hs(floor(vOXZ * 6.0)); float g2 = hs(floor(vOXZ * 0.8));
+          ${field ? ROAD_COLOR : kind === 1 ? `float g1 = hs(floor(vOXZ * 6.0)); float g2 = hs(floor(vOXZ * 0.8));
           diffuseColor.rgb *= 0.9 + 0.13 * g1 + 0.07 * g2;
           float pn = vn(vOXZ / 9.0) * 0.65 + vn(vOXZ / 3.1) * 0.35;
           float pud = smoothstep(0.50, 0.60, pn);                                          // charcos: manchas de unos metros repartidas por la calzada
@@ -1152,6 +1157,7 @@ export class WorldScene {
       if (kind === 1) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+            ${field ? 'roughnessFactor -= 0.3 * rdGloss;' : ''}
             roughnessFactor = clamp(mix(roughnessFactor, mix(0.6, 0.3, pud), uWet), 0.04, 1.0);   // charco satinado, no espejo: el espejo reflejaba el cielo del día como una mancha blanca`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
             { float fr = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
@@ -2093,6 +2099,7 @@ export class WorldScene {
   private aoPref = -1;
   /** 1 en los niveles de calidad bajos (≥3): los shaders omiten detalle fino (grietas del asfalto, relieve de fachadas). Es un uniform: no recompila nada. 0 = calidad completa, idéntica a la de siempre. */
   private lowU = { value: 0 };
+  private readonly roadOn = new URLSearchParams(window.location.search).get('road') !== '0';
   private roofLean: RoofLean | null = null;
   private readonly roofsOn = new URLSearchParams(window.location.search).get('roofs') !== '0';
   /** Activa o desactiva el MSAA ×4 de los buffers del postproceso (sin tocar ningún shader). */
