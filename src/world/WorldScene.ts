@@ -70,9 +70,9 @@ const LK = 0.5;
 const SHADOW_HALF = 80;
 const SHADOW_AHEAD = 0.4;
 /** Mallas de calle que se recortan bajo puentes y túneles, y desde qué altura (m) sobre el tablero (también lo que pasa justo por debajo: con su desfase de profundidad se veía a través). Las marcas propias del tablero van a ras y se quedan. */
-const CUT_FROM: Record<string, number> = { Ground: -0.35, Road: -0.35, Sidewalk: -0.35, Park: -0.35, Paseo: -0.35, Mosaic: -0.35, Sand: -0.35, AO: -0.35, Marks: 0.1 };
+const CUT_FROM: Record<string, number> = { Ground: -0.35, Road: -0.35, Sidewalk: -0.35, Park: -0.35, Paseo: -0.35, Mosaic: -0.35, Sand: -0.35, AO: -0.35, Marks: 0.1, Landmark: -0.35 };
 /** Y delante de los extremos, en plena calzada: las aceras se asfaltan. */
-const FRONT: Record<string, 'drop' | 'pave'> = { Sidewalk: 'pave', Mosaic: 'pave', Paseo: 'pave', AO: 'drop' };
+const FRONT: Record<string, 'drop' | 'pave' | 'roof'> = { Sidewalk: 'pave', Mosaic: 'pave', Paseo: 'pave', AO: 'drop', Landmark: 'roof' };      // de los monumentos, solo lo que asoma por el techo de un túnel (la fuente de una rotonda)
 const damp = (a: number, b: number, l: number, dt: number) => a + (b - a) * (1 - Math.exp(-l * dt));
 
 const setRgb = (c: THREE.Color, v: RGB) => c.setRGB(v[0], v[1], v[2]);

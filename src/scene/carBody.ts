@@ -298,11 +298,12 @@ export function createBeamCones(half: number, y: number, z: number) {
         gl_Position = projectionMatrix * p;
       }`,
     // más tenue cuanto menos aire iluminado se atraviesa (hacia el borde), con la distancia y al llegar al suelo: sin aristas
+    // `t` se vuelve a recortar aquí: en los píxeles del borde sale algo mayor que 1, y elevar un negativo no da nada válido (se veían puntos negros sobre la calzada)
     fragmentShader: /* glsl */ `
       uniform vec3 uColor; varying float vT; varying float vH; varying vec3 vN; varying vec3 vV;
       void main() {
-        float thick = abs(dot(normalize(vN), normalize(vV)));
-        gl_FragColor = vec4(uColor * thick * thick * pow(1.0 - vT, 2.2) * min(1.0, vT * 6.0) * smoothstep(0.0, 0.55, vH), 1.0);
+        float thick = abs(dot(normalize(vN), normalize(vV))), t = clamp(vT, 0.0, 1.0);
+        gl_FragColor = vec4(uColor * thick * thick * pow(1.0 - t, 2.2) * min(1.0, t * 6.0) * smoothstep(0.0, 0.55, vH), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

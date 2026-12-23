@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { OPEN_LIMIT, type DeckLine } from './decks';
+import { OPEN_LIMIT, ROOF_DOWN, type DeckLine } from './decks';
 
 /**
  * Los faros del coche y las lámparas de los túneles. No son luces de Three: añadir una obliga a recompilar todos los materiales (segundos de parón). Son un término más del
@@ -14,7 +14,6 @@ const ROWS = 48, HEAD = 10;
 const U = new Float32Array(HEAD * 4), T = new Float32Array(2 * ROWS * 4);
 /** Separación (m) de los paneles del techo y centro del primero, como los dibuja tools/world_decks.py. */
 const GAP = 12, FIRST = 0.525;
-const CEIL = 0.45;                    // m del techo por debajo de la calle
 const OUT = 15;                       // m de trinchera, fuera de la boca, hasta donde llega la luz de dentro
 const SPAN = 270;                     // m de túnel que caben en la tabla: con las filas que hay, se aparta del eje menos de 30 cm
 const EDGE = 0.5, LID = 0.3;          // márgenes (m) a los lados y por encima: el bordillo queda al pie del muro, y la tabla no es exacta
@@ -185,7 +184,7 @@ export function tubesOf(decks: DeckLine[], hf: Hf): Tube[] {
       let a = from, b = i;
       while (a > 0 && from - a < OUT / 3 && straight(a - 1, from)) a--;
       while (b < n && b - i < OUT / 3 && straight(b, i - 1)) b++;
-      out.push({ from: from * 3, to: i * 3, hw: d.w / 2, axis: d.p.slice(a, b + 1).map(([x, z], k) => ({ x, z, top: hf(x, z) - CEIL, at: (a + k) * 3 })) });      // en las teselas van cada 3 m
+      out.push({ from: from * 3, to: i * 3, hw: d.w / 2, axis: d.p.slice(a, b + 1).map(([x, z], k) => ({ x, z, top: hf(x, z) - ROOF_DOWN, at: (a + k) * 3 })) });      // en las teselas van cada 3 m
     }
   }
   return out;
