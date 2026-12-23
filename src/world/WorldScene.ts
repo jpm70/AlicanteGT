@@ -40,6 +40,7 @@ const MON_SPECIES: MonSpecies[] = [
 import { Signals } from './signals';
 import { Rain } from './rain';
 import { Police, type PoliceEvent } from './police';
+import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
 import { DeckIndex, type DeckLine, MOUTH, OPEN_LIMIT, PARAPET_OUT } from './decks';
@@ -529,11 +530,13 @@ export class WorldScene {
     this.base = base;
     this.loadWallTextures(base);
     onProgress?.('Descargando el mapa de Alicante…');
-    const [manifest, dem] = await Promise.all([
+    const [manifest, dem, lean] = await Promise.all([
       fetch(`${base}world/manifest.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<Manifest>),
       fetch(`${base}world/dem.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<DemData>),
+      fetch(`${base}world/roof_lean.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<RoofLean>).catch(() => null),   // sin él, los tejados altos salen algo desplazados, nada más
     ]);
     this.manifest = manifest;
+    this.roofLean = lean;
     fetch(`${base}world/tram.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: TramData) => { this.trams.setData(d); this.peds.setTramStops(this.trams.waitSpots()); }).catch(() => undefined);
     fetch(`${base}world/bus_routes.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: { routes: BusRoute[] }) => { this.traffic.setBusRoutes(d.routes); this.peds.setBusStops(d.routes.flatMap((r) => r.stops)); }).catch(() => undefined);
     this.traffic.onBusStop = (x, z) => this.peds.board(x, z);
@@ -615,6 +618,12 @@ export class WorldScene {
           lt.materials.push(sm);
           m.material = sm;
           m.castShadow = false;
+        } else if (n === 'Roofs' && this.roofsOn && m.geometry.index) {                                              // color real de la ortofoto y detalle de cerca (?roofs=0: color liso)
+          m.updateMatrix();
+          m.geometry.setAttribute('aRoof', roofAttribute(m.geometry, m.scale, m.position, this.roofLean, heightAt));
+          const rm = makeRoofMaterial(orthoTex, this.dummyTex ??= new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1), info.tx, info.tz, this.lowU);
+          lt.materials.push(rm);
+          m.material = rm;
         } else if (n === 'Walls') {
           m.material = this.wallMat ??= this.makeWallMaterial();
         } else if (n === 'Paseo') {
@@ -2084,6 +2093,8 @@ export class WorldScene {
   private aoPref = -1;
   /** 1 en los niveles de calidad bajos (≥3): los shaders omiten detalle fino (grietas del asfalto, relieve de fachadas). Es un uniform: no recompila nada. 0 = calidad completa, idéntica a la de siempre. */
   private lowU = { value: 0 };
+  private roofLean: RoofLean | null = null;
+  private readonly roofsOn = new URLSearchParams(window.location.search).get('roofs') !== '0';
   /** Activa o desactiva el MSAA ×4 de los buffers del postproceso (sin tocar ningún shader). */
   private msaaOk = true;
   private setMsaa(on: boolean) {
