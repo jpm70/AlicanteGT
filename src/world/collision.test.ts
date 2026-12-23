@@ -78,3 +78,28 @@ describe('resolve con altura', () => {
     expect(g.resolve(t, 0)).toBeGreaterThan(0);
   });
 });
+
+describe('patrullas y borde de la calzada', () => {
+  /** Calzada solo en x < 505 (celdas de 5 m), sin edificios. */
+  function road() {
+    const nx = 200, nz = 200, by = new Uint8Array((nx * nz) / 8);
+    for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix <= 100; ix++) { const k = iz * nx + ix; by[k >> 3] |= 1 << (7 - (k & 7)); }
+    const w = new CollisionWorld();
+    w.addTile('0_0', [], { x0: 0, z0: 0, cell: 5, nx, nz, bits: btoa(String.fromCharCode(...by)) });
+    return w;
+  }
+  /** 4 s empujando al jugador hacia el este contra el borde, con (o sin) una patrulla quieta en (copX, copZ). Devuelve la x final. */
+  function push(cop: [number, number] | null) {
+    const w = road(), s = car(495, 500), c = cop && car(cop[0], cop[1]);
+    for (let i = 0; i < 240; i++) {
+      const l = toLocal(s.lat, s.lng), ll = toLatLng(l.x + 0.25, l.z);
+      s.lat = ll.lat; s.lng = ll.lng; s.speedMps = 15;
+      w.resolve(s, 0);
+      if (c) w.resolve(c, 0, false);
+    }
+    return toLocal(s.lat, s.lng);
+  }
+  test('sin patrulla, el borde retiene al jugador', () => expect(push(null).x).toBeLessThan(505));
+  test('con una patrulla a 60 m, también (antes lo atravesaba)', () => expect(push([495, 440]).x).toBeCloseTo(push(null).x, 6));
+  test('con una patrulla a 8 m no salta hasta ella', () => expect(push([495, 492]).z).toBeCloseTo(500, 6));
+});

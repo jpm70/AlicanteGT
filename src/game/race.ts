@@ -39,6 +39,18 @@ export function routeKey(c: Pick<RaceConfig, 'start' | 'dest'>): string | null {
   return c.dest ? `${c.start.n}→${c.dest.n}` : null;
 }
 
+export type Phase = 'menu' | 'countdown' | 'racing' | 'free' | 'finished';
+
+/** Viajar de golpe a un lugar (mapa, «Lugares» o puntos de salida): no vale en carrera ni con una misión en marcha, porque se llegaba a la meta o se cobraba sin conducir. Devuelve el motivo, o null si se puede. */
+export function travelBlocked(phase: Phase, mission: boolean): string | null {
+  if (phase === 'countdown' || phase === 'racing') return 'En carrera no se puede viajar a otro lugar';
+  if (mission) return 'Con una misión en marcha no se puede viajar: termínala o cancélala';
+  return null;
+}
+
+/** Reiniciar (R / Back del mando): ni en la cuenta atrás ni con el menú abierto, que movía el coche de sitio. */
+export function canReset(phase: Phase): boolean { return phase !== 'countdown' && phase !== 'menu'; }
+
 const BEST_KEY = 'alicantegt.best.v1';
 const MENU_KEY = 'alicantegt.menu.v1';
 

@@ -172,4 +172,6 @@ const OWNED_KEY = 'alicantegt.owned.v1';
 export function loadOwned(free: string[]): string[] {
   try { const a = JSON.parse(window.localStorage.getItem(OWNED_KEY) ?? '[]'); return Array.isArray(a) ? [...new Set([...free, ...a.filter((x): x is string => typeof x === 'string')])] : free; } catch { return free; }
 }
+/** ¿Se puede usar (gratis o ya comprado)? */
+export function isUnlocked(item: { id: string; price?: number }, owned: string[]): boolean { return !item.price || owned.includes(item.id); }
 export function saveOwned(ids: string[]) { try { window.localStorage.setItem(OWNED_KEY, JSON.stringify(ids)); } catch { /* sin almacenamiento */ } }

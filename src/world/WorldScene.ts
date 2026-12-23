@@ -1816,7 +1816,7 @@ export class WorldScene {
 
   private applySky() {
     const s = SKY[this.mode];
-    this.scene.environmentIntensity = this.mode === 'night' ? 0.4 : this.mode === 'sunset' ? 0.55 : 0.9;
+    this.scene.environmentIntensity = this.mode === 'night' ? 0.4 : this.mode === 'sunset' ? 0.55 : 0.35;   // de día, poca: el cielo azul del entorno teñía todo lo que está en sombra
     this.scene.background = null;
     this.updateSky();
     this.applyFogRange();

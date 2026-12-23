@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { copRams, ramStep, RAM_COOLDOWN } from './police';
+import { canBust, copRams, ramStep, RAM_COOLDOWN, speeding } from './police';
 
 describe('policía con alturas (embestida)', () => {
   test('a la misma cota y a 2 m, embiste', () => expect(copRams(2, 20, 12.3, 12.1)).toBe(true));
@@ -23,4 +23,16 @@ describe('pausa entre embestidas', () => {
   });
   test('el primer contacto siempre cuenta y deja la pausa armada', () => expect(ramStep(0, true, 1 / 60)).toEqual([true, RAM_COOLDOWN]));
   test('sin contacto no hay golpe y la pausa se va gastando', () => { const [h, c] = ramStep(0.5, false, 0.2); expect(h).toBe(false); expect(c).toBeCloseTo(0.3); });
+});
+
+describe('helicóptero y policía', () => {
+  test('a 180 km/h en coche es exceso; en helicóptero, no', () => { expect(speeding(180, false)).toBe(true); expect(speeding(180, true)).toBe(false); });
+  test('a 135 km/h aún no', () => expect(speeding(135, false)).toBe(false));
+  test('coche parado con la patrulla encima: detenido (también sin dato de altura)', () => { expect(canBust(0, 10, undefined, 0)).toBe(true); expect(canBust(0, 10, undefined, -1e9)).toBe(true); });
+  test('en marcha o con la patrulla lejos, no', () => { expect(canBust(20, 10, undefined, 0)).toBe(false); expect(canBust(0, 30, undefined, 0)).toBe(false); });
+  test('helicóptero en vuelo o en una azotea: no; posado en la calle: sí', () => {
+    expect(canBust(0, 10, { landed: false }, 40)).toBe(false);
+    expect(canBust(0, 10, { landed: true }, 25)).toBe(false);
+    expect(canBust(0, 10, { landed: true }, 0.2)).toBe(true);
+  });
 });
