@@ -46,6 +46,7 @@ import { lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, ty
 import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
+import { DeckCutter, endSkirts } from './deckcut';
 import { DeckIndex, type DeckLine, MOUTH, OPEN_LIMIT, PARAPET_OUT } from './decks';
 
 const DEG = Math.PI / 180;
@@ -57,6 +58,10 @@ const LK = 0.5;
 /** Semilado (m) del cuadro de sombras del sol: 2048 px / (2·SHADOW_HALF) = resolución del mapa. El cuadro se adelanta hacia donde mira la cámara. */
 const SHADOW_HALF = 80;
 const SHADOW_AHEAD = 0.4;
+/** Mallas de calle que se recortan bajo puentes y túneles, y desde qué altura (m) sobre el tablero (también lo que pasa justo por debajo: con su desfase de profundidad se veía a través). Las marcas propias del tablero van a ras y se quedan. */
+const CUT_FROM: Record<string, number> = { Ground: -0.35, Road: -0.35, Sidewalk: -0.35, Park: -0.35, Paseo: -0.35, Mosaic: -0.35, Sand: -0.35, AO: -0.35, Marks: 0.1 };
+/** Y delante de los extremos, en plena calzada: las aceras se asfaltan. */
+const FRONT: Record<string, 'drop' | 'pave'> = { Sidewalk: 'pave', Mosaic: 'pave', Paseo: 'pave', AO: 'drop' };
 const damp = (a: number, b: number, l: number, dt: number) => a + (b - a) * (1 - Math.exp(-l * dt));
 
 const SKY: Record<AtmosphereMode, { sky: number; fog: number; fogFar: number }> = {
@@ -242,6 +247,8 @@ export class WorldScene {
   private dummyTex: THREE.DataTexture | null = null;
   private palmAssets: PalmAssets | null = null;
   private decks = new DeckIndex();
+  private allDecks: DeckLine[] | null = null;                      // los de toda la ciudad, para recortar la calle que invaden (?corte=0: sin recortar)
+  private readonly cutOn = new URLSearchParams(window.location.search).get('corte') !== '0';
   carY = 0;   // altura de la superficie bajo el coche (puente/túnel incluidos)
   private tunK = 0;                                  // 0 en superficie, 1 bajo tierra: acerca y baja la cámara para no atravesar el terreno
   private sky: THREE.Mesh | null = null;
@@ -365,7 +372,7 @@ export class WorldScene {
     deckHook.off = this.trafficDeckOff;
     this.police = new Police(this.scene, () => this.collision);
     this.traffic.setSignals(this.signals);
-    this.peds = new Pedestrians(this.scene, this.traffic, (x, z) => (this.collision?.sidewalk(x, z) ?? true) && !this.decks.openCut(x, z), this.signals);   // ni sobre el hueco de las trincheras abiertas (se les veía flotando desde el túnel)
+    this.peds = new Pedestrians(this.scene, this.traffic, (x, z) => (this.collision?.sidewalk(x, z) ?? true) && !this.decks.noWalk(x, z), this.signals);   // ni sobre el hueco de las trincheras abiertas (se les veía flotando desde el túnel) ni por las rampas de los puentes
     this.cyclists = new Cyclists(this.scene, this.traffic, this.signals);
     this.trams = new Trams(this.scene);
     this.traffic.setLightLevel(this.lampLevel());
@@ -533,13 +540,15 @@ export class WorldScene {
     this.base = base;
     this.loadWallTextures(base);
     onProgress?.('Descargando el mapa de Alicante…');
-    const [manifest, dem, lean] = await Promise.all([
+    const [manifest, dem, lean, allDecks] = await Promise.all([
       fetch(`${base}world/manifest.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<Manifest>),
       fetch(`${base}world/dem.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<DemData>),
       fetch(`${base}world/roof_lean.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<RoofLean>).catch(() => null),   // sin él, los tejados altos salen algo desplazados, nada más
+      fetch(`${base}world/decks.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<DeckLine[]>).catch(() => null),   // sin él, solo los de la propia tesela
     ]);
     this.manifest = manifest;
     this.roofLean = lean;
+    this.allDecks = allDecks;
     fetch(`${base}world/tram.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: TramData) => { this.trams.setData(d); this.peds.setTramStops(this.trams.waitSpots()); }).catch(() => undefined);
     fetch(`${base}world/bus_routes.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: { routes: BusRoute[] }) => { this.traffic.setBusRoutes(d.routes); this.peds.setBusStops(d.routes.flatMap((r) => r.stops)); }).catch(() => undefined);
     this.traffic.onBusStop = (x, z) => this.peds.board(x, z);
@@ -632,6 +641,13 @@ export class WorldScene {
       const meshes: THREE.Mesh[] = [];
       gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
       this.sliceStart = performance.now();
+      const wx = info.tx * TILE, wz = info.tz * TILE, cutter = new DeckCutter(this.cutOn ? this.allDecks ?? ((col.decks ?? []) as DeckLine[]) : [], heightAt, wx - 30, wz - 30, wx + TILE + 30, wz + TILE + 30);
+      for (const m of meshes) {                        // la calle que atravesaba los puentes y tapaba las rampas de los túneles
+        const lo = CUT_FROM[m.name];
+        if (m.name === 'Marks') await cutter.settle(m.geometry, m.scale, m.position, heightAt, () => this.yieldIfLong());
+        if (lo !== undefined && cutter.count) await cutter.cut(m.geometry, m.scale, m.position, lo, () => this.yieldIfLong(), undefined, FRONT[m.name]);
+        if (m.name === 'Marks' && cutter.count) await cutter.cut(m.geometry, m.scale, m.position, -0.35, () => this.yieldIfLong(), -0.03);   // y las de la calle que pasa a ras por debajo
+      }
       let kerbs: Float32Array | null = null, ramps: Ramp[] = [];
       const extra: Extra[] = [], curb = this.walkOn ? meshes.find((m) => m.name === 'Curb') : undefined;
       if (curb) {                                                                                                         // bordillo, rebajes de los pasos de cebra y alcorques (?walk=0: aceras de antes; ?obra=0: sin rebajes ni alcorques)
@@ -669,9 +685,12 @@ export class WorldScene {
           dm.polygonOffset = false;
           lt.materials.push(dm);
           m.material = dm;
+          const sk = cutter.count ? endSkirts((col.decks ?? []) as DeckLine[], m.geometry, heightAt, wx, wz, cutter.paved) : null;
+          if (sk && m.parent) { const s = new THREE.Mesh(sk, dm); s.name = 'DeckEnd'; s.position.set(wx, 0, wz); s.receiveShadow = true; m.parent.add(s); }
         } else if (n === 'Curb' && kerbs) {                                                                     // bordillo de piedra con cara superior
           const kg = await kerbGeometry(kerbs, extra, () => this.yieldIfLong());
           m.geometry.dispose(); m.geometry = kg; m.position.set(info.tx * TILE, 0, info.tz * TILE); m.scale.set(1, 1, 1);
+          await cutter.cut(kg, m.scale, m.position, -0.35, () => this.yieldIfLong(), undefined, 'drop');
           m.material = this.kerbMat ??= makeKerbMaterial(this.lowU, this.wetU);
         } else if (n === 'Signs') {
           if (!signTex) { m.visible = false; continue; }
@@ -936,7 +955,7 @@ export class WorldScene {
   private registerDecks(key: string, decks: DeckLine[]) {
     this.addTunnelSigns(key, decks);
     this.addTrenchParapets(key, decks);
-    this.decks.register(key, decks);
+    this.decks.register(key, decks, heightAt);
   }
 
   private unregisterDecks(key: string) { this.decks.unregister(key); }
@@ -948,7 +967,7 @@ export class WorldScene {
   }
 
   /** Altura del tablero (m sobre el terreno) para un vehículo de tráfico que va por (x,z) en la dirección (fx,fz): solo si circula POR el tablero (paralelo y dentro de su ancho), no por la calle que pasa por debajo. */
-  private trafficDeckOff = (x: number, z: number, fx: number, fz: number): number => this.decks.trafficOff(x, z, fx, fz);
+  private trafficDeckOff = (x: number, z: number, fx: number, fz: number): number => this.decks.trafficOff(x, z, fx, fz, heightAt(x, z));
 
   /** Altura del coche sobre el terreno en su posición (m): >0 sobre un tablero, <0 en un túnel o trinchera. */
   carRel(state: CarState): number {
