@@ -29,6 +29,7 @@ interface Prism { n: Float64Array; gx: number; gz: number; g0: number; ox: numbe
 export class DeckCutter {
   private cells = new Map<number, Prism[]>();
   count = 0;
+  private bx0 = Infinity; private bx1 = -Infinity; private bz0 = Infinity; private bz1 = -Infinity;      // lo que ocupan todos los tramos
   /** Acera quitada delante de los tableros: triángulos [x, z] del mundo que hay que asfaltar (endSkirts). */
   readonly paved: number[] = [];
 
@@ -61,6 +62,7 @@ export class DeckCutter {
         p.gx = g * (bx - ax); p.gz = g * (bz - az); p.g0 = ya - p.gx * ax - p.gz * az;
         const go = (bo - ao) / l2; p.ox = go * (bx - ax); p.oz = go * (bz - az); p.o0 = ao - p.ox * ax - p.oz * az;
         this.count++;
+        this.bx0 = Math.min(this.bx0, p.x0); this.bx1 = Math.max(this.bx1, p.x1); this.bz0 = Math.min(this.bz0, p.z0); this.bz1 = Math.max(this.bz1, p.z1);
         for (let i2 = Math.floor(p.x0 / CELL); i2 <= Math.floor(p.x1 / CELL); i2++) for (let j = Math.floor(p.z0 / CELL); j <= Math.floor(p.z1 / CELL); j++) {
           const key = i2 * 100003 + j, arr = this.cells.get(key);
           if (arr) arr.push(p); else this.cells.set(key, [p]);
@@ -73,10 +75,11 @@ export class DeckCutter {
    * Las líneas pintadas de un tablero vienen a la cota del terreno bajo cada punto + la altura del tablero, y el asfalto es plano a lo ancho: en ladera quedaban
    * enterradas por un lado y en el aire por el otro. Las baja o sube al asfalto. Devuelve cuántos vértices mueve.
    */
-  settle(geo: THREE.BufferGeometry, scale: { x: number; y: number; z: number }, offset: { x: number; y: number; z: number }, hf: (x: number, z: number) => number): number {
+  async settle(geo: THREE.BufferGeometry, scale: { x: number; y: number; z: number }, offset: { x: number; y: number; z: number }, hf: (x: number, z: number) => number, pause?: Pause): Promise<number> {
     const pos = geo.attributes.position;
     let n = 0;
     for (let v = 0; this.count && v < pos.count; v++) {
+      if (pause && v % 1024 === 1023) await pause();
       const x = pos.getX(v) * scale.x + offset.x, z = pos.getZ(v) * scale.z + offset.z, arr = this.cells.get(Math.floor(x / CELL) * 100003 + Math.floor(z / CELL));
       if (!arr) continue;
       const y = pos.getY(v) * scale.y + offset.y;
@@ -106,20 +109,23 @@ export class DeckCutter {
     let dirty: number[] | null = null;                                       // triángulos tocados
     const fresh: { t: number; w: Float64Array }[] = [];                      // vértices nuevos: triángulo de origen y pesos (3 por vértice)
     const V = new Float64Array(9), seen = new Set<Prism>();
+    const n0 = pos.count, P = new Float32Array(n0 * 3);                      // posiciones sin la cuantización del GLB
+    for (let v = 0; v < n0; v++) { if (pause && v % 8192 === 8191) await pause(); P[v * 3] = pos.getX(v); P[v * 3 + 1] = pos.getY(v); P[v * 3 + 2] = pos.getZ(v); }
     for (let t = 0; t < nT; t++) {
-      if (pause && t % 16384 === 0) await pause();
+      if (pause && t % 1024 === 1023) await pause();
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (let k = 0; k < 3; k++) {
-        const v = ia[t * 3 + k], x = pos.getX(v) * scale.x + offset.x, z = pos.getZ(v) * scale.z + offset.z;
+        const v = ia[t * 3 + k] * 3, x = P[v] * scale.x + offset.x, z = P[v + 2] * scale.z + offset.z;
         V[k * 3] = x; V[k * 3 + 2] = z; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
       }
+      if (x1 < this.bx0 || x0 > this.bx1 || z1 < this.bz0 || z0 > this.bz1) continue;
       seen.clear();
       for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
         const arr = this.cells.get(i * 100003 + j);
         if (arr) for (const p of arr) if ((front !== 'keep' || !p.apron) && p.x1 > x0 && p.x0 < x1 && p.z1 > z0 && p.z0 < z1) seen.add(p);
       }
       if (!seen.size) continue;
-      for (let k = 0; k < 3; k++) V[k * 3 + 1] = pos.getY(ia[t * 3 + k]) * scale.y + offset.y;
+      for (let k = 0; k < 3; k++) V[k * 3 + 1] = P[ia[t * 3 + k] * 3 + 1] * scale.y + offset.y;
       let parts: number[][] = [[1, 0, 0, 0, 1, 0, 0, 0, 1]], touched = false;     // polígonos convexos en pesos del triángulo
       for (const p of seen) {
         const out: number[][] = [];
@@ -140,14 +146,15 @@ export class DeckCutter {
     if (!dirty) return 0;
     let d = 0;
     for (let t = 0; t < nT; t++) { if (dirty[d] === t) { d++; continue; } keep.push(ia[t * 3], ia[t * 3 + 1], ia[t * 3 + 2]); }
-    const n0 = pos.count, total = n0 + fresh.length * 3;
+    if (pause) await pause();
+    const total = n0 + fresh.length * 3;
     // la posición pasa a coma flotante: redondeada a la rejilla de la tesela (~1,5 cm), entre los trozos y sus vecinos quedaban rendijas por las que se veía el cielo
-    const P = new Float32Array(total * 3);
-    for (let v = 0; v < n0; v++) { P[v * 3] = pos.getX(v); P[v * 3 + 1] = pos.getY(v); P[v * 3 + 2] = pos.getZ(v); }
+    const Q = new Float32Array(total * 3); Q.set(P);
     let w = n0 * 3;
-    for (const f of fresh) for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) P[w++] = f.w[k * 3] * P[ia[f.t * 3] * 3 + c] + f.w[k * 3 + 1] * P[ia[f.t * 3 + 1] * 3 + c] + f.w[k * 3 + 2] * P[ia[f.t * 3 + 2] * 3 + c];
+    for (const f of fresh) for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) Q[w++] = f.w[k * 3] * P[ia[f.t * 3] * 3 + c] + f.w[k * 3 + 1] * P[ia[f.t * 3 + 1] * 3 + c] + f.w[k * 3 + 2] * P[ia[f.t * 3 + 2] * 3 + c];
     for (const name of Object.keys(geo.attributes)) {
       if (name === 'position') continue;
+      if (pause) await pause();
       const a = geo.attributes[name] as THREE.BufferAttribute, s = a.itemSize, src = (a as unknown as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? null : a.array;
       const Ctor = (src ?? (a as unknown as THREE.InterleavedBufferAttribute).data.array).constructor as new (n: number) => Float32Array;
       const arr = new Ctor(total * s), whole = !(arr instanceof Float32Array);
@@ -160,7 +167,8 @@ export class DeckCutter {
       }
       geo.setAttribute(name, new THREE.BufferAttribute(arr, s, a.normalized));
     }
-    geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    if (pause) await pause();
+    geo.setAttribute('position', new THREE.BufferAttribute(Q, 3));
     for (let i = n0; i < total; i++) keep.push(i);
     geo.setIndex(new THREE.BufferAttribute(total > 65535 ? new Uint32Array(keep) : new Uint16Array(keep), 1));
     return dirty.length;

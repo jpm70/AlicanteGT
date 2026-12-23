@@ -644,7 +644,7 @@ export class WorldScene {
       const wx = info.tx * TILE, wz = info.tz * TILE, cutter = new DeckCutter(this.cutOn ? this.allDecks ?? ((col.decks ?? []) as DeckLine[]) : [], heightAt, wx - 30, wz - 30, wx + TILE + 30, wz + TILE + 30);
       for (const m of meshes) {                        // la calle que atravesaba los puentes y tapaba las rampas de los túneles
         const lo = CUT_FROM[m.name];
-        if (m.name === 'Marks') cutter.settle(m.geometry, m.scale, m.position, heightAt);
+        if (m.name === 'Marks') await cutter.settle(m.geometry, m.scale, m.position, heightAt, () => this.yieldIfLong());
         if (lo !== undefined && cutter.count) await cutter.cut(m.geometry, m.scale, m.position, lo, () => this.yieldIfLong(), undefined, FRONT[m.name]);
         if (m.name === 'Marks' && cutter.count) await cutter.cut(m.geometry, m.scale, m.position, -0.35, () => this.yieldIfLong(), -0.03);   // y las de la calle que pasa a ras por debajo
       }

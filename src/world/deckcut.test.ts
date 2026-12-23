@@ -45,13 +45,13 @@ describe('recorte de la calle bajo puentes y túneles', () => {
     expect(area(g)).toBeCloseTo(4000 - 8 * 50, 0);
   });
 
-  test('las líneas pintadas del tablero bajan al asfalto en ladera, y las de la calle de abajo no', () => {
+  test('las líneas pintadas del tablero bajan al asfalto en ladera, y las de la calle de abajo no', async () => {
     const hill = (_x: number, z: number) => z * 0.06, c = cutter([{ w: 10, p: [[0, 0, 5], [40, 0, 5]] }], hill), g = slab(5, 3, 35, 4, 0, 1), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) p.setY(i, hill(0, p.getZ(i)) + 0.05 + 5);
-    expect(c.settle(g, ONE, O, hill)).toBe(p.count);
+    expect(await c.settle(g, ONE, O, hill)).toBe(p.count);
     for (let i = 0; i < p.count; i++) expect(p.getY(i)).toBeCloseTo(5.05, 4);
     for (let i = 0; i < p.count; i++) p.setY(i, hill(0, p.getZ(i)) + 0.05);
-    expect(c.settle(g, ONE, O, hill)).toBe(0);
+    expect(await c.settle(g, ONE, O, hill)).toBe(0);
   });
 
   test('la junta de los extremos pasa por debajo del tablero y de la calle en todo el ancho, y no se pone donde sigue otro tablero', () => {
