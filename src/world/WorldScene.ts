@@ -48,6 +48,7 @@ import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
 import { DeckCutter, endSkirts } from './deckcut';
+import { deckKey, fixDecks } from './deckfix';
 import { levelDecks, shiftDecks } from './decklevel';
 import { moveWalks, walkShifts } from './deckwalk';
 import { addSeams, SEAM_MESHES } from './seams';
@@ -562,7 +563,7 @@ export class WorldScene {
     this.manifest = manifest;
     this.roofLean = lean;
     setDem(dem);
-    this.allDecks = this.cutOn && allDecks ? levelDecks(allDecks, heightAt) : allDecks;
+    this.allDecks = this.cutOn && allDecks ? fixDecks(levelDecks(allDecks, heightAt), heightAt) : allDecks;
     fetch(`${base}world/tram.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: TramData) => { this.trams.setData(d); this.peds.setTramStops(this.trams.waitSpots()); }).catch(() => undefined);
     fetch(`${base}world/bus_routes.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: { routes: BusRoute[] }) => { this.traffic.setBusRoutes(d.routes); this.peds.setBusStops(d.routes.flatMap((r) => r.stops)); }).catch(() => undefined);
     this.traffic.onBusStop = (x, z) => this.peds.board(x, z);
@@ -656,9 +657,9 @@ export class WorldScene {
       const meshes: THREE.Mesh[] = [];
       gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
       this.sliceStart = performance.now();
-      if (this.cutOn && this.allDecks) {                // las alturas igualadas de los puentes de doble calzada
-        const key = (d: DeckLine) => `${d.w},${d.p.length},${d.p[0][0]},${d.p[0][1]}`, lev = new Map(this.allDecks.filter((d) => d.o0).map((d) => [key(d), d]));
-        col.decks = ((col.decks ?? []) as DeckLine[]).map((d) => lev.get(key(d)) ?? d);
+      if (this.cutOn && this.allDecks) {                // las alturas igualadas de los puentes de doble calzada y los arreglos de deckfix.ts
+        const lev = new Map(this.allDecks.filter((d) => d.o0).map((d) => [deckKey(d), d]));
+        col.decks = ((col.decks ?? []) as DeckLine[]).map((d) => lev.get(deckKey(d)) ?? d);
       }
       const walks = this.cutOn && this.allDecks ? walkShifts((col.decks ?? []) as DeckLine[], this.allDecks, heightAt) : [];   // pasarelas montadas sobre el carril de un puente
       const wx = info.tx * TILE, wz = info.tz * TILE, cutter = new DeckCutter(this.cutOn ? this.allDecks ?? ((col.decks ?? []) as DeckLine[]) : [], heightAt, wx - 30, wz - 30, wx + TILE + 30, wz + TILE + 30);
