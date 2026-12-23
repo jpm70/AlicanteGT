@@ -26,6 +26,7 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 - Deportivo GT procedimental en Three.js (carrocería con clearcoat, 4 ruedas, faros, luces de freno, humo al derrapar, 5 pinturas).
 - 3 cámaras: **Persecución**, **Modo Conductor** (cockpit interactivo) y **Aérea**.
 - 3 ambientes: **Atardecer Mediterráneo**, **Noche Neón** y **Día**.
+- **Modo foto** (`O`): para la partida y deja mover la cámara libremente alrededor del coche, con objetivo de 12 a 114 mm, desenfoque de fondo, filtros, cuadrícula y cambio de hora y de tiempo. La foto se guarda en grande (3840 px de lado mayor en calidad alta con tarjeta gráfica dedicada; 1920 px en el resto), con el nombre de la calle y la atribución de los datos.
 - Motor y derrape sintetizados con Web Audio (sin archivos de audio).
 - 15 puntos de salida: Explanada, Castillo, Ayuntamiento, Mercado Central, Santa Cruz, Luceros, Concatedral, Santa María, Estación Terminal, Auditorio ADDA, Túnel de Dénia, Puente del Dr. Jiménez, Puerto, Postiguet y Alfonso X (más Puerto, Postiguet y Alfonso X).
 
@@ -42,6 +43,7 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 | Reiniciar posición | `R` | Botón reiniciar |
 | Ocultar / mostrar panel | `H` | Pestaña superior |
 | Mapa / lugares | `M` / `L` | Botón **Lugares** |
+| Modo foto | `O` (o cruceta arriba en el mando) | Botón **Foto** |
 | Subir al helicóptero / volver al coche | `G` (para volver, posado en el suelo) | Elegir **Helicóptero** en la pantalla de inicio |
 
 **Helicóptero** (paseo libre; en carrera no se cambia de vehículo y las misiones quedan en pausa mientras se vuela):
@@ -53,6 +55,19 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 | Girar sobre sí mismo | `A` / `D` | Volante | Stick izquierdo |
 
 Sin tocar nada mantiene la altura; al soltar `W`/`S` se nivela y se va parando. Se puede posar en el suelo, en el agua o en una azotea, y chocar con las fachadas lo daña. El rotor tarda unos segundos en coger vueltas antes de despegar.
+
+**Modo foto** (el cronómetro y las misiones quedan parados; no funciona en la cuenta atrás ni en la meta):
+
+| Acción | Teclado y ratón | Táctil | Mando |
+| :--- | :--- | :--- | :--- |
+| Girar alrededor | Arrastrar, o flechas | Arrastrar | Stick derecho |
+| Acercar / alejar | Rueda, o `W` / `S` | Pellizcar | RT / LT |
+| Desplazar el encuadre | Botón derecho (o `Mayús`) y arrastrar, o `A` / `D` y `E` / `Q` | Dos dedos | Stick izquierdo |
+| Zoom del objetivo | `Z` / `X`, o la barra **Objetivo** | Barra **Objetivo** | RB / LB |
+| Enfocar (con desenfoque) | Clic en lo que se quiere nítido | Tocarlo | — |
+| Hacer la foto | `Espacio` o `Intro` | Botón redondo | A |
+| Ocultar las opciones / encuadre inicial | `H` / `R` | Botones junto al disparador | Y / — |
+| Salir | `O` o `Esc` | **Salir** | B |
 
 En el móvil se pide girar el teléfono a horizontal y, si el navegador lo permite, se pasa a pantalla completa. Los mandos táctiles solo aparecen en pantallas táctiles.
 

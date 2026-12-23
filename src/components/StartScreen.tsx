@@ -324,7 +324,7 @@ export function StartScreen({ config, onChange, places, onStart, ready, onResume
             🎯 <b>Misiones</b> (taxi, reparto, contrarreloj y huida): ya dentro del juego, pulsa <b>J</b> o el botón «Misiones» de arriba a la derecha. Solo en conducción libre, sin meta.
           </p>
           <p className="text-[10px] leading-relaxed text-slate-400">
-            WASD o flechas: conducir · Espacio: freno de mano y derrape · C: cámara · M: mapa · L: lugares · J: misiones · R: reiniciar · Esc: volver a este menú
+            WASD o flechas: conducir · Espacio: freno de mano y derrape · C: cámara · M: mapa · L: lugares · J: misiones · O: modo foto · R: reiniciar · Esc: volver a este menú
           </p>
         </div>
       </div>

@@ -43,7 +43,7 @@ import { Police, type PoliceEvent } from './police';
 import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
 import { kerbGeometry, kerbSegments, makeKerbMaterial, WALK_COLOR, WALK_PARS } from './pavement';
 import { lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, type Ramp } from './streetworks';
-import { FAR_LAYER, FAR_TREES, FarShadow } from './farshadow';
+import { FAR_LAYER, FAR_TREES, FarShadow, snapToTexel } from './farshadow';
 import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
@@ -51,6 +51,8 @@ import { DeckCutter, endSkirts } from './deckcut';
 import { levelDecks, shiftDecks } from './decklevel';
 import { moveWalks, walkShifts } from './deckwalk';
 import { addSeams, SEAM_MESHES } from './seams';
+import { DofPass } from './dof';
+import { drive, eye, FILTERS, fit, pan, settle, startCam, type PhotoCam, type PhotoFilter, type PhotoMove } from '../game/photo';
 import { DeckIndex, type DeckLine, MOUTH, OPEN_LIMIT, PARAPET_OUT } from './decks';
 
 const DEG = Math.PI / 180;
@@ -79,10 +81,10 @@ const SKY: Record<AtmosphereMode, { sky: number; fog: number; fogFar: number }> 
 const LOOK = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null }, uExp: { value: 1 }, uContrast: { value: 1.08 }, uSat: { value: 1.06 }, uBal: { value: new THREE.Vector3(1, 1, 1) }, uVig: { value: 0.2 },
-    uAspect: { value: 1 }, uTime: { value: 0 }, uGrain: { value: 0.03 },
+    uAspect: { value: 1 }, uTime: { value: 0 }, uGrain: { value: 0.03 }, uMono: { value: 0 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uExp; uniform float uContrast; uniform float uSat; uniform vec3 uBal; uniform float uVig; uniform float uAspect; uniform float uTime; uniform float uGrain; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uExp; uniform float uContrast; uniform float uSat; uniform vec3 uBal; uniform float uVig; uniform float uAspect; uniform float uTime; uniform float uGrain; uniform float uMono; varying vec2 vUv;
     void main(){ vec4 t = texture2D(tDiffuse, vUv); vec3 col = max(t.rgb, 0.0) * uExp * uBal;
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
       vec3 sh = mix(vec3(0.965, 1.005, 1.045), vec3(1.0), smoothstep(0.02, 0.60, luma));
@@ -93,6 +95,7 @@ const LOOK = {
       float mx = max(max(col.r, col.g), col.b); float mn = min(min(col.r, col.g), col.b);
       float vib = 0.10 * (1.0 - (mx - mn) / max(mx, 0.0001));
       col = max(mix(vec3(gray), col, uSat + vib), vec3(0.0));
+      col = mix(col, vec3(gray), uMono);
       vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
       float radius = length(q) / length(vec2(uAspect, 1.0) * 0.5);
       col *= 1.0 - uVig * smoothstep(0.35, 1.0, radius);
@@ -476,6 +479,8 @@ export class WorldScene {
     if (new URLSearchParams(window.location.search).get('gtao') === '1') c.addPass(gtao);   // experimental y roto (deja negro lo lejano): solo con ?gtao=1
     const aoq = new URLSearchParams(window.location.search).get('ao');                      // oclusión ambiental propia: por defecto solo con tarjeta dedicada en calidad 0; ?ao=1 la fuerza, ?ao=0 la apaga
     this.aoPref = aoq === '1' ? 1 : aoq === '0' ? 0 : -1;
+    this.dof = new DofPass(this.camera, () => aero.enabled, this.hiEnd ? 96 : 40);                       // solo en el modo foto
+    c.addPass(this.dof);
     const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.2, 0.55, 1.0);
     c.addPass(bloom);
     const grade = new ShaderPass(LOOK);                                                                // realce en luz lineal, antes del tonemapping
@@ -492,8 +497,9 @@ export class WorldScene {
     if (this.bloom) { this.bloom.strength = f.bloom; this.bloom.threshold = f.thr; }
     if (this.gtao) this.gtao.blendIntensity = f.ao;
     if (this.grade) {
-      const L = LOOKS[this.mode], u = this.grade.uniforms;
-      u.uExp.value = L.exp; u.uContrast.value = L.contrast; u.uSat.value = L.sat; u.uBal.value.set(L.bal[0], L.bal[1], L.bal[2]); u.uVig.value = L.vig;
+      const L = LOOKS[this.mode], u = this.grade.uniforms, F = this.filter;                          // F: filtro del modo foto (neutro al jugar)
+      u.uExp.value = L.exp * F.exp; u.uContrast.value = L.contrast + F.contrast; u.uSat.value = L.sat * F.sat; u.uBal.value.set(L.bal[0] * F.bal[0], L.bal[1] * F.bal[1], L.bal[2] * F.bal[2]); u.uVig.value = L.vig + F.vig;
+      u.uGrain.value = 0.03 + F.grain; u.uMono.value = F.mono;
     }
     if (this.aero) {
       const a = AERO[this.mode], u = this.aero.uniforms, kp = ATMOSPHERE_SPECS[this.mode].keyPosition;
@@ -2319,6 +2325,7 @@ export class WorldScene {
   render(state: CarState, dt: number) {
     this.renderer.info.reset();
     this.revealStep();
+    if (this.photo) { this.renderPhoto(dt); return; }
     const p = toLocal(state.lat, state.lng);
     const px0 = this.carX, pz0 = this.carZ;
     const relPrev = this.carY - heightAt(px0, pz0);                                // altura del coche sobre el terreno en el fotograma anterior (¿iba por la calle o por la rampa?)
@@ -2417,23 +2424,7 @@ export class WorldScene {
     // el cuadro de sombras se adelanta hacia donde mira la cámara (más sombra útil por delante) y se ajusta a la rejilla de texels de la luz, para que no tiemble al avanzar
     this.camera.getWorldDirection(this.tmpDir); this.tmpDir.y = 0;
     const dl = this.tmpDir.length() || 1;
-    let sx = p.x + (this.tmpDir.x / dl) * SHADOW_HALF * SHADOW_AHEAD, sz = p.z + (this.tmpDir.z / dl) * SHADOW_HALF * SHADOW_AHEAD;
-    {
-      const ld = this.tmpLight.set(kp[0] * 6, Math.abs(kp[1]) * 6 + 40, kp[2] * 6).normalize();
-      const rl = Math.hypot(ld.x, ld.z) || 1;
-      const hx = ld.x / rl, hz = ld.z / rl;                                            // dirección horizontal de la luz y su perpendicular en el suelo
-      const rx = hz, rz = -hx;
-      const texel = (2 * SHADOW_HALF) / this.key.shadow.mapSize.x;
-      const tc = texel / Math.max(ld.y, 0.2);                                          // en el eje «hacia el sol» un texel de la luz abarca más suelo cuanto más baja está
-      const a = sx * rx + sz * rz, c = sx * hx + sz * hz;
-      const ea = a - Math.floor(a / texel) * texel, ec = c - Math.floor(c / tc) * tc;
-      sx -= ea * rx + ec * hx; sz -= ea * rz + ec * hz;
-    }
-    if (shUpd) {
-      const sy = H ? Math.min(gy, heightAt(p.x, p.z) + 40) : gy;                    // en vuelo, el cuadro de sombras se queda cerca del suelo (si no, el de debajo se queda sin sombras)
-      this.key.position.set(sx + kp[0] * 6, sy + Math.abs(kp[1]) * 6 + 40, sz + kp[2] * 6);
-      this.key.target.position.set(sx, sy, sz);
-    }
+    if (shUpd) this.aimSun(p.x + (this.tmpDir.x / dl) * SHADOW_HALF * SHADOW_AHEAD, H ? Math.min(gy, heightAt(p.x, p.z) + 40) : gy, p.z + (this.tmpDir.z / dl) * SHADOW_HALF * SHADOW_AHEAD);      // en vuelo, el cuadro de sombras se queda cerca del suelo (si no, el de debajo se queda sin sombras)
     this.rim.position.set(p.x + 14, 9, p.z + 16);
 
     const t_lamps = this.prof ? performance.now() : 0;
@@ -2466,6 +2457,18 @@ export class WorldScene {
     { const ev = this.police.update(dt, state, this.mode === 'night', this.carY); if (ev) this.onPolice?.(ev); }
     this.tickSky(p.x, p.z, dt);
     if (this.prof) this.mark('sky', t_sky);
+    this.draw(dt);
+  }
+
+  /** Coloca el sol para que su cuadro de sombras quede centrado en (x, z), ajustado a la rejilla de texels. */
+  private aimSun(x: number, y: number, z: number) {
+    const kp = ATMOSPHERE_SPECS[this.mode].keyPosition, ld = this.tmpLight.set(kp[0] * 6, Math.abs(kp[1]) * 6 + 40, kp[2] * 6).normalize();
+    const [sx, sz] = snapToTexel(x, z, ld.x, ld.y, ld.z, (2 * SHADOW_HALF) / this.key.shadow.mapSize.x);
+    this.key.position.set(sx + kp[0] * 6, y + Math.abs(kp[1]) * 6 + 40, sz + kp[2] * 6);
+    this.key.target.position.set(sx, y, sz);
+  }
+
+  private draw(dt: number) {
     const t_draw = this.prof ? performance.now() : 0;
     const tCpu0 = performance.now();
     if (!this.drawing) return;
@@ -2479,6 +2482,147 @@ export class WorldScene {
     if (this.prof) { this.mark('draw', t_draw); this.profFrames++; const i = this.renderer.info.render; this.prof.calls = i.calls; this.prof.tris = i.triangles; }
   }
 
+  // --- Modo foto: el mundo se queda quieto y la cámara se mueve libremente alrededor del coche (geometría y límites, en game/photo.ts) ---
+  /** Cámara del modo foto; null = jugando. */
+  photo: PhotoCam | null = null;
+  private dof: DofPass | null = null;
+  private filter: PhotoFilter = FILTERS[0];
+  private photoDist = 0;
+  private photoT = 1;
+  private photoFrom = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 62 };
+  private photoFocusAt: THREE.Vector3 | null = null;
+  /** ¿Hay postproceso? Sin él no existen ni el desenfoque ni los filtros. */
+  get photoFx(): boolean { return !!this.composer; }
+
+  enterPhoto() {
+    if (this.photo) return;
+    const cam = this.camera, up = this.modelId === 'heli' ? 1.6 : 0.75;
+    const b = this.camBearing * DEG, back = this.modelId === 'heli' ? 14 : 6.4;
+    this.photo = this.preset === 'driver'                                                          // desde dentro del coche se sale a verlo por detrás
+      ? startCam(-Math.sin(b) * back, up + back * 0.3, Math.cos(b) * back, 55, up)
+      : startCam(cam.position.x - this.carX, cam.position.y - this.carY, cam.position.z - this.carZ, cam.fov, up);
+    this.photoHome = { ...this.photo };
+    this.photoDist = this.photo.dist; this.glide();
+    this.rig.setBodyVisible(true);
+    if (this.dof) { this.dof.enabled = true; this.dof.amount = 0; }
+  }
+
+  private photoHome: PhotoCam | null = null;
+  /** Vuelve al encuadre con el que se entró. */
+  resetPhoto() { if (this.photo && this.photoHome) { Object.assign(this.photo, this.photoHome); this.photoFocusAt = null; this.photoDist = this.photo.dist; this.glide(); } }
+  /** El próximo encuadre se alcanza deslizándose desde el de ahora. */
+  private glide() { const F = this.photoFrom, k = this.camera; F.p.copy(k.position); F.q.copy(k.quaternion); F.fov = k.fov; this.photoT = 0; }
+
+  exitPhoto() {
+    if (!this.photo) return;
+    this.photo = null; this.photoFocusAt = null; this.filter = FILTERS[0]; this.applyFx();
+    this.rig.root.visible = true; this.rig.setBodyVisible(this.preset !== 'driver');
+    if (this.dof) { this.dof.enabled = false; this.dof.release(); }
+    this.camSnap = true;
+  }
+
+  setPhotoFilter(f: PhotoFilter) { this.filter = f; this.applyFx(); }
+  /** Desenfoque de lo que queda fuera de foco, de 0 a 1. */
+  setPhotoBlur(k: number) { if (this.dof) this.dof.amount = k; }
+  setPhotoCar(on: boolean) { this.rig.root.visible = on; }
+
+  /** Mandos mantenidos durante `dt` segundos. */
+  movePhoto(m: PhotoMove, dt: number) { const c = this.photo; if (c) this.keepFree(c, () => drive(c, m, dt)); }
+  /** Desplaza el encuadre lo que miden `right` y `up` píxeles de pantalla. */
+  panPhoto(right: number, up: number) {
+    const c = this.photo; if (!c) return;
+    const m = (2 * this.photoDist * Math.tan((c.fov * DEG) / 2)) / (this.container.clientHeight || 1);
+    this.keepFree(c, () => pan(c, right * m, up * m));
+  }
+
+  /** El punto al que se mira no puede meterse en un edificio ni bajo el suelo. */
+  private keepFree(c: PhotoCam, move: () => void) {
+    const { x, y, z } = c; move();
+    if (c.x === x && c.y === y && c.z === z) return;
+    if (!this.photoWall(c.x, c.y, c.z)) {
+      const [lo, hi] = this.photoRoom(c.x, c.z); c.y = Math.max(lo, Math.min(hi, c.y));
+      if (!this.photoWall(c.x, c.y, c.z)) return;
+    }
+    c.x = x; c.y = y; c.z = z;
+  }
+
+  /** ¿Cae ese punto dentro de un edificio o, con el coche en un túnel, en la pared o en el techo? (x, y, z) desde el coche. */
+  private photoWall = (x: number, y: number, z: number): boolean => {
+    const wx = this.carX + x, wz = this.carZ + z, up = this.carY + y - heightAt(wx, wz);
+    if (up < 0 && this.carY < heightAt(this.carX, this.carZ) - 1.2) return up < -0.6 ? !this.decks.betweenWalls(wx, wz, 0.25) : !this.decks.openCut(wx, wz);       // hacia arriba solo se sale por la trinchera abierta
+    return up > -1 && (this.collision?.roofAt(wx, wz) ?? 0) > up;
+  };
+
+  /** Alturas, desde el coche, entre las que cabe la cámara en ese sitio: sobre el suelo (o el tablero) y, dentro de un túnel, bajo su techo. */
+  private photoRoom(x: number, z: number): [number, number] {
+    const wx = this.carX + x, wz = this.carZ + z, b = heightAt(wx, wz);
+    const floor = this.modelId === 'heli' ? b : this.groundY(wx, wz, this.carY, false, this.carX, this.carZ, this.carY - heightAt(this.carX, this.carZ));
+    return [floor - this.carY + 0.22, floor < b - OPEN_LIMIT + 0.05 ? b - this.carY - 0.9 : Infinity];           // el techo va 0,45 m bajo la calle
+  }
+
+  /** Enfoca lo que se ve en (u, v), de 0 a 1 desde la esquina de arriba a la izquierda. Devuelve la distancia en metros. */
+  focusPhoto(u: number, v: number): number | null {
+    if (!this.dof || !this.composer) return null;
+    this.dof.pick = { u, v: 1 - v }; this.composer.render(0);
+    const far = Math.min(this.dof.picked, 1500), p = new THREE.Vector3(u * 2 - 1, 1 - v * 2, 0.5).unproject(this.camera).sub(this.camera.position).normalize(), f = this.camera.getWorldDirection(new THREE.Vector3());
+    this.photoFocusAt = p.multiplyScalar(far / Math.max(0.05, p.dot(f))).add(this.camera.position);
+    return far;
+  }
+
+  private renderPhoto(dt: number) {
+    const c = this.photo!, cam = this.camera;
+    if (this.manifest) this.streamTiles(this.carX, this.carZ);
+    const room = fit(c, this.photoWall);
+    this.photoDist = room < this.photoDist ? room : this.photoDist + (room - this.photoDist) * (1 - Math.exp(-12 * dt));      // hacia dentro, en el acto; hacia fuera, suave
+    const [lx, , lz] = eye(c, this.photoDist); settle(c, this.photoDist, ...this.photoRoom(lx, lz));
+    this.photoDist = Math.min(this.photoDist, fit(c, this.photoWall));                                 // al bajar el ángulo, la pared puede quedar más cerca
+    const [ex, ey, ez] = eye(c, this.photoDist);
+    cam.position.set(this.carX + ex, this.carY + ey, this.carZ + ez);
+    cam.up.set(0, 1, 0); cam.lookAt(this.carX + c.x, this.carY + c.y, this.carZ + c.z); cam.rotateZ(c.roll * DEG);
+    let fov = c.fov;
+    if (this.photoT < 1) {                                                                             // entra deslizándose desde la vista que hubiera
+      this.photoT = Math.min(1, this.photoT + dt / 0.45);
+      const t = this.photoT * this.photoT * (3 - 2 * this.photoT), F = this.photoFrom;
+      cam.position.lerpVectors(F.p, cam.position, t); cam.quaternion.slerpQuaternions(F.q, cam.quaternion.clone(), t); fov = F.fov + (fov - F.fov) * t;
+    }
+    if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    cam.updateMatrixWorld();
+    const dir = cam.getWorldDirection(this.tmpDir);
+    if (this.dof) {                                                                                    // sin tocar nada, enfocado el coche entero
+      const at = this.photoFocusAt, onCar = !at && this.rig.root.visible;
+      if (at) this.tmpLight.copy(at); else if (onCar) this.tmpLight.set(this.carX, this.carY + 0.6, this.carZ); else this.tmpLight.set(this.carX + c.x, this.carY + c.y, this.carZ + c.z);
+      this.dof.focus = this.tmpLight.sub(cam.position).dot(dir); this.dof.sharp = onCar ? 2.3 : 0.2 + this.dof.focus * 0.05;
+    }
+    const kp = ATMOSPHERE_SPECS[this.mode].keyPosition, l = Math.hypot(dir.x, dir.z) || 1;
+    this.far?.update(this.carX, heightAt(this.carX, this.carZ), this.carZ, kp[0] * 6, Math.abs(kp[1]) * 6 + 40, kp[2] * 6, dt, true, true);
+    this.aimSun(cam.position.x + (dir.x / l) * SHADOW_HALF * 0.6, this.modelId === 'heli' ? heightAt(this.carX, this.carZ) : this.carY, cam.position.z + (dir.z / l) * SHADOW_HALF * 0.6);
+    this.key.shadow.autoUpdate = false; this.key.shadow.needsUpdate = true; this.renderer.shadowMap.needsUpdate = true;
+    this.updateLampLights(this.carX, this.carZ);
+    this.rain.update(0, cam.position, 0, 0, this.mode === 'night');
+    this.tickSky(this.carX, this.carZ, 0);
+    this.draw(dt);
+  }
+
+  /** Dibuja la foto en grande (3840 px de lado mayor con tarjeta dedicada; si no, 1920) y la devuelve en un lienzo aparte. */
+  capturePhoto(): HTMLCanvasElement {
+    const r = this.renderer, gl = r.getContext(), pr = r.getPixelRatio(), side = Math.max(this.container.clientWidth, this.container.clientHeight, 1);
+    const shot = (): HTMLCanvasElement => {
+      if (this.composer) this.composer.render(0); else r.render(this.scene, this.camera);
+      const cv = document.createElement('canvas'); cv.width = r.domElement.width; cv.height = r.domElement.height;
+      cv.getContext('2d')!.drawImage(r.domElement, 0, 0);
+      return cv;
+    };
+    const big = Math.min(this.hiEnd && this.quality <= 1 ? 3840 : 1920, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number) / side;
+    if (big <= pr * 1.02) return shot();
+    while (gl.getError() !== gl.NO_ERROR) { /* vacía avisos anteriores */ }
+    r.setPixelRatio(big); this.composer?.setPixelRatio(big);
+    let cv = shot();
+    const bad = gl.getError() !== gl.NO_ERROR;                                                         // sin memoria de vídeo para el tamaño grande
+    r.setPixelRatio(pr); this.composer?.setPixelRatio(pr); this.resize();
+    if (bad) cv = shot();
+    return cv;
+  }
+
   dispose() {
     for (const k of [...this.tiles.keys()]) this.unloadTile(k);                          // libera geometrías, texturas y buffers de todas las teselas
     this.setDestination(null);
@@ -2487,6 +2631,7 @@ export class WorldScene {
     this.envTarget?.dispose();
     this.pmrem?.dispose();
     this.composer?.dispose();
+    this.dof?.dispose();
     this.cyclists.dispose();
     this.trams.dispose();
     this.peds.dispose();
