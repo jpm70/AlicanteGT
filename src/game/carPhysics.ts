@@ -1,5 +1,6 @@
 import { ALICANTE_ZONES, INITIAL_VIEW } from './constants';
 import type { CarState, ControlInput } from '../types/game';
+import { tyreSlip } from './tyres';
 
 const METERS_PER_DEG_LAT = 111320;
 const DEG_TO_RAD = Math.PI / 180;
@@ -202,6 +203,7 @@ export function stepCarPhysics(
     8,
     dt
   );
+  tyreSlip(state, input, state.tyres ??= [0, 0, 0, 0]);
 
   if (state.speedMps < -0.5) {
     state.gear = 'R';

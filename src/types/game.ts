@@ -39,6 +39,9 @@ export interface ControlInput {
   ascend?: boolean;
 }
 
+/** Cuánto patina cada rueda, de 0 a 1: delantera izquierda, delantera derecha, trasera izquierda, trasera derecha. */
+export type TyreSlip = [number, number, number, number];
+
 export interface CarState {
   lat: number;
   lng: number;
@@ -87,6 +90,8 @@ export interface CarState {
   dmgZ: [number, number, number, number];
   /** Suciedad y polvo acumulados al conducir [0..1]; la lluvia la lava y reparar también (opcional: el banco de pruebas no la usa) */
   dirt?: number;
+  /** Lo que patina cada rueda en este paso (tyres.ts): marcas y humo */
+  tyres?: TyreSlip;
   /** Solo cuando se pilota el helicóptero: altura, velocidades y estado del rotor (sin él, es un coche). */
   heli?: HeliState;
 }

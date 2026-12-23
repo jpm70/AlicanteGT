@@ -23,10 +23,11 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 
 ## Coche, cámaras y ambientes
 
-- Deportivo GT procedimental en Three.js (carrocería con clearcoat, 4 ruedas, faros, luces de freno, humo al derrapar, 5 pinturas).
+- Deportivo GT procedimental en Three.js (carrocería con clearcoat, 4 ruedas, faros, luces de freno, 5 pinturas).
 - 3 cámaras: **Persecución**, **Modo Conductor** (cockpit interactivo) y **Aérea**.
 - 3 ambientes: **Atardecer Mediterráneo**, **Noche Neón** y **Día**.
 - Motor y derrape sintetizados con Web Audio (sin archivos de audio).
+- Todos los coches dejan marcas de goma y humo cuando patinan: al derrapar, al frenar a fondo a mucha velocidad y al apurar una curva rápida.
 - 15 puntos de salida: Explanada, Castillo, Ayuntamiento, Mercado Central, Santa Cruz, Luceros, Concatedral, Santa María, Estación Terminal, Auditorio ADDA, Túnel de Dénia, Puente del Dr. Jiménez, Puerto, Postiguet y Alfonso X (más Puerto, Postiguet y Alfonso X).
 
 ## Controles
@@ -120,7 +121,7 @@ Parámetros de la URL (útiles para depurar o comparar):
     ├── App.tsx                 # Bucle de juego, entrada y HUD
     ├── game/                   # Física del coche, constantes, audio, cielo
     ├── scene/
-    │   ├── createSportsCar.ts  # Deportivo 3D procedimental (luces, ruedas, humo)
+    │   ├── createSportsCar.ts  # Deportivo 3D procedimental (luces, ruedas)
     │   └── carBody.ts          # Carrocería moldeada por secciones, neumáticos y llantas
     ├── components/             # HUD, cockpit, mapa y mandos táctiles (TouchControls)
     ├── world/

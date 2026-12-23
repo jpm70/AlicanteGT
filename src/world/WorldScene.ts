@@ -50,6 +50,7 @@ import { hideShopGlass } from './shopGlass';
 import { DeckCutter, endSkirts } from './deckcut';
 import { levelDecks, shiftDecks } from './decklevel';
 import { moveWalks, walkShifts } from './deckwalk';
+import { MARK_LIFT, SkidMarks, TyreSmoke } from './tyrefx';
 import { addSeams, SEAM_MESHES } from './seams';
 import { DeckIndex, type DeckLine, MOUTH, OPEN_LIMIT, PARAPET_OUT } from './decks';
 
@@ -236,6 +237,10 @@ export class WorldScene {
   private lastTileKey = '';
   private wallMat: THREE.MeshStandardMaterial | null = null;
   private rain = new Rain();
+  private readonly skids: SkidMarks;
+  private readonly smoke: TyreSmoke;
+  private readonly puffT = [0, 0, 0, 0];             // lo que falta para la siguiente bocanada de cada rueda
+  private readonly smokeLight = new THREE.Color();
   police!: Police;
   onPolice: ((e: PoliceEvent) => void) | null = null;
   onRedLight: (() => void) | null = null;
@@ -297,6 +302,7 @@ export class WorldScene {
   private camPos = new THREE.Vector3();
   private tmpDir = new THREE.Vector3();
   private tmpLight = new THREE.Vector3();
+  private tmpColor = new THREE.Color();
   private ro: ResizeObserver;
   private mode: AtmosphereMode;
   private envTarget: THREE.WebGLRenderTarget | null = null;
@@ -374,6 +380,8 @@ export class WorldScene {
     this.prepRig();
     this.scene.add(this.rig.root);
     this.scene.add(this.rain.mesh);
+    this.skids = new SkidMarks(this.hiEnd ? 6000 : 2500); this.smoke = new TyreSmoke(this.hiEnd ? 84 : 48);
+    this.scene.add(this.skids.mesh, this.smoke.mesh);
     this.traffic = new Traffic(this.scene);
     deckHook.off = this.trafficDeckOff;
     deckHook.aside = (x, z, fx, fz) => this.decks.rampAside(x, z, fx, fz);
@@ -1980,7 +1988,7 @@ export class WorldScene {
   private prepRig() {
     this.rig.root.traverse((o) => {
       o.frustumCulled = false;
-      if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+      if ((o as THREE.Mesh).isMesh) o.castShadow = ((o as THREE.Mesh).material as THREE.Material).depthWrite !== false;      // ni humo, ni halos, ni haces de luz: cada bocanada del escape dejaba un cuadrado negro en el suelo
     });
   }
 
@@ -1998,7 +2006,7 @@ export class WorldScene {
   /** Lluvia sí/no: rayas alrededor de la cámara, asfalto mojado con reflejos y luz más apagada. */
   setRain(on: boolean) {
     this.warmed.clear();
-    this.raining = on; this.rain.visible = on;
+    this.raining = on; this.rain.visible = on; this.skids.setWet(on);
     this.setAtmosphere(this.mode);
   }
   get isRaining() { return this.raining; }
@@ -2316,6 +2324,23 @@ export class WorldScene {
     return b;
   }
 
+  /** Marcas de goma y humo de las ruedas que patinan (tyreSlip las mide en la física). (vx, vz): velocidad del coche en m/s. */
+  private tickTyres(state: CarState, dt: number, vx: number, vz: number) {
+    const W = this.rig.wheels, K = state.heli ? null : state.tyres, r = this.rig.root, c = Math.cos(r.rotation.y), s = Math.sin(r.rotation.y);
+    for (let i = 0; i < 4; i++) {
+      const w = W[i], k = K && w ? K[i] : 0;
+      if (k < 0.04 || this.camSnap) { this.skids.lift(i); this.puffT[i] = 0; continue; }
+      const x = this.carX + w.x * c + w.z * s, z = this.carZ - w.x * s + w.z * c, y = this.groundY(x, z, this.carY, false, this.carX, this.carZ, this.carY - heightAt(this.carX, this.carZ));
+      this.skids.roll(i, x, y + MARK_LIFT, z, k, w.w, -s, -c);
+      if (k < 0.3) continue;                                                                          // una curva apurada marca, pero no humea
+      this.puffT[i] += dt * (8 + 14 * k) * [1, 1, 0.85, 0.65, 0.45, 0.3, 0.2][this.quality];
+      if (this.puffT[i] >= 1) { this.puffT[i] %= 1; this.smoke.puff(x, y, z, vx * 0.22, vz * 0.22, k * (this.raining ? 0.35 : 1)); }
+    }
+    const L = this.smokeLight.copy(this.key.color).multiplyScalar(this.key.intensity * 0.75).add(this.tmpColor.copy(this.hemi.color).multiplyScalar(this.hemi.intensity)).multiplyScalar(0.9 / Math.PI), g = (L.r + L.g + L.b) / 3;
+    L.setRGB(L.r + (g - L.r) * 0.6, L.g + (g - L.g) * 0.6, L.b + (g - L.b) * 0.6);                    // la goma quemada es blanca: solo coge algo del tono de la luz
+    this.smoke.update(dt, this.smokeLight);
+  }
+
   render(state: CarState, dt: number) {
     this.renderer.info.reset();
     this.revealStep();
@@ -2358,6 +2383,7 @@ export class WorldScene {
     this.rig.root.rotation.y = -hd - state.driftSlipRad * 0.45;
     this.rig.root.rotation.x = this.groundPitch;
     this.rig.root.rotation.z = this.groundRoll;
+    this.tickTyres(state, dt, (p.x - px0) / Math.max(dt, 1e-3), (p.z - pz0) / Math.max(dt, 1e-3));
 
     const CAMS = H ? CAM_HELI : CAM;
     const cfg = this.preset === 'aerial' && this.aerialZoom !== 1 ? { ...CAMS.aerial, dist: CAMS.aerial.dist * this.aerialZoom, height: CAMS.aerial.height * this.aerialZoom } : CAMS[this.preset];
@@ -2484,6 +2510,7 @@ export class WorldScene {
     this.setDestination(null);
     this.ro.disconnect();
     this.rig.dispose();
+    this.skids.dispose(); this.smoke.dispose();
     this.envTarget?.dispose();
     this.pmrem?.dispose();
     this.composer?.dispose();
