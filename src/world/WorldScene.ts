@@ -542,6 +542,12 @@ export class WorldScene {
     (dome.material as THREE.Material).dispose();
   }
 
+  /** No se dibuja nada hasta tener los shaders preparados: tapado por la carga no se ve, y cada primer dibujo compilaría los suyos uno a uno, con la página parada varios segundos. */
+  drawing = false;
+
+  /** Reparte el trabajo en fotogramas; mientras no se dibuja basta con soltar el hilo un momento, sin esperar al siguiente fotograma (al abrir la página tardan en salir). */
+  private pause(): Promise<void> { return this.drawing ? nextFrame() : new Promise((r) => setTimeout(r, 0)); }
+
   /** Carga el manifiesto y el relieve global, y deja lista la tesela donde está el coche. */
   async init(base: string, startX: number, startZ: number, onProgress?: (t: string) => void): Promise<void> {
     this.base = base;
@@ -570,7 +576,9 @@ export class WorldScene {
     onProgress?.('Cargando el barrio…');
     await this.ensureTile(Math.floor(startX / TILE), Math.floor(startZ / TILE));
     this.streamTiles(startX, startZ);
-    await this.warmUp([this.scene]);                                                                 // precompila los shaders (evita el tirón al ver algo nuevo)
+    await this.warmUp([this.scene], 30000);                                                               // precompila los shaders (evita el tirón al ver algo nuevo)
+    this.drawing = true;
+    await nextFrame(); await nextFrame();                                                            // el primer dibujo, aún tapado: sube el mundo a la gráfica y compila lo poco que falta (sombras y efectos)
     onProgress?.(`Mundo listo · ${this.loadedCount} teselas`);
   }
 
@@ -578,13 +586,13 @@ export class WorldScene {
    * Compila en segundo plano los shaders de unos objetos, tal como los dibujará el juego, y espera a que estén listos.
    * El destino importa: con efectos se dibuja en el búfer del compositor (sin tonemapping, en lineal) y Three genera otro programa que para la pantalla.
    */
-  private async warmUp(objs: THREE.Object3D[]): Promise<void> {
+  private async warmUp(objs: THREE.Object3D[], limit = 8000): Promise<void> {
     const prev = this.renderer.getRenderTarget(), jobs: Promise<unknown>[] = [];
     try {
       this.renderer.setRenderTarget(this.composer ? this.composer.renderTarget1 : null);
       for (const o of objs) jobs.push(this.renderer.compileAsync(o, this.camera, this.scene));
     } catch { /* sin compilación anticipada: se compila al primer uso */ } finally { this.renderer.setRenderTarget(prev); }
-    await Promise.race([Promise.allSettled(jobs), new Promise((r) => setTimeout(r, 8000))]);           // nunca deja una tesela esperando para siempre
+    await Promise.race([Promise.allSettled(jobs), new Promise((r) => setTimeout(r, limit))]);           // nunca deja una tesela esperando para siempre
   }
 
   /** Materiales ya preparados: por nombre de malla (los de tesela comparten programa entre teselas) o por material si es común. */
@@ -742,10 +750,10 @@ export class WorldScene {
         await this.yieldIfLong();
       }
       lt.group.add(gltf.scene);
-      await nextFrame();                                // el trabajo de una tesela se reparte en varios fotogramas para no dar tirones
+      await this.pause();                               // el trabajo de una tesela se reparte en varios fotogramas para no dar tirones
       this.addTrees(lt, (col.trees ?? []) as TreeRec[]);
       this.addLamps(lt, (col.lamps ?? []) as [number, number, number, number?][]);
-      await nextFrame();
+      await this.pause();
       if (this.tiles.size > 0) { const fresh = this.unwarmed(lt.group); if (fresh.length) await this.warmUp(fresh); }   // lo que esta tesela estrena (arena, mosaico…) se compila antes de enseñarla; lo de la primera, en init
       const first = this.tiles.size === 0 && this.revealQueue.length === 0;                       // la primera tesela se muestra entera (se ve bajo la pantalla de carga); las demás, escalonadas
       const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' || n === 'Sand' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' ? 1 : 2);
@@ -2460,6 +2468,7 @@ export class WorldScene {
     if (this.prof) this.mark('sky', t_sky);
     const t_draw = this.prof ? performance.now() : 0;
     const tCpu0 = performance.now();
+    if (!this.drawing) return;
     this.gpuBegin();
     if (this.grade) this.grade.uniforms.uTime.value = (this.grade.uniforms.uTime.value + dt) % 1000;
     if (this.composer) this.composer.render(dt);

@@ -176,6 +176,16 @@ export default function App() {
   const [mapOpen, setMapOpen] = useState(false);
   const [places, setPlaces] = useState<Place[] | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  /**
+   * Pinta una vez el salpicadero, sin que se vea, antes de dar el mundo por listo. El navegador tarda entre 1 y 2 s en preparar sus degradados, sombras y trazos:
+   * si lo hace al pasar por primera vez a la vista interior, el juego se queda parado ese rato.
+   */
+  const [cockpitWarm, setCockpitWarm] = useState(false);
+  const warmCockpit = useCallback(async () => {
+    setCockpitWarm(true);
+    for (let i = 0; i < 8; i++) await new Promise((r) => requestAnimationFrame(r));       // mientras lo prepara no salen fotogramas nuevos: al octavo ya está hecho
+    setCockpitWarm(false);
+  }, []);
   const [webglLost, setWebglLost] = useState(false);
 
   const [telemetry, setTelemetry] = useState<HudTelemetry>({
@@ -658,17 +668,21 @@ export default function App() {
     const startPos = toLocal(carStateRef.current.lat, carStateRef.current.lng);
     world
       .init(import.meta.env.BASE_URL, startPos.x, startPos.z)
-      .then(() => {
+      .then(async () => {
         if (disposed) return;
+        const inMenu = phaseRef.current === 'menu';
+        if (!inMenu) { await warmCockpit(); if (disposed) return; }                       // con un enlace directo el juego se ve en cuanto está listo
         // si el punto de salida cae dentro de un edificio, lo saca
         world.collision?.resolve(carStateRef.current);
         tileHealthRef.current = { status: 'ready', text: 'Mundo 3D OK' };
         loadRadars(import.meta.env.BASE_URL).then((rs) => { if (disposed) return; radarRef.current = new RadarWatcher(rs); world.scene.add(buildRadarProps(rs)); });   // con el relieve ya cargado (cota del poste)
         setMapReady(true);
+        if (inMenu) void warmCockpit();                                                    // en el menú no hace falta esperar: queda la cuenta atrás por delante
       })
       .catch((err) => {
         console.warn('[Alicante GT] Error cargando el mundo 3D:', err);
         tileHealthRef.current = { status: 'error', text: 'Error cargando el mundo' };
+        world.drawing = true;
         setMapReady(true);
       });
 
@@ -795,7 +809,7 @@ export default function App() {
       world.render(state, dt);
       perf.frame(now, rawMs, world.perfInfo());
       // calidad adaptativa: si los fotogramas van lentos de forma sostenida y sin cargar teselas, baja un nivel (y sube si hay margen)
-      if (ph !== 'menu' && !document.hidden) {
+      if (ph !== 'menu' && !document.hidden && world.drawing) {
         const ch = autoQ.update(rawMs, now, world.quality, world.isStreaming());
         if (ch) { world.setQuality(ch.quality); perf.setNote(ch.note); }
       }
@@ -835,7 +849,7 @@ export default function App() {
     };
     frameId = requestAnimationFrame(tick);
 
-    const readyTimer = window.setTimeout(() => setMapReady(true), 15000);
+    const readyTimer = window.setTimeout(() => { world.drawing = true; setMapReady(true); }, 15000);
 
     return () => {
       disposed = true;
@@ -851,6 +865,7 @@ export default function App() {
     };
   }, []);
 
+  const driverView = phase !== 'menu' && cameraPreset === 'driver' && !heliMode;
   return (
     <main
       className="relative h-full w-full overflow-hidden"
@@ -933,8 +948,9 @@ export default function App() {
       )}
 
       {/* First-Person Sports Car Cockpit Overlay (Modo Conductor) */}
-      {phase !== 'menu' && cameraPreset === 'driver' && !heliMode && (
+      {(driverView || cockpitWarm) && (
         <DriverCockpitOverlay
+          warm={!driverView}
           carStateRef={carStateRef}
           controlsRef={controlsRef}
           paint={paint}
