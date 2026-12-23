@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { KERB_W, kerbGeometry } from './pavement';
+import { kerbGeometry, kerbSegments } from './pavement';
 import { roadField, spreadAngles } from './roads';
+import { KERB_W } from './streetworks';
 
 const PX = 200;
 const ang = (f: Uint8Array, x: number, z: number) => f[(z * PX + x) * 4 + 3];
@@ -36,7 +37,8 @@ function curb(segs: [number, number, number, number][], flip = false) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix);
   return g;
 }
-const build = (g: THREE.BufferGeometry) => kerbGeometry(g, new THREE.Vector3(1, 1, 1), new THREE.Vector3(), 0, 0);
+const segs = (g: THREE.BufferGeometry) => kerbSegments(g, new THREE.Vector3(1, 1, 1), new THREE.Vector3(), 0, 0);
+const build = async (g: THREE.BufferGeometry) => { const T = await segs(g); return T && kerbGeometry(T); };
 const vtx = (g: THREE.BufferGeometry, i: number) => new THREE.Vector3().fromBufferAttribute(g.attributes.position as THREE.BufferAttribute, i);
 const normal = (g: THREE.BufferGeometry, t: number) => { const [a, b, c] = [0, 1, 2].map((k) => vtx(g, g.index!.getX(t * 3 + k))); return b.sub(a).cross(c.sub(a)).normalize(); };
 

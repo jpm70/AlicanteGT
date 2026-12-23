@@ -1,19 +1,18 @@
 import * as THREE from 'three';
 import { NOISE, ROAD_PARS, ROAD_PX } from './roads';
+import { type Extra, KERB_UP, KERB_W, RAMP_PARS } from './streetworks';
 
-/** Ancho de la cara superior del bordillo (m), lo que asoma sobre la acera y lo que se hunde en la calzada. */
-export const KERB_W = 0.15;
-const KERB_UP = 0.012, KERB_DOWN = 0.25;                                                 // hundido de sobra: con 5 cm, en algunas cuestas se veía el cielo por debajo
+/** Lo que se hunde el bordillo en la calzada (m). */
+const KERB_DOWN = 0.25;                                                 // hundido de sobra: con 5 cm, en algunas cuestas se veía el cielo por debajo
 
 /**
- * Bordillo con volumen a partir de la malla `Curb` de la tesela, que solo trae la cara vertical (4 vértices por tramo: dos abajo y dos arriba).
- * Añade la cara superior hacia la acera, a inglete en las esquinas. `aKerb` = (piezas a lo largo, metros de perfil desde el borde: < 0 cara vertical, > 0 cara superior).
- * Las posiciones salen en metros respecto a (x0, 0, z0). Devuelve null si la malla no tiene esa estructura.
+ * Tramos del bordillo a partir de la malla `Curb` de la tesela, que solo trae la cara vertical (4 vértices por tramo: dos abajo y dos arriba).
+ * Ocho valores por tramo, en metros respecto a (x0, z0): A y B en planta (la calzada siempre al mismo lado), altura abajo en A y B, y arriba en A y B.
+ * Devuelve null si la malla no tiene esa estructura.
  */
-export async function kerbGeometry(geo: THREE.BufferGeometry, scale: THREE.Vector3, offset: THREE.Vector3, x0: number, z0: number, pause?: () => Promise<void>): Promise<THREE.BufferGeometry | null> {
+export async function kerbSegments(geo: THREE.BufferGeometry, scale: THREE.Vector3, offset: THREE.Vector3, x0: number, z0: number, pause?: () => Promise<void>): Promise<Float32Array | null> {
   const src = geo.attributes.position, nQ = src.count >> 2;
   if (!nQ || src.count % 4) return null;
-  // tramos: A→B con la calzada siempre al mismo lado; Y = arriba y abajo de cada extremo
   const T = new Float32Array(nQ * 8);
   const X = (i: number) => src.getX(i) * scale.x + offset.x - x0, Y = (i: number) => src.getY(i) * scale.y + offset.y, Z = (i: number) => src.getZ(i) * scale.z + offset.z - z0;
   for (let q = 0; q < nQ; q++) {
@@ -25,6 +24,15 @@ export async function kerbGeometry(geo: THREE.BufferGeometry, scale: THREE.Vecto
     T[o] = X(s[0]); T[o + 1] = Z(s[0]); T[o + 2] = X(s[1]); T[o + 3] = Z(s[1]);
     T[o + 4] = Y(s[0]); T[o + 5] = Y(s[1]); T[o + 6] = Y(s[2]); T[o + 7] = Y(s[3]);
   }
+  return T;
+}
+
+/**
+ * Bordillo con volumen: cara vertical y cara superior hacia la acera, a inglete en las esquinas.
+ * `aKerb` = (piezas a lo largo, metros de perfil desde el borde: < 0 cara vertical, > 0 cara superior). `extra` se añade a la misma malla.
+ */
+export async function kerbGeometry(T: Float32Array, extra: Extra[] = [], pause?: () => Promise<void>): Promise<THREE.BufferGeometry> {
+  const nQ = T.length >> 3;
   // hacia dentro (la acera) en cada extremo; donde dos tramos se tocan, la bisectriz
   const N = new Float32Array(nQ * 4);
   for (let q = 0; q < nQ; q++) {
@@ -63,10 +71,14 @@ export async function kerbGeometry(geo: THREE.BufferGeometry, scale: THREE.Vecto
     ak.set([0, -h, n, -h, 0, 0, n, 0, 0, KERB_W, n, KERB_W], k);
     idx.set([v, v + 1, v + 3, v, v + 3, v + 2, v + 2, v + 3, v + 5, v + 2, v + 5, v + 4], k);
   }
+  const all = [{ pos, ak, idx }, ...extra], sum = (k: 'pos' | 'ak' | 'idx') => all.reduce((n, e) => n + e[k].length, 0);
+  const P = new Float32Array(sum('pos')), K = new Float32Array(sum('ak')), I = new Uint32Array(sum('idx'));
+  let v = 0, i = 0;
+  for (const e of all) { P.set(e.pos, v * 3); K.set(e.ak, v * 2); for (let k = 0; k < e.idx.length; k++) I[i + k] = e.idx[k] + v; v += e.pos.length / 3; i += e.idx.length; }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('aKerb', new THREE.BufferAttribute(ak, 2));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.setAttribute('aKerb', new THREE.BufferAttribute(K, 2));
+  g.setIndex(new THREE.BufferAttribute(I, 1));
   return g;
 }
 
@@ -88,7 +100,28 @@ export function makeKerbMaterial(low: { value: number }, wet: { value: number })
         uniform float uWet;${NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float kpx = max(length(dFdx(vKP)), length(dFdy(vKP)));
-        {
+        vec2 kN = vec2(0.0);                                                                                                    // inclinación de los botones (a lo largo, hacia la acera)
+        if (vKerb.y > 15.0) {                                                                                                   // alcorque: tierra o grava, en sombra junto al marco
+          vec2 kp = vKP.xz; float grav = step(25.0, vKerb.y), nf = 1.0 - smoothstep(0.006, 0.03, kpx);
+          vec2 e = vec2(abs(vKerb.x), abs(vKerb.y - (grav > 0.5 ? 30.0 : 20.0)));
+          float n1 = nR(kp * 3.1), n2 = nR(kp * 14.0), n3 = nR(kp * 47.0), n4 = nR(kp * 83.0);
+          vec3 soil = mix(vec3(0.105, 0.072, 0.046), vec3(0.205, 0.150, 0.100), n1 * 0.6 + n2 * 0.4) * (0.80 + 0.40 * mix(0.5, n3, nf));
+          vec3 peb = mix(vec3(0.30, 0.26, 0.21), vec3(0.46, 0.42, 0.36), nR(kp * 61.0 + 9.0)) * (0.72 + 0.42 * mix(0.6, n4 * 0.7 + n3 * 0.3, nf)) * (0.85 + 0.25 * n1);
+          soil = mix(soil, vec3(0.085, 0.120, 0.045) * (0.7 + 0.7 * n3), 0.75 * smoothstep(0.60, 0.74, nR(kp * 2.3 + 40.0)) * smoothstep(0.35, 0.6, n2));   // hierbas
+          soil = mix(soil, vec3(0.30, 0.19, 0.08), step(0.93, hR(floor(kp * 21.0))) * nf * 0.8);                                                          // hojas secas
+          diffuseColor.rgb = mix(soil, peb, grav) * (1.0 - 0.55 * smoothstep(0.74, 1.0, max(e.x, e.y)));
+          diffuseColor.rgb *= mix(1.0, 0.6, uWet);
+        } else if (vKerb.y > 5.0) {                                                                                             // rebaje: baldosa de botones
+          vec2 kp = vec2(vKerb.x, vKerb.y - 10.0), id = floor(kp / 0.4), l = kp - id * 0.4, ed = min(l, 0.4 - l);
+          float nf = 1.0 - smoothstep(0.006, 0.022, kpx), tone = nR(vKP.xz / 0.9) * 0.6 + nR(vKP.xz / 0.21) * 0.4;
+          vec3 c = vec3(0.300, 0.135, 0.095) * (0.86 + 0.24 * hR(id + 5.0)) * (0.80 + 0.34 * tone);
+          c *= 1.0 - 0.45 * (1.0 - smoothstep(0.003, 0.003 + kpx, min(ed.x, ed.y))) * min(1.0, 0.010 / kpx);
+          vec2 b = fract(kp / 0.05) - 0.5; float br = length(b) * 0.05;
+          float rim = 1.0 - smoothstep(0.0125, 0.0125 + max(kpx, 0.003), br);
+          c *= mix(1.03, mix(0.86, 1.16, rim), nf);
+          kN = b * 20.0 * 0.9 * nf * smoothstep(0.006, 0.010, br) * (1.0 - smoothstep(0.0125, 0.016, br));
+          diffuseColor.rgb = c * mix(1.0, 0.62, uWet);
+        } else {
           vec2 kp = vKP.xz + vec2(vKP.y * 3.1, -vKP.y * 2.3);
           float ds = max(abs(dFdx(vKerb.x)), abs(dFdy(vKerb.x))), js = abs(fract(vKerb.x + 0.5) - 0.5);
           float tone = nR(kp / 2.7) * 0.5 + nR(kp / 0.6) * 0.5;
@@ -109,6 +142,8 @@ export function makeKerbMaterial(low: { value: number }, wet: { value: number })
         {                                                                       // canto redondeado: cerca de la arista la normal gira a medio camino entre la cara y la tapa
           vec3 up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
           vec3 gx = dFdx(vKP), gy = dFdy(vKP); float kx = dFdx(vKerb.y), ky = dFdy(vKerb.y);
+          vec3 kt = dFdx(vKerb.x) * gx + dFdy(vKerb.x) * gy, kn = gx * kx + gy * ky;
+          if (kN.x != 0.0 || kN.y != 0.0) normal = normalize(normal + (viewMatrix * vec4(normalize(kt + vec3(1e-6)) * kN.x + normalize(kn + vec3(1e-6)) * kN.y, 0.0)).xyz * 0.6);
           float round_ = (1.0 - smoothstep(0.0, 0.028, abs(vKerb.y))) * (1.0 - smoothstep(0.02, 0.08, kpx));
           vec3 outw = vKerb.y > 0.0 ? -normalize((viewMatrix * vec4(gx * kx + gy * ky + vec3(1e-6), 0.0)).xyz) : up;
           normal = normalize(normal + outw * 0.75 * round_);
@@ -118,7 +153,7 @@ export function makeKerbMaterial(low: { value: number }, wet: { value: number })
 }
 
 /** Funciones del sombreador de la acera (usa el plano de calles `uRoadF`). */
-export const WALK_PARS = /* glsl */`${ROAD_PARS}
+export const WALK_PARS = /* glsl */`${ROAD_PARS}${RAMP_PARS}
   float wkB(ivec2 p){ return mod(floor((mod(floor(texelFetch(uRoadF, clamp(p, ivec2(0), ivec2(${ROAD_PX - 1})), 0).a * 255.0 + 0.5), 128.0) + 2.0) / 4.0), 32.0); }
   // dirección del solado: la de la calle, módulo 90° y a saltos de 2,8° (una calle recta partida en varios tramos conserva su cuadrícula). Entre cuatro píxeles gana la más votada: el corte sale limpio, sin escalones.
   float wkDir(vec2 w){ vec2 u = (w - uOB.xy) / uOB.zw * ${ROAD_PX}.0 - 0.5; ivec2 i = ivec2(floor(u)); vec2 f = fract(u);
@@ -132,6 +167,7 @@ export const WALK_PARS = /* glsl */`${ROAD_PARS}
 /** Color de la acera; deja en `wkN` la inclinación del relieve (m/m, en el mundo) y en `wkR` lo que pule. */
 export const WALK_COLOR = /* glsl */`
   vec2 wkN = vec2(0.0); float wkR = 0.0;
+  if (atRamp(vOXZ - uOB.xy)) discard;                                                // hueco de los rebajes: ahí va el plano inclinado
   {
     float px = max(length(dFdx(vOXZ)), length(dFdy(vOXZ)));                          // metros por píxel: lo más fino que eso se funde
     float dir = wkDir(vOXZ); vec2 e1 = vec2(cos(dir), sin(dir)), e2 = vec2(-e1.y, e1.x);

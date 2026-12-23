@@ -41,7 +41,8 @@ import { Signals } from './signals';
 import { Rain } from './rain';
 import { Police, type PoliceEvent } from './police';
 import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
-import { kerbGeometry, makeKerbMaterial, WALK_COLOR, WALK_PARS } from './pavement';
+import { kerbGeometry, kerbSegments, makeKerbMaterial, WALK_COLOR, WALK_PARS } from './pavement';
+import { lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, type Ramp } from './streetworks';
 import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
@@ -631,6 +632,21 @@ export class WorldScene {
       const meshes: THREE.Mesh[] = [];
       gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
       this.sliceStart = performance.now();
+      let kerbs: Float32Array | null = null, ramps: Ramp[] = [];
+      const extra: Extra[] = [], curb = this.walkOn ? meshes.find((m) => m.name === 'Curb') : undefined;
+      if (curb) {                                                                                                         // bordillo, rebajes de los pasos de cebra y alcorques (?walk=0: aceras de antes; ?obra=0: sin rebajes ni alcorques)
+        const x0 = info.tx * TILE, z0 = info.tz * TILE, pause = () => this.yieldIfLong();
+        curb.updateMatrix();
+        kerbs = await kerbSegments(curb.geometry, curb.scale, curb.position, x0, z0, pause);
+        roadF = await roadTexture((col.roads ?? []) as RoadRec[], info.tx, info.tz, pause); lt.textures.push(roadF);
+        if (kerbs && this.worksOn) {
+          const sheet = (names: string[]) => meshes.filter((m) => names.includes(m.name)).map((m) => ({ geo: m.geometry, scale: m.scale, position: m.position }));
+          ramps = await planRamps((col.cross ?? []) as number[][], kerbs, sheet(['Sidewalk']), x0, z0, pause);
+          kerbs = lowerKerb(kerbs, ramps);
+          await pause();
+          extra.push(rampFaces(ramps, kerbs), await pitFaces((col.trees ?? []) as TreeRec[], roadF.image.data as Uint8Array, ramps, sheet(['Sidewalk', 'Mosaic', 'Paseo']), x0, z0, pause));
+        }
+      }
       for (const m of meshes) {                        // la tesela se procesa por mallas y troceada en el tiempo: ningún tramo bloquea el hilo más de unos milisegundos
         const n = m.name;
         if (n === 'Detail') { lt.detail = m; hideShopGlass(m.geometry, m.getWorldScale(new THREE.Vector3()).y); }   // sin el cristal opaco que tapaba los escaparates (teselas generadas antes del arreglo del generador)
@@ -643,7 +659,9 @@ export class WorldScene {
             if (!roadF) { roadF = await roadTexture((col.roads ?? []) as RoadRec[], info.tx, info.tz, () => this.yieldIfLong()); lt.textures.push(roadF); }
             field = roadF;
           }
-          const mat = this.makeOrthoMaterial(n, orthoMix[n] ?? 0, orthoTex, info, field);
+          let rampT: { idx: THREE.DataTexture; data: THREE.DataTexture } | null = null;
+          if (n === 'Sidewalk' && field) { if (ramps.length) { rampT = rampTextures(ramps); lt.textures.push(rampT.idx, rampT.data); } else rampT = this.noRamps ??= rampTextures([]); }
+          const mat = this.makeOrthoMaterial(n, orthoMix[n] ?? 0, orthoTex, info, field, rampT);
           lt.materials.push(mat);
           m.material = mat;
         } else if (n === 'Deck' && this.roadOn) {                                                                     // puentes y rampas: el mismo asfalto que la calle
@@ -651,11 +669,10 @@ export class WorldScene {
           dm.polygonOffset = false;
           lt.materials.push(dm);
           m.material = dm;
-        } else if (n === 'Curb' && this.walkOn) {                                                                     // bordillo de piedra con cara superior
-          m.updateMatrix();
-          const kg = await kerbGeometry(m.geometry, m.scale, m.position, info.tx * TILE, info.tz * TILE, () => this.yieldIfLong());
-          if (kg) { m.geometry.dispose(); m.geometry = kg; m.position.set(info.tx * TILE, 0, info.tz * TILE); m.scale.set(1, 1, 1); }
-          m.material = kg ? this.kerbMat ??= makeKerbMaterial(this.lowU, this.wetU) : this.plainMats[n] ??= new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0 });
+        } else if (n === 'Curb' && kerbs) {                                                                     // bordillo de piedra con cara superior
+          const kg = await kerbGeometry(kerbs, extra, () => this.yieldIfLong());
+          m.geometry.dispose(); m.geometry = kg; m.position.set(info.tx * TILE, 0, info.tz * TILE); m.scale.set(1, 1, 1);
+          m.material = this.kerbMat ??= makeKerbMaterial(this.lowU, this.wetU);
         } else if (n === 'Signs') {
           if (!signTex) { m.visible = false; continue; }
           const sm = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.55, metalness: 0, emissive: new THREE.Color(0xffffff), emissiveMap: signTex, emissiveIntensity: 0.3 });
@@ -1034,7 +1051,7 @@ export class WorldScene {
   }
 
   /** Suelo/calzada/mar: color de vértice mezclado con la ortofoto del PNOA (mapeo plano en x,z). */
-  private makeOrthoMaterial(name: string, mix: number, tex: THREE.Texture | null, info: TileInfo, field: THREE.Texture | null = null): THREE.MeshStandardMaterial {
+  private makeOrthoMaterial(name: string, mix: number, tex: THREE.Texture | null, info: TileInfo, field: THREE.Texture | null = null, ramps: { idx: THREE.Texture; data: THREE.Texture } | null = null): THREE.MeshStandardMaterial {
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       flatShading: true,
@@ -1053,6 +1070,7 @@ export class WorldScene {
       sh.uniforms.uOB = { value: new THREE.Vector4(info.tx * TILE, info.tz * TILE, TILE, TILE) };
       sh.uniforms.uOMix = { value: tex ? mix : 0 };
       if (field) sh.uniforms.uRoadF = { value: field };
+      if (ramps) { sh.uniforms.uRampI = { value: ramps.idx }; sh.uniforms.uRampD = { value: ramps.data }; }
       sh.uniforms.uWet = this.wetU;
       sh.uniforms.uLow = this.lowU;
       sh.uniforms.uSkyRefl = { value: this.skyU.uHorizon.value };
@@ -2158,6 +2176,8 @@ export class WorldScene {
   private noRoadTex: THREE.DataTexture | null = null;
   private readonly walkOn = new URLSearchParams(window.location.search).get('walk') !== '0';
   private kerbMat: THREE.MeshStandardMaterial | null = null;
+  private readonly worksOn = new URLSearchParams(window.location.search).get('obra') !== '0';
+  private noRamps: { idx: THREE.DataTexture; data: THREE.DataTexture } | null = null;
   private roofLean: RoofLean | null = null;
   private readonly roofsOn = new URLSearchParams(window.location.search).get('roofs') !== '0';
   /** Activa o desactiva el MSAA ×4 de los buffers del postproceso (sin tocar ningún shader). */
