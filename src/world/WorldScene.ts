@@ -43,6 +43,7 @@ import { Police, type PoliceEvent } from './police';
 import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
 import { kerbGeometry, kerbSegments, makeKerbMaterial, WALK_COLOR, WALK_PARS } from './pavement';
 import { lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, type Ramp } from './streetworks';
+import { FAR_LAYER, FAR_TREES, FarShadow } from './farshadow';
 import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
@@ -358,6 +359,7 @@ export class WorldScene {
     sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF; sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF; sc.near = 1; sc.far = 400;
     this.key.shadow.bias = -0.0004;
     this.scene.add(this.key, this.key.target);
+    if (!lowPower) { this.far = FarShadow.create(this.scene); this.farQuality(0); }                                           // sombras lejanas de edificios y árboles, vistas desde arriba (?sombra=0: solo las de cerca)
     this.hemi = new THREE.HemisphereLight(spec.hemiSkyColor, spec.hemiGroundColor, spec.hemiIntensity * LK);
     this.rim = new THREE.DirectionalLight(spec.rimColor, spec.rimIntensity * LK);
     this.scene.add(this.hemi, this.rim);
@@ -754,8 +756,10 @@ export class WorldScene {
         pend.push({ o, key, tris: ((g.index ? g.index.count : g.attributes.position.count) / 3) * inst, p: prio(mm.name) });
       });
       if (!first) { pend.sort((a, b) => a.p - b.p); for (const it of pend) { it.o.visible = false; it.o.userData.pend = true; this.revealQueue.push(it); } }
+      if (this.far) lt.group.traverse((o) => { if (o.castShadow && !(o as THREE.InstancedMesh).isInstancedMesh) o.layers.enable(FAR_LAYER); });   // los árboles, por distancia, en updateLod
       this.scene.add(lt.group);
       this.tiles.set(key, lt);
+      this.far?.touch();
       if (!this.shadowsOn) this.applyShadowFlags(lt.group);
       this.updateLod(this.carX, this.carZ);                       // aplica ya el nivel de detalle a la tesela recién cargada
       this.streets.set(key, (col.streets ?? []) as [string, number[][]][]);
@@ -1948,7 +1952,7 @@ export class WorldScene {
 
   setAtmosphere(mode: AtmosphereMode) {
     this.mode = mode;
-    const spec = ATMOSPHERE_SPECS[mode];
+    const base = ATMOSPHERE_SPECS[mode], spec = this.raining && base.overcast ? { ...base, ...base.overcast } : base;
     this.key.color.setHex(spec.keyColor);
     const dim = this.raining ? 0.5 : 1;                                   // con lluvia el cielo está cubierto: menos sol directo
     this.key.intensity = spec.keyIntensity * LK * dim;
@@ -2198,12 +2202,17 @@ export class WorldScene {
     if (this.aero) this.aero.uniforms.uAo.value = this.aoPref === 1 ? (q < 3 ? 1 : 0) : 0;
     const ss = q === 0 && this.hiEnd ? 4096 : 2048;                                                  // mapa de sombras: 4096 solo en calidad 0 con tarjeta dedicada
     if (this.key.shadow.mapSize.x !== ss) { this.key.shadow.mapSize.set(ss, ss); this.key.shadow.map?.dispose(); this.key.shadow.map = null; }
+    this.farQuality(q);
     this.shadowsOn = q < 4;                                                                           // 4: sin sombras del sol (se apagan los emisores, sin tocar los programas: no hay recompilación)
     this.applyShadowFlags(this.scene);
     this.lodTick = 0;                                                                                 // recalcula ya el nivel de detalle por distancia
   }
 
   private shadowsOn = true;
+  private far: FarShadow | null = null;
+  /** Hasta dónde llegan las sombras lejanas: 800 m con tarjeta dedicada, 560 m en las demás; por debajo de la calidad 2, apagadas. */
+  private farQuality(q: number) { const big = q === 0 && this.hiEnd; this.far?.configure(q < 3 && this.farOn, big ? 4096 : 2048, big ? 800 : 560); }
+  private readonly farOn = new URLSearchParams(window.location.search).get('sombra') !== '0';
   private hiEnd = false;
   private aoPref = -1;
   /** 1 en los niveles de calidad bajos (≥3): los shaders omiten detalle fino (grietas del asfalto, relieve de fachadas). Es un uniform: no recompila nada. 0 = calidad completa, idéntica a la de siempre. */
@@ -2242,7 +2251,7 @@ export class WorldScene {
     // lo de las teselas que rodean al coche va primero: con la cola en orden de llegada, un atasco de teselas lejanas dejaba el suelo y los edificios de donde estás ocultos (todo el cielo azul)
     const ctx = Math.floor(this.carX / TILE), ctz = Math.floor(this.carZ / TILE);
     const near = (k: string) => { const [a, b] = k.split('_').map(Number); return Math.abs(a - ctx) <= 1 && Math.abs(b - ctz) <= 1; };
-    const reveal = (it: { o: THREE.Object3D; tris: number }) => { it.o.userData.pend = false; it.o.visible = true; budget -= it.tris; };
+    const reveal = (it: { o: THREE.Object3D; tris: number }) => { it.o.userData.pend = false; it.o.visible = true; budget -= it.tris; if (it.o.castShadow) this.far?.touch(); };
     if (q.length > 1 && near(q[0].key) === false) {
       for (let i = 0; i < q.length && budget > 0;) {
         const it = q[i];
@@ -2275,7 +2284,7 @@ export class WorldScene {
         const dL = Math.hypot(L.cx - px, L.cz - pz) - L.r;                                              // distancia del coche a este trozo de árboles
         const near = L.near ? dL < rNear : dL < rNear * 0.72;                                           // histéresis
         if (near !== L.near || !('init' in L)) { L.near = near; (L as LodSet & { init?: boolean }).init = true; L.ims.forEach((im, i) => { im.geometry = near ? L.hi[i] : L.lo[i]; }); }
-        const vis = dL < Rv; L.ims.forEach((im) => { im.visible = !im.userData.pend && vis; });         // lejos del todo: ni se dibujan
+        const vis = dL < Rv, far = dL < FAR_TREES; L.ims.forEach((im) => { im.visible = !im.userData.pend && vis; if (far && im.castShadow) im.layers.enable(FAR_LAYER); else im.layers.disable(FAR_LAYER); });         // lejos del todo: ni se dibujan
       }
       if (lt.lampChunks) {                                                                            // farolas: en calidad 0–2 se ven todas; en las bajas, solo las cercanas (la niebla/distancia las hace invisibles de todos modos)
         const Rl = [1600, 1600, 1400, 900, 650, 450, 350][this.quality];
@@ -2393,8 +2402,10 @@ export class WorldScene {
 
     // sombra y luz siguen al coche; con calidad alta y fps de sobra, el mapa se actualiza un fotograma sí y otro no (la luz solo se mueve en los que se redibuja, para que no haya desfase)
     const shUpd = !(this.quality <= 2 && dt < 0.022 && (++this.shadowTick & 1));
-    this.renderer.shadowMap.needsUpdate = shUpd;
     const kp = ATMOSPHERE_SPECS[this.mode].keyPosition;
+    const farUpd = !!this.far?.update(p.x, heightAt(p.x, p.z), p.z, kp[0] * 6, Math.abs(kp[1]) * 6 + 40, kp[2] * 6, dt, !shUpd, !!H || this.preset === 'aerial');
+    this.key.shadow.autoUpdate = false; if (shUpd) this.key.shadow.needsUpdate = true;                // cada mapa se redibuja por su cuenta
+    this.renderer.shadowMap.needsUpdate = shUpd || farUpd;
     // el cuadro de sombras se adelanta hacia donde mira la cámara (más sombra útil por delante) y se ajusta a la rejilla de texels de la luz, para que no tiemble al avanzar
     this.camera.getWorldDirection(this.tmpDir); this.tmpDir.y = 0;
     const dl = this.tmpDir.length() || 1;
