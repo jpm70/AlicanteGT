@@ -3,7 +3,8 @@
  * indexados en celdas de 30 m. Lógica pura (la altura del terreno llega como dato) para poder probarla sin escena.
  */
 
-export interface DeckSeg { tile: string; ax: number; az: number; ao: number; bx: number; bz: number; bo: number; hw: number }
+/** `ay`, `by`: cota real del tablero en cada extremo (terreno bajo su EJE + altura). El tablero es plano a lo ancho: en una ladera, terreno bajo el coche + altura lo hundía por un lado y lo dejaba flotando por el otro. */
+export interface DeckSeg { tile: string; ax: number; az: number; ao: number; bx: number; bz: number; bo: number; hw: number; ay: number; by: number }
 /** Tablero tal como viene en la tesela: ancho y polilínea [x, z, altura sobre el terreno]. */
 export interface DeckLine { w: number; p: [number, number, number][] }
 
@@ -17,6 +18,9 @@ export const PARAPET_OUT = 0.5;
 /** Medio ancho del coche para los pretiles (como en `clampPush`). */
 const CAR_HALF = 1.05;
 
+/** Cota del tablero en la fracción t del tramo; sin cotas propias (pruebas), terreno `base` + altura. */
+const topY = (sg: DeckSeg, t: number, base: number) => (Number.isNaN(sg.ay) ? base + sg.ao + (sg.bo - sg.ao) * t : sg.ay + (sg.by - sg.ay) * t);
+
 export class DeckIndex {
   readonly cells = new Map<string, DeckSeg[]>();
 
@@ -24,14 +28,15 @@ export class DeckIndex {
     return this.cells.get(`${Math.floor(x / DECK_CELL)},${Math.floor(z / DECK_CELL)}`);
   }
 
-  register(key: string, decks: DeckLine[]) {
+  /** `hf`: cota del terreno. */
+  register(key: string, decks: DeckLine[], hf?: (x: number, z: number) => number) {
     const C = DECK_CELL;
     for (const d of decks) {
       if (d.w <= 5 && d.p.some((q) => q[2] < -0.5)) continue;   // rampas de garaje/parking: el coche no baja por ellas
       if (d.w <= 3.5) continue;                                 // pasarelas y pasos peatonales: el coche no sube por sus rampas (chocaba con sus pilares)
       for (let i = 0; i < d.p.length - 1; i++) {
         const [ax, az, ao] = d.p[i], [bx, bz, bo] = d.p[i + 1];
-        const seg: DeckSeg = { tile: key, ax, az, ao, bx, bz, bo, hw: d.w / 2 + 0.3 };
+        const seg: DeckSeg = { tile: key, ax, az, ao, bx, bz, bo, hw: d.w / 2 + 0.3, ay: hf ? hf(ax, az) + ao : NaN, by: hf ? hf(bx, bz) + bo : NaN };
         const x0 = Math.floor((Math.min(ax, bx) - seg.hw) / C), x1 = Math.floor((Math.max(ax, bx) + seg.hw) / C);
         const z0 = Math.floor((Math.min(az, bz) - seg.hw) / C), z1 = Math.floor((Math.max(az, bz) + seg.hw) / C);
         for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
@@ -59,6 +64,18 @@ export class DeckIndex {
       if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw) continue;
       const o = sg.ao + (sg.bo - sg.ao) * t;
       if (o < -0.4 && o > -OPEN_LIMIT) return true;
+    }
+    return false;
+  }
+
+  /** ¿Es un sitio por el que no se puede andar? El hueco de una trinchera o la parte baja de una rampa de puente (la gente va a ras de calle: salía hundida en ella). */
+  noWalk(x: number, z: number): boolean {
+    if (this.openCut(x, z)) return true;
+    for (const sg of this.at(x, z) ?? []) {
+      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz, t = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+      if (!(t >= 0 && t <= 1) || Math.abs((x - sg.ax) * dz - (z - sg.az) * dx) / Math.sqrt(l2) > sg.hw) continue;
+      const o = sg.ao + (sg.bo - sg.ao) * t;
+      if (o > 0.1 && o < 2.6) return true;
     }
     return false;
   }
@@ -96,7 +113,8 @@ export class DeckIndex {
       if (dist > sg.hw) continue;
       const o = sg.ao + (sg.bo - sg.ao) * t;
       if (snap && o < -1.0) continue;        // al aparecer/reiniciar nunca dentro de un túnel: se queda en la calle de arriba
-      if (!snap && fromAbove && o < 0) {
+      const cand = topY(sg, t, base);
+      if (!snap && fromAbove && o < 0 && !riding(sg, px, pz, ref)) {
         if (dist > sg.hw - 0.7) continue;                                           // con medio coche fuera de la calzada de la rampa, sigue por la calle
         if (o < -MOUTH) {
           if (!(o > -1.5) || tr < 0 || tr > 1 || Number.isNaN(px)) continue;          // (los remates de un tramo no valen: su cota es la del vértice)
@@ -105,7 +123,6 @@ export class DeckIndex {
           if (!(qd <= sg.hw - 0.7 && qo > o + 0.05)) continue;                         // venía por los carriles de la rampa y desde más arriba (la boca)
         }
       }
-      const cand = base + o;
       // al teletransportar se prefiere la vía del corredor (túnel o puente); conduciendo, solo la que está a una altura alcanzable
       const dd = snap ? Math.abs(o) : Math.abs(cand - ref);
       const inside = tr >= 0 && tr <= 1;
@@ -139,7 +156,7 @@ export class DeckIndex {
       if (tr < 0 || tr > 1) continue;
       const o = sg.ao + (sg.bo - sg.ao) * tr, depth = -o;
       if (depth < MOUTH || depth >= OPEN_LIMIT) continue;
-      if (carY < base + o + 0.6) continue;                                          // va dentro de la trinchera, por la rampa: ahí retienen sus muros (clampPush)
+      if (carY < topY(sg, tr, base) + 0.6) continue;                                          // va dentro de la trinchera, por la rampa: ahí retienen sus muros (clampPush)
       if (carY > base + 1.0) continue;                                              // va por un puente que pasa por encima (Av. Pintor Pérez Gil sobre el paso inferior de Fotógrafo Francisco Cano): el pretil es de la calle, no del tablero
       const px = sg.ax + dx * tr, pz = sg.az + dz * tr, L = Math.sqrt(l2);
       let vx = x - px, vz = z - pz, d = Math.hypot(vx, vz);
@@ -159,7 +176,7 @@ export class DeckIndex {
   }
 
   /** Altura del tablero (m sobre el terreno) para un vehículo de tráfico que va por (x,z) en la dirección (fx,fz): solo si circula POR el tablero (paralelo y dentro de su ancho), no por la calle que pasa por debajo. */
-  trafficOff(x: number, z: number, fx: number, fz: number): number {
+  trafficOff(x: number, z: number, fx: number, fz: number, base = 0): number {
     const arr = this.at(x, z);
     if (!arr) return 0;
     let cap = 0;                                                  // remate (más allá del extremo de un tramo): solo si ningún tramo lo cubre por dentro (ver groundY)
@@ -172,8 +189,9 @@ export class DeckIndex {
       if (o < 0.15) continue;
       if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw - 1.0) continue;
       if (Math.abs((dx * fx + dz * fz) / Math.sqrt(l2)) < 0.8) continue;
-      if (tr >= 0 && tr <= 1) return o + 0.04;
-      if (!cap) cap = o + 0.04;
+      const off = topY(sg, t, base) - base + 0.04;
+      if (tr >= 0 && tr <= 1) return off;
+      if (!cap) cap = off;
     }
     return cap;
   }
@@ -194,7 +212,7 @@ export class DeckIndex {
       if (l2 < 1e-6) continue;
       const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / l2));
       if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw) continue;
-      h0 = Math.min(h0, Math.abs(base + sg.ao + (sg.bo - sg.ao) * t - carY));
+      h0 = Math.min(h0, Math.abs(topY(sg, t, base) - carY));
     }
     // fuera de la huella de todos los tableros y a ras de calle: va por la calle de al lado, no por el tablero (junto a la boca norte de la Av. de Dénia la rampa
     // del otro sentido, a 5 m y a −0,9 m, lo «atrapaba» y lo devolvía 2,6 m hacia ella en cada fotograma: el coche se quedaba clavado). Si va a la cota
@@ -205,7 +223,7 @@ export class DeckIndex {
       if (l2 < 1e-6) continue;
       const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / l2));
       const o = sg.ao + (sg.bo - sg.ao) * t;
-      const dh = Math.abs(base + o - carY);
+      const dh = Math.abs(topY(sg, t, base) - carY);
       if (dh > 1.2) continue;                                                        // no va sobre este tablero
       const vx = x - (sg.ax + dx * t), vz = z - (sg.az + dz * t), d = Math.hypot(vx, vz);
       if (d <= sg.hw - 0.3 - 1.05 && dh <= h0 + 0.3) return null;                    // dentro del ancho útil de su tablero (en las curvas cuenta el más cercano, no el primero)
@@ -216,6 +234,13 @@ export class DeckIndex {
     const maxL = best.hw - 0.3 - 1.05;
     return { push: best.d - maxL, nx: best.vx / best.d, nz: best.vz / best.d };
   }
+}
+
+/** ¿Iba ya el coche por este tramo de rampa? (dentro de sus carriles y a su cota): entonces sigue por él aunque el terreno de al lado quede más bajo que la rampa. */
+function riding(sg: DeckSeg, px: number, pz: number, ref: number): boolean {
+  if (Number.isNaN(sg.ay) || Number.isNaN(px)) return false;
+  const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz, t = ((px - sg.ax) * dx + (pz - sg.az) * dz) / l2;
+  return Math.abs((px - sg.ax) * dz - (pz - sg.az) * dx) / Math.sqrt(l2) <= sg.hw - 0.7 && Math.abs(sg.ay + (sg.by - sg.ay) * t - ref) < 0.08;
 }
 
 /** Fracción del eje de una vía (muestreado cada metro) que va sobre un tablero, alineada con él: ≥ 60 % → la vía es el propio puente o rampa. */

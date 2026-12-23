@@ -146,6 +146,7 @@ describe('openCut: hueco de las trincheras abiertas (peatones)', () => {
   test('en el tramo cubierto (−6 m) el suelo sigue encima', () => expect(d.openCut(80, 0)).toBe(false));
   test('en la boca, a ras de suelo, no', () => expect(d.openCut(1, 0)).toBe(false));
   test('junto a la trinchera, en la acera, no', () => expect(d.openCut(20, 6)).toBe(false));
+  test('por la parte baja de la rampa de un puente no se anda; por debajo del puente, sí', () => { expect(d.noWalk(8, 300)).toBe(true); expect(d.noWalk(80, 300)).toBe(false); expect(d.noWalk(8, 306)).toBe(false); expect(d.noWalk(20, 0)).toBe(true); });
   test('sobre un puente no es hueco', () => expect(d.openCut(80, 300)).toBe(false));
 });
 
