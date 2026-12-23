@@ -39,7 +39,8 @@ export function routeKey(c: Pick<RaceConfig, 'start' | 'dest'>): string | null {
   return c.dest ? `${c.start.n}→${c.dest.n}` : null;
 }
 
-export type Phase = 'menu' | 'countdown' | 'racing' | 'free' | 'finished';
+/** 'photo': modo foto, con la partida parada (vuelve a 'racing' o a 'free'). */
+export type Phase = 'menu' | 'countdown' | 'racing' | 'free' | 'finished' | 'photo';
 
 /** Viajar de golpe a un lugar (mapa, «Lugares» o puntos de salida): no vale en carrera ni con una misión en marcha, porque se llegaba a la meta o se cobraba sin conducir. Devuelve el motivo, o null si se puede. */
 export function travelBlocked(phase: Phase, mission: boolean): string | null {
@@ -48,8 +49,8 @@ export function travelBlocked(phase: Phase, mission: boolean): string | null {
   return null;
 }
 
-/** Reiniciar (R / Back del mando): ni en la cuenta atrás ni con el menú abierto, que movía el coche de sitio. */
-export function canReset(phase: Phase): boolean { return phase !== 'countdown' && phase !== 'menu'; }
+/** Reiniciar (R / Back del mando): ni en la cuenta atrás ni con el menú abierto, que movía el coche de sitio, ni en el modo foto. */
+export function canReset(phase: Phase): boolean { return phase !== 'countdown' && phase !== 'menu' && phase !== 'photo'; }
 
 const BEST_KEY = 'alicantegt.best.v1';
 const MENU_KEY = 'alicantegt.menu.v1';

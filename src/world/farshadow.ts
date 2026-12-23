@@ -14,6 +14,7 @@ const DIST = 900;                    // m de la luz al centro del cuadro: caben 
 const DEPTH = 1900;
 const MOVE = 100;                    // m que se aleja el coche antes de redibujar
 const WAIT = 0.4;                    // s entre dos redibujados mientras van apareciendo edificios
+const TURN = 1 - Math.cos(0.4 * Math.PI / 180), SWEEP = 1 - Math.cos(1.5 * Math.PI / 180);   // el sol se mueve: con 0,4° se redibuja cuando toque; con 1,5° (al cambiar de ambiente), ya
 
 /** Esquina de la rejilla de texels de la luz a la que se ajusta el centro del cuadro, para que las sombras no tiemblen al redibujar. (dx,dy,dz) es la dirección unitaria hacia el sol. */
 export function snapToTexel(x: number, z: number, dx: number, dy: number, dz: number, texel: number): [number, number] {
@@ -115,9 +116,9 @@ export class FarShadow {
     if (!this.on || !use) { if (this.light.shadow.intensity) { this.light.shadow.intensity = 0; this.dirty = true; this.wait = 0; } return false; }
     this.wait -= dt;
     const l = Math.hypot(kx, ky, kz) || 1, dx = kx / l, dy = ky / l, dz = kz / l, d = this.dir;
-    const turned = Math.abs(d.x - dx) + Math.abs(d.y - dy) + Math.abs(d.z - dz) > 1e-4;
+    const off = 1 - (d.x * dx + d.y * dy + d.z * dz), turned = off > SWEEP;
     const moved = Math.hypot(x - this.x, z - this.z) > MOVE;
-    if (!turned && !moved && !this.dirty) return false;
+    if (off < TURN && !moved && !this.dirty) return false;
     if (!turned && (this.wait > 0 || (!free && this.wait > -0.1))) return false;       // mejor en un fotograma sin el otro mapa; si no llega ninguno, se hace igual
     const s = this.light.shadow, [sx, sz] = snapToTexel(x, z, dx, dy, dz, (2 * this.half) / s.mapSize.x);
     this.light.position.set(sx + dx * DIST, y + dy * DIST, sz + dz * DIST);

@@ -15,13 +15,18 @@ const MARK_UP = 0.05;
 /** Hasta esta altura (m) sobre el tablero se quita la calle; en las trincheras abiertas de los túneles, toda la que haya encima (como el hueco de tools/world_decks.py). */
 export const CUT_TOP = 1.8;
 /** ¿Va abierto, sin techo, este tramo de túnel? */
-const open = (ao: number, bo: number) => Math.min(ao, bo) < -0.05 && Math.min(ao, bo) > -OPEN_LIMIT - 0.01;
+const open = (d: DeckLine, i: number) => { const h = (k: number) => d.o0?.[k] ?? d.p[k][2], o = Math.min(h(i), h(i + 1)); return o < -0.05 && o > -OPEN_LIMIT - 0.01; };      // con las alturas con las que se dibujó
 /** Metros de calzada antes de cada extremo del tablero en los que no puede haber acera, y margen a cada lado (el bordillo de verdad va por el borde del carril). */
 const APRON = 2.5, APRON_IN = 0.5;
 const CELL = 8;
+/** Lo que va por detrás del muro de una trinchera la tapa que cierra sus rendijas (endSkirts). */
+const BEHIND = 0.12;
 
 /** ¿El coche circula por él? (ni pasarelas peatonales ni rampas de garaje: el mismo criterio que DeckIndex.register) */
 export const drivable = (d: DeckLine) => d.w > 3.5 && !(d.w <= 5 && d.p.some((q) => q[2] < -0.5));
+
+/** Normal (−tz, tx) del eje en cada punto, la que usa la malla para los dos bordes (tools/world_decks.py): entre el punto de antes y el de después. */
+const normals = (P: DeckLine['p']) => P.map((_, i) => { const a = P[Math.max(i - 1, 0)], b = P[Math.min(i + 1, P.length - 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; });
 
 /** Tramo de tablero: cuatro lados (nx·x + nz·z + c ≥ 0 dentro) y la cota de su superficie, y = gx·x + gz·z + g0. `ox`, `oz`, `o0`: lo mismo con su altura sobre el terreno. */
 interface Prism { n: Float64Array; gx: number; gz: number; g0: number; ox: number; oz: number; o0: number; x0: number; x1: number; z0: number; z1: number; apron: boolean; open: boolean }
@@ -37,8 +42,7 @@ export class DeckCutter {
   constructor(decks: DeckLine[], hf: (x: number, z: number) => number, x0: number, z0: number, x1: number, z1: number, inset = 0) {
     for (const d of decks) {
       if (!drivable(d) || (inset && !d.p.some((q) => q[2] > 0.5))) continue;
-      const P = d.p, n = P.length;
-      const nor = P.map((_, i) => { const a = P[Math.max(i - 1, 0)], b = P[Math.min(i + 1, n - 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; });
+      const P = d.p, n = P.length, nor = normals(P);
       // tramos del tablero y, delante de cada extremo a ras de calle, uno más sobre la calzada (i = −1 y n − 1)
       const ext = (e: number[], f: number[]) => { const l = Math.hypot(e[0] - f[0], e[1] - f[1]) || 1, A = inset ? 6 : APRON; return [e[0] + ((e[0] - f[0]) / l) * A, e[1] + ((e[1] - f[1]) / l) * A, e[2]]; };
       for (let i = -1; i < n; i++) {
@@ -49,7 +53,7 @@ export class DeckCutter {
         const na = nor[Math.max(i, 0)], nb = nor[Math.min(i + 1, n - 1)], h = d.w / 2 - (inset || (apron ? APRON_IN : 0));
         const q = [[ax - na[0] * h, az - na[1] * h], [bx - nb[0] * h, bz - nb[1] * h], [bx + nb[0] * h, bz + nb[1] * h], [ax + na[0] * h, az + na[1] * h]];
         const X = q.map((v) => v[0]), Z = q.map((v) => v[1]);
-        const p: Prism = { n: new Float64Array(12), gx: 0, gz: 0, g0: 0, ox: 0, oz: 0, o0: 0, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z), apron: apron && !inset, open: !apron && open(ao, bo) };
+        const p: Prism = { n: new Float64Array(12), gx: 0, gz: 0, g0: 0, ox: 0, oz: 0, o0: 0, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z), apron: apron && !inset, open: !apron && open(d, i) };
         if (p.x1 < x0 || p.x0 > x1 || p.z1 < z0 || p.z0 > z1) continue;
         const cx = (X[0] + X[1] + X[2] + X[3]) / 4, cz = (Z[0] + Z[1] + Z[2] + Z[3]) / 4;
         for (let k = 0; k < 4; k++) {
@@ -194,14 +198,20 @@ export function endSkirts(decks: DeckLine[], like: THREE.BufferGeometry, hf: (x:
       }
     }
   }
-  // laterales de las trincheras: el muro llega a la cota de la calle en el eje, y en una cuesta de lado la calle del borde queda más alta: por ahí se veía el cielo
-  for (const d of decks) if (drivable(d)) for (let i = 0; i < d.p.length - 1; i++) {
-    const [ax, az, ao] = d.p[i], [bx, bz, bo] = d.p[i + 1], L = Math.hypot(bx - ax, bz - az);
-    if (L < 0.01 || !open(ao, bo)) continue;
-    for (const s of [d.w / 2 + 0.06, -d.w / 2 - 0.06]) {
-      const e = [[ax, az, ao], [bx, bz, bo]].map(([x, z, o]) => { const X = x - ((bz - az) / L) * s, Z = z + ((bx - ax) / L) * s, y = hf(x, z) + o, g = hf(X, Z); return [[X - x0, Math.min(y, g) - 0.05, Z - z0], [X - x0, Math.max(y + 0.02, g + 0.005), Z - z0]]; });
-      const [A, D] = e[0], [B, C] = e[1];
-      P.push(...A, ...B, ...C, ...A, ...C, ...D, ...A, ...C, ...B, ...A, ...D, ...C);
+  // laterales de las trincheras: el muro llega a la cota de la calle en el eje, y en una cuesta de lado la calle del borde queda más alta: por ahí se veía el cielo. En el tramo cubierto
+  // basta con tapar la rendija entre el asfalto y el muro, que van en mallas distintas y no casan al centímetro. Van paralelos al muro y por detrás: `p` está redondeado a 10 cm
+  for (const d of decks) if (drivable(d) && d.p.some((q) => q[2] < -0.05)) {
+    const nor = normals(d.p);
+    for (const side of [1, -1]) {
+      const e = d.p.map(([x, z, o], k) => {
+        const h = d.w / 2 + BEHIND, c = d.edges?.find((q) => q.k === k && q.side === side), X = c ? c.x + c.mx * h : x + nor[k][0] * side * h, Z = c ? c.z + c.mz * h : z + nor[k][1] * side * h;
+        return { X: X - x0, Z: Z - z0, y: hf(x, z) + o, g: hf(X, Z) };
+      });
+      for (let i = 0; i < e.length - 1; i++) {
+        if (Math.min(d.p[i][2], d.p[i + 1][2]) > -0.05) continue;
+        const roof = !open(d, i), [[A, D], [B, C]] = [e[i], e[i + 1]].map(({ X, Z, y, g }) => [[X, Math.min(y, g) - 0.3, Z], [X, roof ? y + 0.25 : Math.max(y + 0.02, g + 0.005), Z]]);
+        P.push(...A, ...B, ...C, ...A, ...C, ...D, ...A, ...C, ...B, ...A, ...D, ...C);
+      }
     }
   }
   for (let i = 0; i < paved.length; i += 6) {

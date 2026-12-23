@@ -223,8 +223,6 @@ export interface AtmosphereLightingSpec {
   underglowStrength: number;
   /** Contact shadow darkness */
   shadowOpacity: number;
-  /** Con lluvia (cielo cubierto), estas luces en lugar de las de arriba. */
-  overcast?: Pick<AtmosphereLightingSpec, 'keyColor' | 'keyIntensity' | 'hemiIntensity' | 'rimIntensity'>;
 }
 
 export const ATMOSPHERE_SPECS: Record<AtmosphereMode, AtmosphereLightingSpec> = {
@@ -278,7 +276,6 @@ export const ATMOSPHERE_SPECS: Record<AtmosphereMode, AtmosphereLightingSpec> = 
     headlightStrength: 0.08,
     underglowStrength: 0.0,
     shadowOpacity: 0.52,
-    overcast: { keyColor: 0xfff8eb, keyIntensity: 2.85, hemiIntensity: 1.55, rimIntensity: 0.7 },
   },
 };
 

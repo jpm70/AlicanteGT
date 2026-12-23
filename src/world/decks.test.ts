@@ -150,6 +150,15 @@ describe('openCut: hueco de las trincheras abiertas (peatones)', () => {
   test('sobre un puente no es hueco', () => expect(d.openCut(80, 300)).toBe(false));
 });
 
+describe('betweenWalls: por dónde cabe la cámara del modo foto dentro de un túnel', () => {
+  const d = new DeckIndex();
+  d.register('t', [{ w: 8, p: TUNNEL }, { w: 8, p: TUNNEL.map(([x, z, o]) => [x, z + 8.4, o] as [number, number, number]) }, { w: 8, p: BRIDGE.map(([x, z, o]) => [x, z + 300, o] as [number, number, number]) }]);
+  test('entre los muros sí, cubierto o en la rampa', () => { expect(d.betweenWalls(80, 0)).toBe(true); expect(d.betweenWalls(80, 3.5, 0.25)).toBe(true); expect(d.betweenWalls(20, -3)).toBe(true); });
+  test('el muro empieza a medio ancho, y se le puede pedir holgura', () => { expect(d.betweenWalls(80, -4.1)).toBe(false); expect(d.betweenWalls(80, -3.9)).toBe(true); expect(d.betweenWalls(80, -3.9, 0.25)).toBe(false); });
+  test('entre dos túneles gemelos hay pared aunque estén casi pegados', () => expect(d.betweenWalls(80, 4.2)).toBe(false));
+  test('un puente no tiene muros', () => expect(d.betweenWalls(80, 300)).toBe(false));
+});
+
 describe('túneles: el coche de la calle no cae a la trinchera y el del túnel no salta a la calle', () => {
   const d = idx({ w: 10, p: TUNNEL });                        // baja al 15 %: −0,3 m a 2 m de la boca, −3 m a 20 m, cubierto (−5,6) a 37,3 m
   test('entrando de lado a la trinchera desde la calle, sigue a ras de suelo', () => {

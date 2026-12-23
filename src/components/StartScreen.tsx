@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Camera, Car, ChevronDown, Compass, Flag, House, MapPin, Moon, Play, Search, Sun, Sunset, Timer, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { Camera, Car, ChevronDown, Clock, Compass, Flag, House, MapPin, Moon, Play, Search, Sun, Sunset, Timer, Users, Volume2, VolumeX, X } from 'lucide-react';
 import { ALICANTE_LANDMARKS, CAR_MODELS, CAR_PAINT_PRESETS, TUNE_UPGRADES, type TuneKind } from '../game/constants';
 import { loadAddresses, searchAddresses, type Street } from '../game/addresses';
 import { bearingTo, distM, formatDist, formatTime, loadBest, routeKey, startBearing } from '../game/race';
@@ -291,6 +291,9 @@ export function StartScreen({ config, onChange, places, onStart, ready, onResume
                   <Icon className="h-3.5 w-3.5" /> {label}
                 </button>
               ))}
+              <button type="button" onClick={() => set({ clock: !config.clock })} className={`${chip(!!config.clock)} flex items-center gap-1.5`} aria-pressed={!!config.clock} title="24 horas en 24 minutos. Se puede cambiar conduciendo con la tecla 4">
+                <Clock className="h-3.5 w-3.5" /> El día avanza solo {config.clock ? 'sí' : 'no'}
+              </button>
             </div>
           </Section>
 
@@ -324,7 +327,7 @@ export function StartScreen({ config, onChange, places, onStart, ready, onResume
             🎯 <b>Misiones</b> (taxi, reparto, contrarreloj y huida): ya dentro del juego, pulsa <b>J</b> o el botón «Misiones» de arriba a la derecha. Solo en conducción libre, sin meta.
           </p>
           <p className="text-[10px] leading-relaxed text-slate-400">
-            WASD o flechas: conducir · Espacio: freno de mano y derrape · C: cámara · M: mapa · L: lugares · J: misiones · R: reiniciar · Esc: volver a este menú
+            WASD o flechas: conducir · Espacio: freno de mano y derrape · C: cámara · M: mapa · L: lugares · J: misiones · O: modo foto · R: reiniciar · Esc: volver a este menú
           </p>
         </div>
       </div>

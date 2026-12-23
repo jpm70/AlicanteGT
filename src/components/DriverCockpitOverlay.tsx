@@ -89,6 +89,21 @@ const Dial: React.FC<DialProps> = ({ cx, cy, r, max, majorStep, minorStep, label
   );
 };
 
+const MIRROR_SKY: Record<AtmosphereMode, string> = {
+  night: 'linear-gradient(180deg, #060b1a 0%, #15254a 56%, #0c1220 58%, #070b14 100%)',
+  sunset: 'linear-gradient(180deg, #2b3564 0%, #d47b59 58%, #262934 60%, #171a22 100%)',
+  day: 'linear-gradient(180deg, #5ba9e6 0%, #d3ebfa 56%, #3f4754 58%, #2a303a 100%)',
+};
+const GLARE: Record<AtmosphereMode, string> = {
+  night: 'linear-gradient(118deg, rgba(100,180,255,0.05) 0%, transparent 48%, rgba(8,14,28,0.14) 100%)',
+  sunset: 'linear-gradient(118deg, rgba(255,196,142,0.08) 0%, rgba(255,255,255,0.02) 28%, transparent 52%, rgba(40,48,88,0.06) 100%)',
+  day: 'linear-gradient(118deg, rgba(255,255,255,0.1) 0%, rgba(215,236,255,0.03) 26%, transparent 50%, rgba(15,23,42,0.04) 100%)',
+};
+/** Un fondo por ambiente, superpuestos: al cambiar la hora se funden en vez de saltar. */
+const Blend: React.FC<{ mode: AtmosphereMode; css: Record<AtmosphereMode, string> }> = ({ mode, css }) => (
+  <>{(Object.keys(css) as AtmosphereMode[]).map((k) => <div key={k} className="absolute inset-0 transition-opacity duration-1000" style={{ background: css[k], opacity: k === mode ? 1 : 0 }} />)}</>
+);
+
 /**
  * Cockpit en primera persona de un GT, en tres capas para que solo se repinte lo que se mueve:
  *  1. salpicadero estático (capó, cuero con costuras, cuadro, consola, salidas de aire, pantalla),
@@ -166,23 +181,11 @@ export const DriverCockpitOverlay: React.FC<DriverCockpitOverlayProps> = ({
 
   const night = atmosphere === 'night';
   const headingRounded = String(Math.round(telemetry.headingDeg) % 360).padStart(3, '0');
-  const mirrorSky =
-    atmosphere === 'sunset'
-      ? 'linear-gradient(180deg, #2b3564 0%, #d47b59 58%, #262934 60%, #171a22 100%)'
-      : night
-        ? 'linear-gradient(180deg, #060b1a 0%, #15254a 56%, #0c1220 58%, #070b14 100%)'
-        : 'linear-gradient(180deg, #5ba9e6 0%, #d3ebfa 56%, #3f4754 58%, #2a303a 100%)';
-  const glare =
-    atmosphere === 'sunset'
-      ? 'linear-gradient(118deg, rgba(255,196,142,0.08) 0%, rgba(255,255,255,0.02) 28%, transparent 52%, rgba(40,48,88,0.06) 100%)'
-      : night
-        ? 'linear-gradient(118deg, rgba(100,180,255,0.05) 0%, transparent 48%, rgba(8,14,28,0.14) 100%)'
-        : 'linear-gradient(118deg, rgba(255,255,255,0.1) 0%, rgba(215,236,255,0.03) 26%, transparent 50%, rgba(15,23,42,0.04) 100%)';
   const backlight = night ? 1 : 0.55;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-[5] overflow-hidden select-none" style={warm ? { zIndex: 60, opacity: 0.001 } : undefined} aria-hidden="true">
-      <div className="absolute inset-0" style={{ background: glare }} />
+      <Blend mode={atmosphere} css={GLARE} />
 
       {/* Montantes A y borde del techo */}
       <svg viewBox="0 0 1440 900" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
@@ -206,7 +209,8 @@ export const DriverCockpitOverlay: React.FC<DriverCockpitOverlayProps> = ({
       {/* Retrovisor interior */}
       <div className="absolute left-1/2 top-3 flex -translate-x-1/2 flex-col items-center">
         <div className="h-3 w-3.5 rounded-b-sm border-x border-white/10 bg-[#0b0f18]" />
-        <div className="relative flex h-12 w-52 items-center justify-between overflow-hidden rounded-[14px] border-2 border-[#181f2e] px-4 shadow-2xl sm:h-14 sm:w-60" style={{ background: mirrorSky }}>
+        <div className="relative flex h-12 w-52 items-center justify-between overflow-hidden rounded-[14px] border-2 border-[#181f2e] px-4 shadow-2xl sm:h-14 sm:w-60">
+          <Blend mode={atmosphere} css={MIRROR_SKY} />
           <div className="absolute inset-0 opacity-30" style={{ background: 'linear-gradient(125deg, rgba(255,255,255,0.45) 0%, transparent 42%)' }} />
           <span className="relative font-telemetry text-xs font-semibold text-white/90">{headingRounded}°</span>
           <span className="relative font-telemetry text-lg font-bold text-white drop-shadow">{Math.round(telemetry.speedKmh)}<span className="ml-1 text-[10px] font-medium text-white/75">km/h</span></span>

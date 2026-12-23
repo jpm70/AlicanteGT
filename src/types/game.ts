@@ -129,6 +129,8 @@ export interface HudTelemetry {
   damage: number;
   /** Altura sobre el terreno (m), solo en el helicóptero */
   altM?: number;
+  /** Hora del juego («19:40»), solo cuando el día avanza solo */
+  hour?: string;
 }
 
 /** Un sitio elegible como salida o meta. `b` = rumbo por defecto de salida (si lo tiene). */
@@ -146,6 +148,8 @@ export interface RaceConfig {
   /** Modelo del coche: 'gt' (deportivo) o uno de calle (ver CAR_MODELS) */
   modelId?: string;
   atmosphere: AtmosphereMode;
+  /** El día avanza solo durante la partida */
+  clock?: boolean;
   traffic: boolean;
   audio: boolean;
 }

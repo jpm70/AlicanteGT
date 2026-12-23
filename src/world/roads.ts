@@ -114,7 +114,7 @@ export const ROAD_PARS = /* glsl */`${NOISE}
 export const ROAD_COLOR = /* glsl */`
   float rdGloss = 0.0;
   float pn = vn(vOXZ / 9.0) * 0.65 + vn(vOXZ / 3.1) * 0.35;                         // con el ruido de siempre: los charcos no cambian de sitio
-  float pud = smoothstep(0.50, 0.60, pn);                                            // charcos: manchas de unos metros repartidas por la calzada
+  float pud = smoothstep(0.50 - 0.07 * uMirror, 0.60 - 0.05 * uMirror, pn);          // charcos: manchas de unos metros repartidas por la calzada; lloviendo con reflejos, algo mayores (igual que puddleAt en wet.ts)
   {
     float px = max(length(dFdx(vOXZ)), length(dFdy(vOXZ)));                          // metros que ocupa un píxel: el detalle más fino que eso se funde (no parpadea)
     vec3 rf = texture2D(uRoadF, (vOXZ - uOB.xy) / uOB.zw).rgb;
@@ -176,7 +176,7 @@ export const ROAD_COLOR = /* glsl */`
       }
     }
     if (max(vColor.r, max(vColor.g, vColor.b)) > 0.09) c = vColor.rgb;                 // hormigón claro de las pasarelas: conserva su color
-    diffuseColor.rgb = c * mix(1.0, 0.5, uWet * (0.3 + 0.7 * pud));                   // el asfalto mojado se oscurece
+    diffuseColor.rgb = c * mix(1.0, 0.5, uWet * mix(0.3 + 0.7 * pud, 0.8 + 0.2 * pud, uMirror));   // el asfalto mojado se oscurece
   }`;
 
 /** Plano vacío para los tableros de puentes y rampas: usan el sombreador de la calzada (así no hay otro programa que compilar en marcha), sin rodadas ni parches. */

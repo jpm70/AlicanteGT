@@ -50,6 +50,16 @@ export class EngineAudioSynth {
     return this.enabled;
   }
 
+  /** Para y reanuda todo el sonido con la partida (modo foto): baja el volumen un instante antes, para que no chasquee. */
+  public pause(on: boolean): void {
+    const c = this.ctx, g = this.masterGain;
+    if (!c || !g) return;
+    window.clearTimeout(this.pauseTimer);
+    if (on) { g.gain.setTargetAtTime(0, c.currentTime, 0.03); this.pauseTimer = window.setTimeout(() => void c.suspend(), 180); }
+    else { void c.resume(); if (this.enabled) g.gain.setTargetAtTime(0.24, c.currentTime, 0.08); }
+  }
+  private pauseTimer = 0;
+
   private ensureInitialized(): void {
     if (this.ctx) return;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;

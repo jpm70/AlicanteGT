@@ -1,3 +1,4 @@
+import { fixDecks } from './deckfix';
 import { levelDecks } from './decklevel';
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -117,11 +118,11 @@ describe('cota real del tablero en una ladera', () => {
 
 describe('todos los puentes y túneles de la ciudad, con el relieve de verdad', () => {
   setDem(JSON.parse(readFileSync('public/world/dem.json', 'utf8')));
-  const decks = levelDecks(JSON.parse(readFileSync('public/world/decks.json', 'utf8')) as DeckLine[], heightAt);
+  const decks = fixDecks(levelDecks(JSON.parse(readFileSync('public/world/decks.json', 'utf8')) as DeckLine[], heightAt), heightAt);
   const d = new DeckIndex(); d.register('t', decks, heightAt);
 
   test('el coche los recorre enteros, en los dos sentidos y por tres carriles, a la altura del asfalto y sin saltos', () => {
-    const bad: string[] = [], known = [9, 26];           // la horquilla de un túnel y dos rampas que en los datos se atraviesan (Palacio de Congresos)
+    const bad: string[] = [];
     decks.forEach((dk, n) => {
       for (const dir of [1, -1]) for (const lane of [-0.25, 0, 0.25]) {
         const P = dir > 0 ? dk.p : [...dk.p].reverse();
@@ -138,7 +139,7 @@ describe('todos los puentes y túneles de la ciudad, con el relieve de verdad', 
             if (Math.abs(ny - want) > worst) { worst = Math.abs(ny - want); at = i; }
           }
         }
-        if ((worst > 0.15 || jump > 0.3) && !known.includes(n)) bad.push(`#${n} (${dk.p[0].slice(0, 2)}) sentido ${dir} carril ${lane}: ${worst.toFixed(2)} m en el tramo ${at}/${P.length} o=${P[at][2]}, salto ${jump.toFixed(2)}`);
+        if (worst > 0.15 || jump > 0.3) bad.push(`#${n} (${dk.p[0].slice(0, 2)}) sentido ${dir} carril ${lane}: ${worst.toFixed(2)} m en el tramo ${at}/${P.length} o=${P[at][2]}, salto ${jump.toFixed(2)}`);
       }
     });
     expect(bad).toEqual([]);

@@ -24,3 +24,4 @@
 }
 
 @keyframes radarFlash { 0% { opacity: 0.95; } 15% { opacity: 0.9; } 100% { opacity: 0; } }
+@keyframes photoFocus { 0% { opacity: 0; scale: 1.5; } 18% { opacity: 1; scale: 1; } 70% { opacity: 1; } 100% { opacity: 0; scale: 1; } }

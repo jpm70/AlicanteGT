@@ -3,6 +3,7 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  Clock,
   MapPin,
   Moon,
   RotateCcw,
@@ -24,7 +25,11 @@ import type {
 
 interface RacingHudProps {
   telemetry: HudTelemetry;
-  atmosphere: AtmosphereMode;
+  /** El ambiente elegido (null: ninguno, el día avanza solo) y el que se ve ahora */
+  atmosphere: AtmosphereMode | null;
+  ambient: AtmosphereMode;
+  clockOn: boolean;
+  onToggleClock: () => void;
   onAtmosphereChange: (mode: AtmosphereMode) => void;
   paint: CarPaintPreset;
   onPaintChange: (paint: CarPaintPreset) => void;
@@ -69,6 +74,9 @@ const ATMOSPHERE_OPTIONS: Array<{
 export const RacingHud: React.FC<RacingHudProps> = ({
   telemetry,
   atmosphere,
+  ambient,
+  clockOn,
+  onToggleClock,
   onAtmosphereChange,
   paint,
   onPaintChange,
@@ -103,7 +111,7 @@ export const RacingHud: React.FC<RacingHudProps> = ({
   const activeLandmark =
     ALICANTE_LANDMARKS.find((l) => l.id === currentLandmarkId) ?? ALICANTE_LANDMARKS[0];
 
-  const isLightDay = atmosphere === 'day';
+  const isLightDay = ambient === 'day';
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-4 sm:p-5">
@@ -294,6 +302,18 @@ export const RacingHud: React.FC<RacingHudProps> = ({
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={onToggleClock}
+                aria-pressed={clockOn}
+                title="El día avanza solo: 24 horas en 24 minutos (4)"
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                  clockOn ? 'bg-emerald-400 text-slate-950 font-semibold' : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                {clockOn && telemetry.hour ? <span className="font-telemetry">{telemetry.hour}</span> : <span>Auto</span>}
+              </button>
             </div>
 
             {/* 3. Paint Swatches & Practical Driving Actions */}
@@ -388,7 +408,7 @@ export const RacingHud: React.FC<RacingHudProps> = ({
           {/* Discreet Single-Line Keyboard Reference */}
           <div className="mt-2.5 hidden items-center justify-between border-t border-white/8 pt-2 text-[11px] text-slate-400 sm:flex">
             <span>{heli ? 'W/S: Adelante/atrás · A/D: Girar · Espacio: Subir · Mayús: Bajar · G: Volver al coche' : 'WASD o Flechas: Conducir · Espacio: Freno de mano y derrape · G: Helicóptero'}</span>
-            <span>C: Cámara · 1 / 2 / 3: Ambiente · R: Reiniciar · T: Tráfico · L: Lugares · J: Misiones · M: Mapa · H: Ocultar HUD</span>
+            <span>C: Cámara · 1 / 2 / 3: Ambiente · 4: El día avanza solo · R: Reiniciar · T: Tráfico · L: Lugares · J: Misiones · M: Mapa · O: Foto · H: Ocultar HUD</span>
           </div>
         </div>
       </div>

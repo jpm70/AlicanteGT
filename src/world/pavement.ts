@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { NOISE, ROAD_PARS, ROAD_PX } from './roads';
 import { type Extra, KERB_UP, KERB_W, RAMP_PARS } from './streetworks';
+import { mirrorAlpha } from './wet';
 
 /** Lo que se hunde el bordillo en la calzada (m). */
 const KERB_DOWN = 0.25;                                                 // hundido de sobra: con 5 cm, en algunas cuestas se veía el cielo por debajo
@@ -151,6 +152,7 @@ export function makeKerbMaterial(low: { value: number }, wet: { value: number })
           vec3 outw = vKerb.y > 0.0 ? -normalize((viewMatrix * vec4(gx * kx + gy * ky + vec3(1e-6), 0.0)).xyz) : up;
           normal = normalize(normal + outw * 0.75 * round_);
         }`);
+    mirrorAlpha(sh, 'vKerb.y > 15.0 ? 0.0 : 0.38');                                                                       // la tierra de los alcorques no refleja
   };
   return mat;
 }
@@ -169,7 +171,7 @@ export const WALK_PARS = /* glsl */`${ROAD_PARS}${RAMP_PARS}
 
 /** Color de la acera; deja en `wkN` la inclinación del relieve (m/m, en el mundo) y en `wkR` lo que pule. */
 export const WALK_COLOR = /* glsl */`
-  vec2 wkN = vec2(0.0); float wkR = 0.0;
+  vec2 wkN = vec2(0.0); float wkR = 0.0, wkM = 0.40;
   if (atRamp(vOXZ - uOB.xy)) discard;                                                // hueco de los rebajes: ahí va el plano inclinado
   {
     float px = max(length(dFdx(vOXZ)), length(dFdy(vOXZ)));                          // metros por píxel: lo más fino que eso se funde

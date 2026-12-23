@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { VehicleLib, type VariantId } from './world/vehicles';
 import { createSportsCar } from './scene/createSportsCar';
+import { daylight, HOUR } from './world/daytime';
 import { CAR_PAINT_PRESETS } from './game/constants';
 import { buildPedGeometry, patchPedMaterial, randomLook } from './world/pedlook';
 
@@ -49,7 +50,7 @@ if (peds) {                                                               // ?v=
   geo.setAttribute('aLook', new THREE.InstancedBufferAttribute(aL, 4)); geo.setAttribute('aMisc', new THREE.InstancedBufferAttribute(aM, 4));
   im.castShadow = true; im.frustumCulled = false; scene.add(im);
 } else if ((variant as string) === 'player') {                                   // ?v=player: el coche del jugador (su morro mira a -z: se gira para que mire a +z como los del tráfico)
-  const rig = createSportsCar(CAR_PAINT_PRESETS[0], night ? 'night' : 'day');
+  const rig = createSportsCar(CAR_PAINT_PRESETS[0], daylight(HOUR[night ? 'night' : 'day']));
   rig.root.rotation.y = Math.PI; scene.add(rig.root);
   if (q.get('dmg') || q.get('dirt')) {                                                      // &dmg=0.8: coche con ese nivel de daño (0-1)
     rig.updateFromState({ throttleK: 0, speedKmh: 0, speedMps: 0, steerAngleRad: 0, wheelSpinRad: 0, bodyPitchRad: 0, bodyRollRad: 0, brakeIntensity: 0, driftIntensity: 0, driftSlipRad: 0, damage: Number(q.get('dmg') ?? 0), dirt: Number(q.get('dirt') ?? 0), dmgZ: (q.get('z') ?? (q.get('dmg') ?? '0') + ',0,0,0').split(',').map(Number) } as never, 0.016);
