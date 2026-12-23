@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { drivable } from './deckcut';
-import type { DeckLine } from './decks';
+import type { DeckEdge, DeckLine } from './decks';
 
 /**
  * Puentes de doble calzada: cada sentido es una vía aparte, con su propia rampa, y muchas veces se pisan. El pretil de uno quedaba en medio del carril del otro y
@@ -78,30 +78,51 @@ export function levelDecks(decks: DeckLine[], hf: Hf): DeckLine[] {
   return decks.map((d, i) => (twins.has(i) ? { w: d.w, p: d.p.map((q, k) => [q[0], q[1], Y[i][k] - hf(q[0], q[1])] as [number, number, number]), o0: d.p.map((q) => q[2]) } : d));
 }
 
-/** Pasa a las alturas nuevas los vértices de la malla `Deck` o `Struct` de la tesela (tools/world_decks.py los pone en el corte de cada punto del eje). Devuelve cuántos mueve. */
+/** Medias medidas del pilar de un puente (caja de 1,7 × 1,5 m de tools/world_decks.py). */
+const PILLAR = [0.85, 0.75];
+
+/**
+ * Pasa a las alturas nuevas los vértices de la malla `Deck` o `Struct` de la tesela (tools/world_decks.py los pone en el corte de cada punto del eje), con los pilares, y
+ * lleva a su sitio los bordes corregidos (`edges`). Devuelve cuántos mueve.
+ */
 export async function shiftDecks(geo: THREE.BufferGeometry, scale: { x: number; y: number; z: number }, offset: { x: number; y: number; z: number }, decks: DeckLine[], hf: Hf, pause?: Pause): Promise<number> {
-  const C = 8, cells = new Map<number, { x: number; z: number; tx: number; tz: number; h: number; y: number; dy: number }[]>();
+  const C = 8, cells = new Map<number, { x: number; z: number; tx: number; tz: number; h: number; y: number; dy: number; o: number; edges: DeckEdge[]; pillar: DeckLine['pillar'] }[]>();
   for (const d of decks) if (d.o0) d.p.forEach((q, k) => {
     const dy = q[2] - d.o0![k];
     const a = d.p[Math.max(0, k - 1)], b = d.p[Math.min(d.p.length - 1, k + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const e = { x: q[0], z: q[1], tx: (b[0] - a[0]) / L, tz: (b[1] - a[1]) / L, h: d.w / 2, y: hf(q[0], q[1]) + d.o0![k], dy }, r = e.h + 0.3;
+    const e = { x: q[0], z: q[1], tx: (b[0] - a[0]) / L, tz: (b[1] - a[1]) / L, h: d.w / 2, y: hf(q[0], q[1]) + d.o0![k], dy, o: d.o0![k], edges: d.edges?.filter((c) => c.k === k) ?? [],
+      pillar: d.pillar && Math.hypot(d.pillar.x - q[0], d.pillar.z - q[1]) < 0.1 ? d.pillar : undefined }, r = Math.max(e.h, 1.2) + 0.3;
     for (let i = Math.floor((e.x - r) / C); i <= Math.floor((e.x + r) / C); i++) for (let j = Math.floor((e.z - r) / C); j <= Math.floor((e.z + r) / C); j++) { const key = i * 100003 + j, arr = cells.get(key); if (arr) arr.push(e); else cells.set(key, [e]); }
   });
   if (!cells.size) return 0;
-  const pos = geo.attributes.position, P = new Float32Array(pos.count * 3);
+  const pos = geo.attributes.position, P = new Float32Array(pos.count * 3), floor = new Set<number>();
   let n = 0;
   for (let v = 0; v < pos.count; v++) {
     if (pause && v % 1024 === 1023) await pause();
     P[v * 3] = pos.getX(v); P[v * 3 + 1] = pos.getY(v); P[v * 3 + 2] = pos.getZ(v);
     const x = P[v * 3] * scale.x + offset.x, y = P[v * 3 + 1] * scale.y + offset.y, z = P[v * 3 + 2] * scale.z + offset.z;
-    let best = 0.3, dy = 0;
+    let best = 0.3, dx = 0, dy = 0, dz = 0, asphalt = false;
     for (const e of cells.get(Math.floor(x / C) * 100003 + Math.floor(z / C)) ?? []) {
-      const along = Math.abs((x - e.x) * e.tx + (z - e.z) * e.tz), lat = Math.abs(Math.abs((x - e.x) * e.tz - (z - e.z) * e.tx) - e.h), up = y - e.y;
-      const err = along + Math.max(0, lat - 0.16) + Math.min(Math.abs(up - 0.04), Math.abs(up - 0.95), Math.abs(up + 0.9));      // asfalto, remate del pretil y cara de abajo
-      if (err < best) { best = err; dy = e.dy; }
+      const along = (x - e.x) * e.tx + (z - e.z) * e.tz, across = (z - e.z) * e.tx - (x - e.x) * e.tz, up = y - e.y;
+      if (Math.abs(Math.abs(along) - PILLAR[0]) + Math.abs(Math.abs(across) - PILLAR[1]) < 0.25 && up < -0.8 && up > -e.o - 0.4) {      // pilar: la cabeza sigue al tablero
+        const p = e.pillar, top = up > -1;
+        best = 0; dx = p ? p.tx - x + (x - e.x) * p.size : 0; dz = p ? p.tz - z + (z - e.z) * p.size : 0; dy = top ? e.dy : p ? hf(p.tx, p.tz) - 0.3 - y : 0;
+        break;
+      }
+      const c = e.edges.find((q) => q.side * across > 0), deck = Math.min(Math.abs(up - 0.04), Math.abs(up - 0.95), Math.abs(up + 0.9)), wall = c && e.o < 0 ? Math.min(Math.abs(up + e.o), Math.abs(up + e.o + 0.45)) : 9;      // asfalto, remate del pretil y cara de abajo; o lo alto del muro
+      const err = Math.abs(along) + Math.max(0, Math.abs(Math.abs(across) - e.h) - 0.16) + Math.min(deck, wall);
+      if (err < best) { best = err; asphalt = !!c && Math.abs(up - 0.04) < 0.2; dx = c ? c.x + c.mx * Math.abs(across) - x : 0; dz = c ? c.z + c.mz * Math.abs(across) - z : 0; dy = deck <= wall ? e.dy : 0; }
     }
-    if (dy) { P[v * 3 + 1] += dy / scale.y; n++; }
+    if (asphalt) floor.add(v);
+    if (dx || dy || dz) { P[v * 3] += dx / scale.x; P[v * 3 + 1] += dy / scale.y; P[v * 3 + 2] += dz / scale.z; n++; }
   }
-  if (n) geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  if (floor.size && geo.index) {                                             // el asfalto que quedaba del revés en el pliegue de la curva no se dibujaba
+    const ix = geo.index.array, nor = geo.attributes.normal;
+    for (let t = 0; t < ix.length; t += 3) {
+      const [a, b, c] = [ix[t] * 3, ix[t + 1] * 3, ix[t + 2] * 3], up = (P[b + 2] - P[a + 2]) * (P[c] - P[a]) - (P[b] - P[a]) * (P[c + 2] - P[a + 2]), flat = Math.max(P[a + 1], P[b + 1], P[c + 1]) - Math.min(P[a + 1], P[b + 1], P[c + 1]);
+      if (up < 0 && flat * scale.y < 0.5 && [0, 1, 2].some((i) => floor.has(ix[t + i]))) { [ix[t + 1], ix[t + 2]] = [ix[t + 2], ix[t + 1]]; if (nor) for (let i = 0; i < 3; i++) nor.setXYZ(ix[t + i], 0, 1, 0); }
+    }
+  }
+  if (n) { geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.computeBoundingBox(); geo.computeBoundingSphere(); }
   return n;
 }

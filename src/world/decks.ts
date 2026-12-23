@@ -5,8 +5,17 @@
 
 /** `ay`, `by`: cota real del tablero en cada extremo (terreno bajo su EJE + altura). El tablero es plano a lo ancho: en una ladera, terreno bajo el coche + altura lo hundía por un lado y lo dejaba flotando por el otro. `ta`, `tb`: dirección del eje en cada extremo (ver along). `twin`: puente de doble calzada, sin pretil donde pisa al otro sentido (decklevel.ts). */
 export interface DeckSeg { tile: string; ax: number; az: number; ao: number; bx: number; bz: number; bo: number; hw: number; ay: number; by: number; tax: number; taz: number; tbx: number; tbz: number; twin: DeckLine | null }
+export interface DeckEdge { k: number; side: 1 | -1; x: number; z: number; mx: number; mz: number }
 /** Tablero tal como viene en la tesela: ancho y polilínea [x, z, altura sobre el terreno]. */
-export interface DeckLine { w: number; p: [number, number, number][]; /** alturas con las que se dibujó la tesela, si decklevel.ts las ha cambiado */ o0?: number[] }
+export interface DeckLine {
+  w: number; p: [number, number, number][];
+  /** alturas con las que se dibujó la tesela, si decklevel.ts o deckfix.ts las han cambiado */
+  o0?: number[];
+  /** bordes que no van en la perpendicular al eje: en el punto `k`, el del lado `side` (sobre la normal (−tz, tx)) queda en (x + mx·h, z + mz·h) a h m del eje */
+  edges?: DeckEdge[];
+  /** pilar que hay que llevar de (x, z) a (tx, tz), con `size` veces su grosor */
+  pillar?: { x: number; z: number; tx: number; tz: number; size: number };
+}
 
 export const DECK_CELL = 30;
 /** Profundidad (m) a partir de la cual el túnel va cubierto (como `OPEN_LIMIT` de tools/world_decks.py). */
