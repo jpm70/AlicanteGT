@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DeckIndex, type DeckLine, wayOnDeck } from './decks';
+import { DeckIndex, type DeckLine, rampYield, wayOnDeck } from './decks';
 
 /** Índice con unos tableros de prueba (todos en la tesela «t»). */
 function idx(...decks: DeckLine[]): DeckIndex {
@@ -201,5 +201,29 @@ describe('trenchPush: el coche que cruza por un puente sobre una trinchera', () 
   });
   test('a ras de calle, junto a la trinchera, el pretil sigue', () => {
     expect(d.trenchPush(3, -8, 0, 0)).not.toBeNull();
+  });
+});
+
+describe('rampAside: la calle de servicio que se incorpora al pie de la rampa', () => {
+  const d = idx({ w: 8, p: [[0, 0, 0], [40, 0, 4], [80, 0, 6], [120, 0, 6]] });                      // medio ancho 4,3
+  const at = (x: number, z: number, fx = 1, fz = 0) => d.rampAside(x, z, fx, fz);
+  test('el coche que iría por dentro de la rampa pasa por su costado, por el lado del que venía', () => {
+    expect(2 + at(20, 2)!.dz).toBeCloseTo(5.35, 5); expect(-2 + at(20, -2, -1, 0)!.dz).toBeCloseTo(-5.35, 5); expect(at(20, 2)!.dx).toBeCloseTo(0, 6);
+  });
+  test('al pie no se mueve, y entre medias no da saltos', () => {
+    expect(at(0.5, 2)).toBeNull();
+    let prev = 2;
+    for (let x = 0.25; x <= 30; x += 0.25) { const z = 2 + (at(x, 2)?.dz ?? 0); expect(Math.abs(z - prev)).toBeLessThan(0.3); prev = z; }
+  });
+  test('no toca a quien ya va por fuera, cruza por debajo o pasa bajo la parte alta', () => {
+    expect(at(20, 6)).toBeNull(); expect(at(20, 2, 0, 1)).toBeNull(); expect(at(100, 2)).toBeNull();
+  });
+  test('al incorporarse cede el paso a quien baja por el puente, y solo a él', () => {
+    const r = at(20, 2, -1, 0)!, y = (px: number, pz: number, v = 20, hx = -1) => rampYield(r, 20, 5.35, px, pz, hx, 0, v);
+    expect(r.down).toBe(true); expect(y(50, 0)).toBe(true);
+    expect(y(50, 5.35)).toBe(false);                                              // viene detrás por la misma calle
+    expect(y(10, 0)).toBe(false); expect(y(50, 0, 1)).toBe(false); expect(y(150, 0)).toBe(false);      // ya pasó, está parado, está lejos
+    const up = at(20, 2)!; expect(up.down).toBe(false); expect(rampYield(up, 20, 5.35, 50, 0, -1, 0, 20)).toBe(false);
+    const foot = at(3, 2, -1, 0)!; expect(rampYield(foot, 3, 3, 30, 0, -1, 0, 20)).toBe(false);          // ya está entrando: no se queda en medio
   });
 });

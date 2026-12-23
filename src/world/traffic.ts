@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { heightAt, toLatLng, toLocal } from './geo';
-import { wayOnDeck } from './decks';
+import { type RampAside, rampYield, wayOnDeck } from './decks';
 
 /** Altura extra (m) de un tablero de puente/rampa bajo (x,z) para un vehículo que circula en la dirección (fx,fz); la rellena la escena. 0 = a ras de terreno. */
-export const deckHook: { off: (x: number, z: number, fx: number, fz: number) => number } = { off: () => 0 };
+export const deckHook: { off: (x: number, z: number, fx: number, fz: number) => number; aside: (x: number, z: number, fx: number, fz: number) => RampAside | null } = { off: () => 0, aside: () => null };
 import type { CarState } from '../types/game';
 import type { Signals } from './signals';
 import { buildSignCells, CELL_CITY, PLATE0, PLATES } from './busSigns';
@@ -24,6 +24,8 @@ interface Agent {
   rx: number; rz: number; ry: number; rinit: boolean;
   /** motos: inclinación lateral dibujada (rad) y rumbo del fotograma anterior (para la velocidad de giro) */
   lean?: number; pry?: number;
+  /** desvío por el costado de la rampa de un puente (ver decks.rampAside) */
+  ramp?: RampAside | null;
   /** orden de prioridad en los cruces: el de menor número pasa primero (así nunca se bloquean dos coches entre sí) */
   uid: number;
   /** cuánto lleva esperando por una prioridad (si pasa de ~9 s, deja de ceder: nunca se atasca para siempre) */
@@ -376,6 +378,9 @@ export class Traffic {
     a.fx = dx; a.fz = dz;
     a.x = ax + (bx - ax) * t - dz * a.lane;
     a.z = az + (bz - az) * t + dx * a.lane;
+    const p = this.onDeck(w) ? null : deckHook.aside(a.x, a.z, dx, dz);              // por el costado de la rampa del puente, no por dentro
+    a.ramp = p;
+    if (p) { a.x += p.dx; a.z += p.dz; }
   }
 
   private laneFor(w: Way): number {
@@ -522,6 +527,7 @@ export class Traffic {
         const stop = a.len / 2 + 2.2;
         if (along > 0 && along < reach + 3 && Math.abs(rx * -a.fz + rz * a.fx) < 1.7) target = Math.min(target, along < stop ? 0 : Math.max(0, (along - stop) * 0.8));
       }
+      if (a.ramp && rampYield(a.ramp, a.x, a.z, px, pz, hx, hz, playerSpeed)) target = 0;             // se incorpora al pie del puente: primero pasa quien baja
       // semáforo del cruce al que llega: rojo = para antes de la línea; ámbar = para si le da tiempo
       if (this.signals && toEnd < 26) {
         const end = a.dir > 0 ? a.way.pts[a.way.pts.length - 1] : a.way.pts[0];
