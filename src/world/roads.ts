@@ -54,15 +54,46 @@ export async function roadField(roads: RoadRec[], tx: number, tz: number, pause?
   return out;
 }
 
+/**
+ * Extiende la dirección de las calles (canal A del plano) a todo lo que no es calle, tomando la de la calle más cercana:
+ * así las baldosas de aceras y plazas siguen a su calle. Los otros canales no cambian (R = G = 0 sigue siendo «sin calle»).
+ */
+export async function spreadAngles(f: Uint8Array, px: number, pause?: () => Promise<void>): Promise<void> {
+  const D = new Uint16Array(px * px).fill(60000);
+  for (let p = 0; p < D.length; p++) if (f[p * 4 + 1]) D[p] = 0;
+  // transformada de distancia en dos pasadas (recto = 5, diagonal = 7)
+  for (const s of [1, -1]) {
+    for (let r = 0; r < px; r++) {
+      if (pause && r % 64 === 63) await pause();
+      const j = s > 0 ? r : px - 1 - r;
+      for (let c = 0; c < px; c++) {
+        const i = s > 0 ? c : px - 1 - c, p = j * px + i;
+        let d = D[p], from = -1;
+        if (d === 0) continue;
+        const bx = s > 0 ? i > 0 : i < px - 1, fx = s > 0 ? i < px - 1 : i > 0, up = p - s * px;
+        if (bx && D[p - s] + 5 < d) { d = D[p - s] + 5; from = p - s; }
+        if (r > 0) {
+          if (D[up] + 5 < d) { d = D[up] + 5; from = up; }
+          if (bx && D[up - s] + 7 < d) { d = D[up - s] + 7; from = up - s; }
+          if (fx && D[up + s] + 7 < d) { d = D[up + s] + 7; from = up + s; }
+        }
+        if (from >= 0) { D[p] = d; f[p * 4 + 3] = f[from * 4 + 3]; }
+      }
+    }
+  }
+}
+
 export async function roadTexture(roads: RoadRec[], tx: number, tz: number, pause: () => Promise<void>): Promise<THREE.DataTexture> {
-  const t = new THREE.DataTexture(await roadField(roads, tx, tz, pause), ROAD_PX, ROAD_PX);
+  const f = await roadField(roads, tx, tz, pause);
+  await spreadAngles(f, ROAD_PX, pause);
+  const t = new THREE.DataTexture(f, ROAD_PX, ROAD_PX);
   t.magFilter = t.minFilter = THREE.LinearFilter;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   t.needsUpdate = true;
   return t;
 }
 
-const NOISE = /* glsl */`
+export const NOISE = /* glsl */`
   // azar sin senos: con coordenadas de kilómetros, el de senos pierde precisión y dibuja una trama
   float hR(vec2 p){ vec3 q = fract(vec3(mod(p, 1021.0).xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float nR(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);

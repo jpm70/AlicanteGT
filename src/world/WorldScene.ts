@@ -41,6 +41,7 @@ import { Signals } from './signals';
 import { Rain } from './rain';
 import { Police, type PoliceEvent } from './police';
 import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
+import { kerbGeometry, makeKerbMaterial, WALK_COLOR, WALK_PARS } from './pavement';
 import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
@@ -626,6 +627,7 @@ export class WorldScene {
         lt.textures.push(ortho);
       }
       const orthoMix: Record<string, number> = { Ground: 0.92, Road: 0, Sidewalk: 0, Park: 0.8, Water: 0, Sand: 0 };   // agua y arena: color propio; la ortofoto solo aporta detalle (en su sombreado)
+      let roadF: THREE.DataTexture | null = null;
       const meshes: THREE.Mesh[] = [];
       gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
       this.sliceStart = performance.now();
@@ -637,7 +639,10 @@ export class WorldScene {
         m.castShadow = n === 'Walls' || n === 'Roofs' || n === 'Castle' || n === 'Landmark' || n === 'Struct';
         if ((orthoTex && n in orthoMix) || n === 'Road' || n === 'Sidewalk' || n === 'Water' || n === 'Sand') {
           let field: THREE.DataTexture | null = null;
-          if (n === 'Road' && this.roadOn) { field = await roadTexture((col.roads ?? []) as RoadRec[], info.tx, info.tz, () => this.yieldIfLong()); lt.textures.push(field); }   // plano de calles: rodadas, parches y tapas (?road=0: asfalto anterior)
+          if ((n === 'Road' && this.roadOn) || (n === 'Sidewalk' && this.walkOn)) {                                   // plano de calles: rodadas, parches y tapas; en la acera, la dirección del solado (?road=0, ?walk=0: como antes)
+            if (!roadF) { roadF = await roadTexture((col.roads ?? []) as RoadRec[], info.tx, info.tz, () => this.yieldIfLong()); lt.textures.push(roadF); }
+            field = roadF;
+          }
           const mat = this.makeOrthoMaterial(n, orthoMix[n] ?? 0, orthoTex, info, field);
           lt.materials.push(mat);
           m.material = mat;
@@ -646,6 +651,11 @@ export class WorldScene {
           dm.polygonOffset = false;
           lt.materials.push(dm);
           m.material = dm;
+        } else if (n === 'Curb' && this.walkOn) {                                                                     // bordillo de piedra con cara superior
+          m.updateMatrix();
+          const kg = await kerbGeometry(m.geometry, m.scale, m.position, info.tx * TILE, info.tz * TILE, () => this.yieldIfLong());
+          if (kg) { m.geometry.dispose(); m.geometry = kg; m.position.set(info.tx * TILE, 0, info.tz * TILE); m.scale.set(1, 1, 1); }
+          m.material = kg ? this.kerbMat ??= makeKerbMaterial(this.lowU, this.wetU) : this.plainMats[n] ??= new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0 });
         } else if (n === 'Signs') {
           if (!signTex) { m.visible = false; continue; }
           const sm = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.55, metalness: 0, emissive: new THREE.Color(0xffffff), emissiveMap: signTex, emissiveIntensity: 0.3 });
@@ -1071,7 +1081,7 @@ export class WorldScene {
             for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(float(x), float(y)); vec2 o = vec2(hs(i + g), hs(i + g + 19.3)); vec2 r = g + o - f; float d = dot(r, r);
               if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
             return sqrt(d2) - sqrt(d1); }
-          ${field ? ROAD_PARS : ''}`)
+          ${field ? (kind === 2 ? WALK_PARS : ROAD_PARS) : ''}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 ouv = (vOXZ - uOB.xy) / uOB.zw;
           if (uOMix > 0.0 && ouv.x > 0.0 && ouv.x < 1.0 && ouv.y > 0.0 && ouv.y < 1.0) {
@@ -1134,7 +1144,7 @@ export class WorldScene {
             rock *= 0.9 + 0.2 * n1 + 0.08 * (vn(vOXZ * 0.35 + vWP.y * 0.3) - 0.5);
             diffuseColor.rgb = mix(diffuseColor.rgb, rock, steep * 0.92);
           }` : ''}
-          ${field ? ROAD_COLOR : kind === 1 ? `float g1 = hs(floor(vOXZ * 6.0)); float g2 = hs(floor(vOXZ * 0.8));
+          ${field && kind === 1 ? ROAD_COLOR : kind === 1 ? `float g1 = hs(floor(vOXZ * 6.0)); float g2 = hs(floor(vOXZ * 0.8));
           diffuseColor.rgb *= 0.9 + 0.13 * g1 + 0.07 * g2;
           float pn = vn(vOXZ / 9.0) * 0.65 + vn(vOXZ / 3.1) * 0.35;
           float pud = smoothstep(0.50, 0.60, pn);                                          // charcos: manchas de unos metros repartidas por la calzada
@@ -1153,7 +1163,7 @@ export class WorldScene {
               diffuseColor.rgb *= 1.0 + (hs(floor(vOXZ * 38.0)) - 0.5) * 0.24 * nearF;           // grano del árido
             }
           }` : ''}
-          ${kind === 2 ? `{
+          ${field && kind === 2 ? WALK_COLOR : kind === 2 ? `{
             float dd = length(vViewPosition);
             float vr = hs(floor(vOXZ / 37.0));                                                 // el solado cambia de un tramo a otro: baldosa cuadrada, adoquín a tresbolillo o losas grandes
             vec2 sz = vr < 0.34 ? vec2(0.6, 0.6) : vr < 0.67 ? vec2(0.44, 0.22) : vec2(0.9, 0.6);
@@ -1189,6 +1199,13 @@ export class WorldScene {
             roughnessFactor = mix(0.95, 0.32, sWet);                                             // la arena mojada brilla`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
             normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.8));   // la playa es casi llana: sin las facetas del relieve (salían manchas azuladas)`);
+      }
+      if (field && kind === 2) {
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+            roughnessFactor = clamp(mix(roughnessFactor - wkR, 0.42, uWet), 0.04, 1.0);`)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            normal = normalize(normal + (viewMatrix * vec4(wkN.x, 0.0, wkN.y, 0.0)).xyz);`);
       }
       if (kind === 1) {
         sh.fragmentShader = sh.fragmentShader
@@ -2139,6 +2156,8 @@ export class WorldScene {
   private lowU = { value: 0 };
   private readonly roadOn = new URLSearchParams(window.location.search).get('road') !== '0';
   private noRoadTex: THREE.DataTexture | null = null;
+  private readonly walkOn = new URLSearchParams(window.location.search).get('walk') !== '0';
+  private kerbMat: THREE.MeshStandardMaterial | null = null;
   private roofLean: RoofLean | null = null;
   private readonly roofsOn = new URLSearchParams(window.location.search).get('roofs') !== '0';
   /** Activa o desactiva el MSAA ×4 de los buffers del postproceso (sin tocar ningún shader). */
