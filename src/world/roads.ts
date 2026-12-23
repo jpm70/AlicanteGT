@@ -144,22 +144,13 @@ export const ROAD_COLOR = /* glsl */`
         }
       }
     }
+    if (max(vColor.r, max(vColor.g, vColor.b)) > 0.09) c = vColor.rgb;                 // hormigón claro de las pasarelas: conserva su color
     diffuseColor.rgb = c * mix(1.0, 0.5, uWet * (0.3 + 0.7 * pud));                   // el asfalto mojado se oscurece
   }`;
 
-/** Tableros de puentes y rampas de túnel: el mismo asfalto que la calle (su color de vértice, casi azul marino, desentonaba); el hormigón de las pasarelas se queda como está. */
-export function makeDeckMaterial(): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
-  mat.customProgramCacheKey = () => 'tablero';
-  mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vDXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vDXZ;${NOISE}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        if (max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) < 0.09)
-          diffuseColor.rgb = asphalt(vDXZ, asMid(vDXZ)) * asGrain(vDXZ, max(length(dFdx(vDXZ)), length(dFdy(vDXZ))));`);
-  };
-  return mat;
+/** Plano vacío para los tableros de puentes y rampas: usan el sombreador de la calzada (así no hay otro programa que compilar en marcha), sin rodadas ni parches. */
+export function emptyRoadTexture(): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  t.needsUpdate = true;
+  return t;
 }

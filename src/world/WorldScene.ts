@@ -41,7 +41,7 @@ import { Signals } from './signals';
 import { Rain } from './rain';
 import { Police, type PoliceEvent } from './police';
 import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
-import { makeDeckMaterial, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
+import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
 import { DeckIndex, type DeckLine, MOUTH, OPEN_LIMIT, PARAPET_OUT } from './decks';
@@ -615,6 +615,11 @@ export class WorldScene {
           const mat = this.makeOrthoMaterial(n, orthoMix[n] ?? 0, orthoTex, info, field);
           lt.materials.push(mat);
           m.material = mat;
+        } else if (n === 'Deck' && this.roadOn) {                                                                     // puentes y rampas: el mismo asfalto que la calle
+          const dm = this.makeOrthoMaterial('Road', 0, null, info, this.noRoadTex ??= emptyRoadTexture());
+          dm.polygonOffset = false;
+          lt.materials.push(dm);
+          m.material = dm;
         } else if (n === 'Signs') {
           if (!signTex) { m.visible = false; continue; }
           const sm = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.55, metalness: 0, emissive: new THREE.Color(0xffffff), emissiveMap: signTex, emissiveIntensity: 0.3 });
@@ -634,7 +639,7 @@ export class WorldScene {
         } else if (n === 'Mosaic') {
           m.material = this.mosaicMat ??= new THREE.MeshStandardMaterial({ map: createMosaicTexture(), roughness: 0.6, metalness: 0.05 });
         } else {
-          m.material = this.plainMats[n] ??= n === 'Deck' && this.roadOn ? makeDeckMaterial() : n === 'Glow' ? new THREE.MeshBasicMaterial({ vertexColors: true })
+          m.material = this.plainMats[n] ??= n === 'Glow' ? new THREE.MeshBasicMaterial({ vertexColors: true })
             : n === 'AO' ? new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }) : new THREE.MeshStandardMaterial({
             vertexColors: true,
             flatShading: true,
@@ -2100,6 +2105,7 @@ export class WorldScene {
   /** 1 en los niveles de calidad bajos (≥3): los shaders omiten detalle fino (grietas del asfalto, relieve de fachadas). Es un uniform: no recompila nada. 0 = calidad completa, idéntica a la de siempre. */
   private lowU = { value: 0 };
   private readonly roadOn = new URLSearchParams(window.location.search).get('road') !== '0';
+  private noRoadTex: THREE.DataTexture | null = null;
   private roofLean: RoofLean | null = null;
   private readonly roofsOn = new URLSearchParams(window.location.search).get('roofs') !== '0';
   /** Activa o desactiva el MSAA ×4 de los buffers del postproceso (sin tocar ningún shader). */
