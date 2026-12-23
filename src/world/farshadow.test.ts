@@ -23,18 +23,18 @@ describe('sombras lejanas', () => {
     expect(Math.hypot(bx - ax, bz - az)).toBeLessThan(t * 1.6);
   });
 
-  test('solo se redibuja al volar: al empezar, al alejarse 50 m o si aparece algo; conduciendo queda apagada', () => {
+  test('solo se redibuja al volar: al empezar, al alejarse 100 m o si aparece algo; conduciendo queda apagada', () => {
     const s = new THREE.Scene(), f = FarShadow.create(s)!; f.configure(true, 2048, 560);
     const sh = f.light.shadow, at = (x: number, use = true, free = true, dt = 0.016) => { const r = f.update(x, 0, 0, 96, 208, 72, dt, free, use); sh.needsUpdate = false; return r; };
     expect(at(0, false)).toBe(false); expect(sh.intensity).toBe(0);
     expect(at(0)).toBe(true); expect(sh.intensity).toBe(1);
-    expect(at(30)).toBe(false);
-    expect(at(60)).toBe(false);                                     // aún no ha pasado el tiempo mínimo
-    expect(at(60, true, true, 0.5)).toBe(true);
-    f.touch(); expect(at(60, true, false, 0.41)).toBe(false);         // espera a un fotograma libre…
-    expect(at(60, true, false, 0.2)).toBe(true);                    // …pero no para siempre
-    expect(at(60, false)).toBe(false); expect(sh.intensity).toBe(0);
-    expect(at(60)).toBe(true);                                      // al volver a volar, se redibuja en el acto
+    expect(at(90)).toBe(false);
+    expect(at(110)).toBe(false);                                     // aún no ha pasado el tiempo mínimo
+    expect(at(110, true, true, 0.5)).toBe(true);
+    f.touch(); expect(at(110, true, false, 0.41)).toBe(false);         // espera a un fotograma libre…
+    expect(at(110, true, false, 0.2)).toBe(true);                    // …pero no para siempre
+    expect(at(110, false)).toBe(false); expect(sh.intensity).toBe(0);
+    expect(at(110)).toBe(true);                                      // al volver a volar, se redibuja en el acto
     f.configure(false, 2048, 560); expect(at(500, true, true, 1)).toBe(false); expect(sh.intensity).toBe(0);
     expect(f.light.castShadow).toBe(true);                          // no se apaga nunca: recompilaría todos los shaders
   });

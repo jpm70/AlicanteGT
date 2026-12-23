@@ -43,7 +43,7 @@ import { Police, type PoliceEvent } from './police';
 import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
 import { kerbGeometry, kerbSegments, makeKerbMaterial, WALK_COLOR, WALK_PARS } from './pavement';
 import { lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, type Ramp } from './streetworks';
-import { FAR_LAYER, FarShadow } from './farshadow';
+import { FAR_LAYER, FAR_TREES, FarShadow } from './farshadow';
 import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
@@ -723,7 +723,7 @@ export class WorldScene {
         pend.push({ o, key, tris: ((g.index ? g.index.count : g.attributes.position.count) / 3) * inst, p: prio(mm.name) });
       });
       if (!first) { pend.sort((a, b) => a.p - b.p); for (const it of pend) { it.o.visible = false; it.o.userData.pend = true; this.revealQueue.push(it); } }
-      if (this.far) lt.group.traverse((o) => { if (o.castShadow) o.layers.enable(FAR_LAYER); });
+      if (this.far) lt.group.traverse((o) => { if (o.castShadow && !(o as THREE.InstancedMesh).isInstancedMesh) o.layers.enable(FAR_LAYER); });   // los árboles, por distancia, en updateLod
       this.scene.add(lt.group);
       this.tiles.set(key, lt);
       this.far?.touch();
@@ -2248,7 +2248,7 @@ export class WorldScene {
         const dL = Math.hypot(L.cx - px, L.cz - pz) - L.r;                                              // distancia del coche a este trozo de árboles
         const near = L.near ? dL < rNear : dL < rNear * 0.72;                                           // histéresis
         if (near !== L.near || !('init' in L)) { L.near = near; (L as LodSet & { init?: boolean }).init = true; L.ims.forEach((im, i) => { im.geometry = near ? L.hi[i] : L.lo[i]; }); }
-        const vis = dL < Rv; L.ims.forEach((im) => { im.visible = !im.userData.pend && vis; });         // lejos del todo: ni se dibujan
+        const vis = dL < Rv, far = dL < FAR_TREES; L.ims.forEach((im) => { im.visible = !im.userData.pend && vis; if (far && im.castShadow) im.layers.enable(FAR_LAYER); else im.layers.disable(FAR_LAYER); });         // lejos del todo: ni se dibujan
       }
       if (lt.lampChunks) {                                                                            // farolas: en calidad 0–2 se ven todas; en las bajas, solo las cercanas (la niebla/distancia las hace invisibles de todos modos)
         const Rl = [1600, 1600, 1400, 900, 650, 450, 350][this.quality];

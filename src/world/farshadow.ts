@@ -9,9 +9,10 @@ import * as THREE from 'three';
  * del 1 % de la imagen) y así conducir no gasta ni memoria ni tiempo en ella.
  */
 export const FAR_LAYER = 5;          // capa de los objetos que proyectan sombra lejana
+export const FAR_TREES = 150;        // m al borde de cada grupo de árboles: más lejos no la proyectan (eran tres cuartas partes del trabajo y con la bruma no se distinguía)
 const DIST = 900;                    // m de la luz al centro del cuadro: caben la ciudad y el Benacantil
 const DEPTH = 1900;
-const MOVE = 50;                     // m que se aleja el coche antes de redibujar
+const MOVE = 100;                    // m que se aleja el coche antes de redibujar
 const WAIT = 0.4;                    // s entre dos redibujados mientras van apareciendo edificios
 
 /** Esquina de la rejilla de texels de la luz a la que se ajusta el centro del cuadro, para que las sombras no tiemblen al redibujar. (dx,dy,dz) es la dirección unitaria hacia el sol. */
