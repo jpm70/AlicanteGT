@@ -185,13 +185,19 @@ export class ReflectPass extends Pass {
   /** El agua se queda quieta (modo foto: las gotas también están paradas en el aire). */
   still = false;
   private busy = false;
-  /** Los compila en segundo plano (la primera vez que llueve). */
-  prepare(renderer: THREE.WebGLRenderer): void {
+  /** Los compila en segundo plano (la primera vez que llueve). Con `now`, en el acto: para los navegadores que se paran al compilar, mientras la pantalla de carga lo tapa. */
+  prepare(renderer: THREE.WebGLRenderer, now = false): void {
     if (this.ready || this.busy) return;
-    this.busy = true;
-    const target = renderer.getRenderTarget(), g = new THREE.Group(), geo = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal'), mats = [this.trace, this.blur, this.blend];     // sin normales, como FullScreenQuad: con ellas serían otros programas y se compilarían dos veces
-    for (const m of mats) g.add(new THREE.Mesh(geo, m));
+    const target = renderer.getRenderTarget(), mats = [this.trace, this.blur, this.blend];
     this.targets(); renderer.setRenderTarget(this.a);                                                 // el destino cuenta: a la pantalla se dibuja con otro programa
+    if (now) {
+      for (const m of mats) { this.quad.material = m; this.quad.render(renderer); }
+      renderer.setRenderTarget(target); this.release(); this.ready = true;
+      return;
+    }
+    this.busy = true;
+    const g = new THREE.Group(), geo = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal');       // sin normales, como FullScreenQuad: con ellas serían otros programas y se compilarían dos veces
+    for (const m of mats) g.add(new THREE.Mesh(geo, m));
     const job = renderer.compileAsync(g, this.cam); renderer.setRenderTarget(target);
     void job.catch(() => undefined).then(() => { geo.dispose(); this.ready = true; });
   }

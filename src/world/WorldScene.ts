@@ -618,6 +618,7 @@ export class WorldScene {
     await this.ensureTile(Math.floor(startX / TILE), Math.floor(startZ / TILE));
     this.streamTiles(startX, startZ);
     await this.warmUp([this.scene], 30000);                                                               // precompila los shaders (evita el tirón al ver algo nuevo)
+    if (this.quality === 0 && !this.renderer.extensions.has('KHR_parallel_shader_compile')) this.mirror?.prepare(this.renderer, true);      // Firefox no sabe compilar en segundo plano: la primera lluvia daría un tirón
     this.drawing = true;
     await nextFrame(); await nextFrame();                                                            // el primer dibujo, aún tapado: sube el mundo a la gráfica y compila lo poco que falta (sombras y efectos)
     onProgress?.(`Mundo listo · ${this.loadedCount} teselas`);
