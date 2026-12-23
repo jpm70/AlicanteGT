@@ -10,6 +10,8 @@ import { MiniMap } from './components/MiniMap';
 import { StartScreen } from './components/StartScreen';
 import { Countdown, FinishCard, RaceHud } from './components/RaceHud';
 import { MissionHud, MissionPanel } from './components/MissionHud';
+import { PhotoPanel } from './components/PhotoPanel';
+import { photoName, stamp, still, type PhotoMove } from './game/photo';
 import { createMission, loadMoney, isUnlocked, loadOwned, saveOwned, loadTune, saveTune, relBearing, saveMoney, stepMission, type Mission, type MissionKind } from './game/missions';
 import { bearingTo, canReset, distM, loadBest, loadMenu, routeKey, saveBest, saveMenu, startBearing, travelBlocked, type Phase } from './game/race';
 import {
@@ -96,6 +98,11 @@ const NO_INPUT: ControlInput = { throttle: false, brake: false, left: false, rig
 /** Radio (m) a la meta para darla por alcanzada. */
 const FINISH_R = 40;
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+/** Teclas que mueven la cámara del modo foto mientras se mantienen. */
+const PHOTO_KEYS: Record<string, [keyof PhotoMove, number]> = {
+  ArrowLeft: ['turn', -1], ArrowRight: ['turn', 1], ArrowUp: ['tilt', 1], ArrowDown: ['tilt', -1],
+  KeyW: ['dolly', 1], KeyS: ['dolly', -1], KeyA: ['side', -1], KeyD: ['side', 1], KeyE: ['lift', 1], KeyQ: ['lift', -1], KeyZ: ['zoom', 1], KeyX: ['zoom', -1],
+};
 
 function defaultConfig(): RaceConfig {
   const l = ALICANTE_LANDMARKS[0];
@@ -494,6 +501,60 @@ export default function App() {
     fetch(`${import.meta.env.BASE_URL}world/places.json`).then((r) => r.json()).then((d: Place[]) => setPlaces(d.filter((p) => { const l = toLocal(p.la, p.lo); return l.x >= WORLD.x0 && l.x < WORLD.x1 && l.z >= WORLD.z0 && l.z < WORLD.z1; }))).catch(() => setPlaces([]));
   }, []);
 
+  /** Modo foto (O): la partida se para y la cámara se mueve libremente alrededor del coche. */
+  const photoHeld = useRef(new Set<string>());
+  const padMove = useRef<PhotoMove>(still());
+  const [photoBar, setPhotoBar] = useState(true);
+  const [shot, setShot] = useState<{ url: string; w: number; h: number } | null>(null);
+  const [shooting, setShooting] = useState(false);
+  const shootingRef = useRef(false);
+  const placeRef = useRef('');
+  const enterPhoto = useCallback(() => {
+    const ph = phaseRef.current, w = worldRef.current;
+    if (!w || (ph !== 'racing' && ph !== 'free')) return;
+    resumeRef.current = ph; raceRef.current.pausedAt = performance.now();
+    controlsRef.current = { ...NO_INPUT }; photoHeld.current.clear();                               // una tecla que se suelte ya en el modo foto no puede quedarse pisada
+    setPlacesOpen(false); setMapOpen(false); setMissionsOpen(false);
+    w.enterPhoto(); audioRef.current?.pause(true);
+    setPhase('photo');
+  }, [setPhase]);
+  const exitPhoto = useCallback(() => {
+    if (phaseRef.current !== 'photo') return;
+    raceRef.current.tStart += performance.now() - raceRef.current.pausedAt;                         // el tiempo parado no cuenta
+    const back = resumeRef.current ?? 'free'; resumeRef.current = null;
+    controlsRef.current = { ...NO_INPUT }; photoHeld.current.clear();
+    worldRef.current?.exitPhoto(); audioRef.current?.pause(false);
+    setPhase(back);
+  }, [setPhase]);
+  const shootPhoto = useCallback(async () => {
+    const w = worldRef.current;
+    if (!w?.photo || shootingRef.current) return;
+    shootingRef.current = true; setShooting(true);
+    try {
+      const cv = w.capturePhoto(), name = photoName(placeRef.current, new Date());
+      stamp(cv.getContext('2d')!, cv.width, cv.height, placeRef.current);
+      setFlashKey((k) => k + 1);
+      const blob = await new Promise<Blob | null>((r) => cv.toBlob(r, 'image/jpeg', 0.95));
+      if (!blob) throw new Error('sin imagen');
+      const file = new File([blob], name, { type: 'image/jpeg' });
+      if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {        // móvil: el menú de compartir (guardar en la galería, WhatsApp…)
+        await navigator.share({ files: [file] }).catch((e: Error) => { if (e.name !== 'AbortError') throw e; });
+      } else {
+        const a = document.createElement('a'), url = URL.createObjectURL(blob);
+        a.href = url; a.download = name; a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+        setShot({ url: URL.createObjectURL(blob), w: cv.width, h: cv.height });
+      }
+    } catch (err) {
+      console.warn('[Alicante GT] foto:', err); showToast('No se ha podido guardar la foto');
+    } finally { shootingRef.current = false; setShooting(false); }
+  }, [showToast]);
+  useEffect(() => {
+    if (!shot) return;
+    const t = window.setTimeout(() => setShot(null), 4500);
+    return () => { window.clearTimeout(t); URL.revokeObjectURL(shot.url); };
+  }, [shot]);
+
   const handleCycleCamera = useCallback(() => {
     setCameraPreset((prev) => {
       const order: CameraPreset[] = ['chase', 'driver', 'aerial'];
@@ -513,11 +574,14 @@ export default function App() {
     []
   );
 
-  // Mando (Gamepad API): stick izq. = dirección analógica; RT/LT = acelerar/frenar; B = freno de mano; X = reparar; Y = cámara; LB = lluvia; RB = radio; Start = menú; Back = reiniciar
+  // Mando (Gamepad API): stick izq. = dirección analógica; RT/LT = acelerar/frenar; B = freno de mano; X = reparar; Y = cámara; LB = lluvia; RB = radio; Start = menú; Back = reiniciar; cruceta arriba = modo foto
+  // En el modo foto: stick der. = girar; stick izq. = desplazar; RT/LT = acercar/alejar; RB/LB = zoom; A = hacer la foto; Y = opciones; B, Start o cruceta arriba = salir
   const padRef = useRef<ControlInput>({ throttle: false, brake: false, left: false, right: false, handbrake: false, steer: 0, ascend: false, descend: false });
   const padPrev = useRef<boolean[]>([]);
   const actionsRef = useRef<Record<number, () => void>>({});
-  actionsRef.current = { 3: handleCycleCamera, 2: handleRepair, 4: handleToggleRain, 5: handleRadio, 9: toggleMenu, 8: handleReset };
+  actionsRef.current = phase === 'photo'
+    ? { 0: () => void shootPhoto(), 1: exitPhoto, 3: () => setPhotoBar((b) => !b), 9: exitPhoto, 12: exitPhoto }
+    : { 3: handleCycleCamera, 2: handleRepair, 4: handleToggleRain, 5: handleRadio, 9: toggleMenu, 8: handleReset, 12: enterPhoto };
   const pollPad = useCallback(() => {
     const pad = Array.from(navigator.getGamepads?.() ?? []).find((g) => g && g.connected);
     const p = padRef.current;
@@ -528,10 +592,13 @@ export default function App() {
     p.brake = (pad.buttons[6]?.value ?? 0) > 0.1;
     p.handbrake = !!pad.buttons[1]?.pressed;
     p.ascend = (pad.axes[3] ?? 0) < -0.5; p.descend = (pad.axes[3] ?? 0) > 0.5;          // stick derecho: sube y baja el helicóptero
-    const prev = padPrev.current;
-    for (const k of Object.keys(actionsRef.current)) {
-      const i = Number(k), down = !!pad.buttons[i]?.pressed;
-      if (down && !prev[i]) actionsRef.current[i]();
+    const m = padMove.current;
+    m.turn = dz(pad.axes[2] ?? 0); m.tilt = -dz(pad.axes[3] ?? 0); m.side = dz(pad.axes[0] ?? 0); m.lift = -dz(pad.axes[1] ?? 0);
+    m.dolly = (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0); m.zoom = (pad.buttons[5]?.pressed ? 1 : 0) - (pad.buttons[4]?.pressed ? 1 : 0);
+    const prev = padPrev.current, act = actionsRef.current;
+    for (let i = 0; i < pad.buttons.length; i++) {
+      const down = !!pad.buttons[i]?.pressed;
+      if (down && !prev[i]) act[i]?.();
       prev[i] = down;
     }
     return true;
@@ -540,10 +607,22 @@ export default function App() {
   // Keyboard controls (WASD / Arrow keys + Space + shortcuts)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const code = e.code;
+      if (phaseRef.current === 'photo') {
+        if (code === 'Escape' || (code === 'KeyO' && !e.repeat)) { exitPhoto(); return; }
+        if (e.target instanceof HTMLInputElement) return;                                            // con el teclado en una barra, las flechas son suyas
+        if (PHOTO_KEYS[code]) { photoHeld.current.add(code); e.preventDefault(); }
+        else if ((code === 'Space' || code === 'Enter') && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); if (!e.repeat) void shootPhoto(); }
+        else if (e.repeat) return;
+        else if (code === 'KeyH') setPhotoBar((b) => !b);
+        else if (code === 'KeyR') worldRef.current?.resetPhoto();
+        else if (code === 'KeyV') handleToggleRain();
+        else if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3') applyAtmosphereMode(code === 'Digit1' ? 'sunset' : code === 'Digit2' ? 'night' : 'day');
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
-      const code = e.code;
       if (code === 'KeyW' || code === 'ArrowUp') {
         controlsRef.current.throttle = true;
         e.preventDefault();
@@ -579,6 +658,8 @@ export default function App() {
         qualityRef.current?.cycle();                   // Q: cambia la calidad gráfica (0 máx … 4 mín) y desactiva la automática
       } else if (code === 'KeyP' && !e.repeat) {
         perfRef.current?.toggle();                     // contador de rendimiento
+      } else if (code === 'KeyO' && !e.repeat) {
+        enterPhoto();                                      // O: modo foto
       } else if (code === 'KeyH' && !e.repeat) {
         setDockCollapsed((prev) => !prev);
       } else if (code === 'KeyM' && !e.repeat) {
@@ -601,6 +682,7 @@ export default function App() {
 
     const onKeyUp = (e: KeyboardEvent) => {
       const code = e.code;
+      photoHeld.current.delete(code);
       if (code === 'KeyW' || code === 'ArrowUp') {
         controlsRef.current.throttle = false;
       } else if (code === 'KeyS' || code === 'ArrowDown') {
@@ -617,6 +699,7 @@ export default function App() {
     };
 
     const onBlur = () => {
+      photoHeld.current.clear();
       controlsRef.current = {
         throttle: false,
         brake: false,
@@ -636,7 +719,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [applyAtmosphereMode, handleCycleCamera, handleHeli, handleReset, toggleMenu]);
+  }, [applyAtmosphereMode, enterPhoto, exitPhoto, handleCycleCamera, handleHeli, handleReset, handleToggleRain, shootPhoto, toggleMenu]);
 
   // Escena Three.js propia (mundo .glb + coche + colisiones) y bucle de juego
   useEffect(() => {
@@ -716,12 +799,18 @@ export default function App() {
       if (debugCar) (window as unknown as { __mission: unknown }).__mission = missionRef.current;                       // solo ?debug=1: estado del coche para pruebas
       const live = ph === 'racing' || ph === 'free';
       let input = live ? controlsRef.current : NO_INPUT;
-      if (pollPad() && live) {                                        // mando: se suma al teclado y al táctil
+      const hasPad = pollPad();
+      if (hasPad && live) {                                        // mando: se suma al teclado y al táctil
         const c = controlsRef.current, pd = padRef.current;
         input = { throttle: c.throttle || pd.throttle, brake: c.brake || pd.brake, left: c.left, right: c.right, handbrake: c.handbrake || pd.handbrake, reverse: c.reverse, steer: Math.abs(pd.steer ?? 0) > 0.02 ? pd.steer : c.steer, ascend: pd.ascend, descend: c.descend || pd.descend };
       }
 
-      if (ph !== 'menu') {                                  // en el menú el coche queda congelado
+      if (ph === 'photo') {                                 // modo foto: solo se mueve la cámara
+        const m = still(), pd = padMove.current;
+        for (const k of photoHeld.current) { const [axis, v] = PHOTO_KEYS[k]; m[axis] += v; }
+        if (hasPad) for (const k of Object.keys(m) as (keyof PhotoMove)[]) m[k] += pd[k];
+        world.movePhoto(m, dt);
+      } else if (ph !== 'menu') {                           // en el menú el coche queda congelado
         acc += dt;                                                  // física a paso fijo (1/120 s): mismo comportamiento con 30, 60 o 144 fps y sin dar saltos cuando un fotograma se alarga
         let n = 0, touch = 0;
         if (heliWantRef.current && !state.heli) { const l0 = toLocal(state.lat, state.lng); state.heli = createHeli(heightAt(l0.x, l0.z) + (world.collision?.roofAt(l0.x, l0.z) ?? 0)); }
@@ -802,14 +891,14 @@ export default function App() {
         setChrono((c) => ({ ...c, ms: timeMs, dist: 0 }));
       }
 
-      if (audioRef.current) {
+      if (audioRef.current && ph !== 'photo') {
         audioRef.current.update(state.rpm, state.speedKmh, state.driftIntensity, input.throttle, { latAccel: state.latAccel, braking: state.brakeIntensity, damage: state.damage, gear: state.gear });
       }
 
       world.render(state, dt);
       perf.frame(now, rawMs, world.perfInfo());
       // calidad adaptativa: si los fotogramas van lentos de forma sostenida y sin cargar teselas, baja un nivel (y sube si hay margen)
-      if (ph !== 'menu' && !document.hidden && world.drawing) {
+      if (ph !== 'menu' && ph !== 'photo' && !document.hidden && world.drawing) {
         const ch = autoQ.update(rawMs, now, world.quality, world.isStreaming());
         if (ch) { world.setQuality(ch.quality); perf.setNote(ch.note); }
       }
@@ -833,7 +922,7 @@ export default function App() {
             const zone = getNearestAlicanteZone(state.lat, state.lng);
             const pl = toLocal(state.lat, state.lng);
             const street = world.streetAt(pl.x, pl.z);
-            return street ? `${street} · ${zone}` : zone;
+            return (placeRef.current = street ? `${street} · ${zone}` : zone);
           })(),
           headingDeg: state.headingDeg,
           lat: state.lat,
@@ -865,7 +954,7 @@ export default function App() {
     };
   }, []);
 
-  const driverView = phase !== 'menu' && cameraPreset === 'driver' && !heliMode;
+  const driverView = phase !== 'menu' && phase !== 'photo' && cameraPreset === 'driver' && !heliMode;
   return (
     <main
       className="relative h-full w-full overflow-hidden"
@@ -965,6 +1054,23 @@ export default function App() {
         Ortofoto © IGN · PNOA (CC BY 4.0) · Edificios © Catastro · Datos © colaboradores de OpenStreetMap · Relieve EU-DEM
       </p>
 
+      {phase === 'photo' && worldRef.current && (
+        <PhotoPanel
+          world={worldRef.current}
+          atmosphere={atmosphere}
+          onAtmosphere={applyAtmosphereMode}
+          raining={raining}
+          onToggleRain={handleToggleRain}
+          onShoot={() => { void shootPhoto(); }}
+          busy={shooting}
+          shot={shot}
+          collapsed={!photoBar}
+          onToggle={() => setPhotoBar((b) => !b)}
+          onExit={exitPhoto}
+        />
+      )}
+      {/* En el modo foto el panel no se desmonta, solo se oculta: al volver está como estaba */}
+      <div className={phase === 'photo' ? 'hidden' : 'contents'}>
       {/* Semantic Motorsport HUD Overlay */}
       <button
         type="button"
@@ -981,6 +1087,14 @@ export default function App() {
         title="Misiones: taxi, reparto, contrarreloj y huida (J)"
       >
         <span aria-hidden="true">🎯</span> Misiones <span className="font-telemetry text-emerald-300">{money} €</span>
+      </button>
+      <button
+        type="button"
+        onClick={enterPhoto}
+        className="fixed right-3 top-[5.25rem] z-30 flex items-center gap-1.5 rounded-lg border border-white/20 bg-[#0b1220]/80 px-2.5 py-1.5 text-xs font-medium text-slate-100 shadow-lg backdrop-blur hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+        title="Modo foto: para la partida y coloca la cámara donde quieras (O)"
+      >
+        <span aria-hidden="true">📷</span> Foto
       </button>
       {missionHud && phase === 'free' && <MissionHud m={missionHud.m} distM={missionHud.dist} relDeg={missionHud.rel} stars={stars} onCancel={() => { endMission(); showToast('Misión cancelada'); }} />}
       <MissionPanel open={missionsOpen && phase === 'free'} money={money} onPick={startMission} onClose={() => setMissionsOpen(false)} />
@@ -1011,7 +1125,8 @@ export default function App() {
         onTouchSteer={handleTouchSteer}
         heli={heliMode}
       />
-      {stars > 0 && (
+      </div>
+      {stars > 0 && phase !== 'photo' && (
         <div role="status" aria-label={`Nivel de búsqueda ${stars}`} className="pointer-events-none fixed left-1/2 top-3 z-40 -translate-x-1/2 animate-pulse rounded-lg border border-red-400/50 bg-[#0b1220]/80 px-3 py-1 text-lg font-bold tracking-widest text-amber-300 shadow-lg backdrop-blur">
           {'★'.repeat(stars)}<span className="text-slate-600">{'★'.repeat(3 - stars)}</span> <span className="ml-1 text-xs font-medium tracking-normal text-red-300">POLICÍA</span>
         </div>

@@ -100,6 +100,16 @@ export class DeckIndex {
     return false;
   }
 
+  /** ¿Cae (x,z) entre los muros de un túnel o de su trinchera, a más de `gap` m de ellos? Para la cámara del modo foto: con el coche ahí abajo, no puede salirse por la pared. */
+  betweenWalls(x: number, z: number, gap = 0): boolean {
+    for (const sg of this.at(x, z) ?? []) {
+      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz, t = along(sg, x, z);
+      if (l2 < 1e-6 || !(t >= 0 && t <= 1) || sg.ao + (sg.bo - sg.ao) * t > -0.4) continue;
+      if (Math.abs((x - sg.ax) * dz - (z - sg.az) * dx) / Math.sqrt(l2) <= sg.hw - 0.3 - gap) return true;            // hw = medio ancho + 0,3
+    }
+    return false;
+  }
+
   /** ¿Es un sitio por el que no se puede andar? El hueco de una trinchera o la parte baja de una rampa de puente (la gente va a ras de calle: salía hundida en ella). */
   noWalk(x: number, z: number): boolean {
     if (this.openCut(x, z)) return true;
