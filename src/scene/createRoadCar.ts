@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CarPaintPreset, CarState } from '../types/game';
 import type { Daylight } from '../world/daytime';
+import { ADD } from '../world/wet';
 import { VehicleLib, VARIANT_LEN, wheelSpecOf, type VariantId } from '../world/vehicles';
 import { CAR, createRimGeometry, createTireGeometry } from './carBody';
 import type { SportsCarRig } from './createSportsCar';
@@ -56,7 +57,7 @@ export function createRoadCar(model: RoadModelId, paint: CarPaintPreset, light: 
 
   // haces de luz de los faros (conos aditivos suaves), solo de noche
   const cone = new THREE.ConeGeometry(1.2, 10, 20, 1, true); cone.translate(0, -5, 0); cone.rotateX(Math.PI / 2);   // punta en el origen, abre hacia −Z
-  const coneMat = new THREE.MeshBasicMaterial({ color: 0xfff1cc, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const coneMat = new THREE.MeshBasicMaterial({ color: 0xfff1cc, transparent: true, opacity: 0, ...ADD, depthWrite: false, side: THREE.DoubleSide });
   const beams = [-0.62, 0.62].map((x) => { const b = new THREE.Mesh(cone, coneMat); b.position.set(x, 0.72, -BEAM_Z[model]); b.rotation.x = 0.04; root.add(b); return b; });
   const applyLight = (d: Daylight) => {
     light = d; lib.setLightLevel(d.cabin); coneMat.opacity = 0.1 * d.dark;

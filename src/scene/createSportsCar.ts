@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CarPaintPreset, CarState } from '../types/game';
 import type { Daylight } from '../world/daytime';
+import { ADD } from '../world/wet';
 import { CAR, createBodyGeometry, createCabinGeometry, createRimGeometry, createTireGeometry } from './carBody';
 
 export interface SportsCarRig {
@@ -409,7 +410,7 @@ export function createSportsCar(
       vertexColors: true,
       transparent: true,
       opacity: 0.14,
-      blending: THREE.AdditiveBlending,
+      ...ADD,
       depthWrite: false,
       side: THREE.DoubleSide,
     })
@@ -440,7 +441,7 @@ export function createSportsCar(
       map: poolTex,
       transparent: true,
       opacity: 0.4,
-      blending: THREE.AdditiveBlending,
+      ...ADD,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -477,7 +478,7 @@ export function createSportsCar(
       map: redGlowTex,
       transparent: true,
       opacity: 0.35,
-      blending: THREE.AdditiveBlending,
+      ...ADD,
       depthWrite: false,
       side: THREE.DoubleSide,
     })
@@ -497,7 +498,7 @@ export function createSportsCar(
       map: redGlowTex,
       transparent: true,
       opacity: 0.25,
-      blending: THREE.AdditiveBlending,
+      ...ADD,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -519,7 +520,7 @@ export function createSportsCar(
       color: initialPaint.underglowHex,
       transparent: true,
       opacity: 0.12,
-      blending: THREE.AdditiveBlending,
+      ...ADD,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -688,7 +689,7 @@ export function createSportsCar(
   }
   const EXH_X = [-0.4, -0.26, 0.26, 0.4];
   // llamaradas (petardeo) al soltar el acelerador a alta velocidad: fogonazo naranja corto en cada tubo
-  const flameMat = track(new THREE.MeshBasicMaterial({ map: smokeTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xff8a2a }));
+  const flameMat = track(new THREE.MeshBasicMaterial({ map: smokeTex, transparent: true, opacity: 0, depthWrite: false, ...ADD, color: 0xff8a2a }));
   const flames: DriftParticle[] = [];
   for (let i = 0; i < 8; i++) {
     const mat = flameMat.clone(); track(mat);

@@ -21,13 +21,23 @@ describe('la hora del día', () => {
     expect(keyOffset(d)).toEqual([96, 208, 72]); expect(keyOffset(s)).toEqual([-108, 112, 84]); expect(keyOffset(n)).toEqual([72, 136, -72]);
   });
 
-  test('con lluvia, también: la mitad de sol, cielo cubierto de día y el suelo mojado', () => {
-    const d = daylight(HOUR.day, 1), s = daylight(HOUR.sunset, 1), n = daylight(HOUR.night, 1);
-    expect([d.key, d.keyI, d.hemiI, d.rimI, d.wet] as unknown).toEqual([hex(0xfff8eb), 2.85 * 0.5, 1.55, 0.7, 1]);
-    expect([s.key, s.keyI, s.hemiI, s.rimI, s.wet] as unknown).toEqual([hex(0xffb36b), 2.6 * 0.5, 1.05, 1.15, 1]);
-    expect([n.key, n.keyI, n.hemiI, n.rimI, n.wet] as unknown).toEqual([hex(0x6e9eff), 1.8 * 0.5, 1.3, 1.5, 1]);
-    const h = daylight(HOUR.day, 0.5);
-    expect(h.keyI).toBeCloseTo((4.3 + 1.425) / 2, 9); expect(h.wet).toBeCloseTo(0.5, 9);
+  test('lloviendo, a cualquier hora: cielo gris y cerrado, sin sol a la vista, más bruma y el suelo mojado', () => {
+    const tint = (c: RGB) => (Math.max(...c) - Math.min(...c)) / (lum(c) || 1);
+    for (const h of hours(0, 24, 0.1)) {
+      const dry = daylight(h), wet = daylight(h, 1);
+      expect(wet.wet).toBe(1); expect(wet.discA).toBe(0); expect(lum(wet.sun)).toBeLessThan(0.07); expect(wet.cover).toBeGreaterThan(0.75);
+      expect(wet.keyI).toBeLessThanOrEqual(dry.keyI * 0.5); expect(wet.hemiI).toBeGreaterThanOrEqual(dry.hemiI); expect(wet.dens).toBeGreaterThan(dry.dens);
+      for (const k of ['zenith', 'mid', 'horizon'] as const) { if (tint(dry[k]) > 0.3) expect(tint(wet[k])).toBeLessThan(tint(dry[k]) * 0.8); }
+      expect(lum(wet.horizon)).toBeGreaterThan(lum(wet.zenith)); expect(wet.lamp).toBe(dry.lamp); expect(wet.windows).toBe(dry.windows);
+      expect(power(wet)).toBeLessThan(power(dry) * 1.02); expect(power(wet)).toBeGreaterThan(power(dry) * 0.55);                                // más oscuro, pero se ve
+    }
+    for (const h of [HOUR.day, HOUR.sunset]) for (const k of ['zenith', 'mid'] as const) expect(tint(daylight(h, 1)[k])).toBeLessThan(tint(daylight(h)[k]) / 3);        // de azul o naranja a gris
+  });
+
+  test('la lluvia entra y se va poco a poco', () => {
+    const a = daylight(HOUR.day), b = daylight(HOUR.day, 1), h = daylight(HOUR.day, 0.5);
+    for (const k of ['keyI', 'hemiI', 'wet', 'cover', 'discA', 'dens'] as const) expect(h[k]).toBeCloseTo((a[k] + b[k]) / 2, 9);
+    expect(daylight(HOUR.day, 0)).toEqual(a);
   });
 
   test('de una hora a la siguiente no hay saltos, tampoco a medianoche', () => {

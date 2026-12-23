@@ -81,15 +81,25 @@ export function mix<T extends object>(a: T, b: T, k: number): T {
   return out as T;
 }
 
-/** Con lluvia el cielo está cubierto: menos sol directo (de día, además, más luz de relleno) y el asfalto mojado. */
-const rainy = (l: Look, m?: AtmosphereMode): Look => {
-  const o = m && ATMOSPHERE_SPECS[m].overcast;
-  const s = o ? { ...l, key: hex(o.keyColor), keyI: o.keyIntensity, hemiI: o.hemiIntensity, rimI: o.rimIntensity } : l;
-  return { ...s, keyI: s.keyI * 0.5, wet: 1 };
+const lum = (c: RGB) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+/** Gris algo frío de claridad `v` que conserva una parte (`hue`) del tono de `c`. */
+const grey = (v: number, c: RGB, hue: number): RGB => { const l = lum(c) || 1; return c.map((x, i) => v * ([0.96, 1, 1.07][i] * (1 - hue) + (x / l) * hue)) as RGB; };
+/** Lo que las nubes bajas devuelven de las luces de la ciudad cuando están encendidas. */
+const GLOW: RGB = [0.012, 0.0115, 0.014];
+
+/** La misma hora lloviendo: nubes grises de lado a lado, sin sol a la vista (su luz llega repartida por todo el cielo), más bruma, colores apagados, faros encendidos y el suelo mojado. De noche se conserva el azul de siempre. */
+const rainy = (l: Look): Look => {
+  const b = lum(l.zenith) * 0.35 + lum(l.mid) * 0.35 + lum(l.horizon) * 0.3, n = l.dark;
+  const sky = (k: number, c: RGB) => grey(b * k, c, 0.18 + 0.5 * n).map((v, i) => v + GLOW[i] * l.lamp * k) as RGB, horizon = sky(0.95, l.horizon);
+  return {
+    ...l, key: grey(lum(l.key), l.key, 0.4 + 0.5 * n), keyI: l.keyI * (0.14 + 0.3 * n), rim: grey(lum(l.rim), l.rim, 0.4 + 0.5 * n), rimI: l.rimI * (0.15 + 0.4 * n),
+    hemiSky: grey(lum(l.hemiSky), l.hemiSky, 0.5 + 0.45 * n), hemiI: l.hemiI + l.keyI * (0.24 - 0.2 * n),
+    zenith: sky(0.45, l.zenith), mid: sky(0.65, l.mid), horizon, sun: l.sun.map((v) => v * 0.06) as RGB, lit: sky(0.85, l.mid), shade: sky(0.48, l.mid), cover: 0.82, discA: 0,
+    envSun: l.envSun * 0.08, dens: l.dens * 1.6, glow: l.glow * 0.2, fog: horizon, fogFar: l.fogFar * 0.75, sat: l.sat * 0.93, head: Math.max(l.head, 0.4), wet: 1,
+  };
 };
 
 const DAY = preset('day'), SUNSET = preset('sunset'), NIGHT = preset('night');
-const DAY_R = rainy(DAY, 'day'), SUNSET_R = rainy(SUNSET, 'sunset'), NIGHT_R = rainy(NIGHT, 'night');
 
 /** Hora de cada ambiente. */
 export const HOUR: Record<AtmosphereMode, number> = { day: 12, sunset: 19.5, night: 23 };
@@ -99,29 +109,27 @@ const MOONRISE = 21.7, MOONSET = 5.7;
 const DARK = { keyI: 0, sun: BLACK, discA: 0, envSun: 0, glow: 0 };
 
 interface Frame { h: number; dry: Look; wet: Look }
+const at = (h: number, dry: Look): Frame => ({ h, dry, wet: rainy(dry) });
 /** Un momento intermedio: lo que hay entre dos ambientes, con sus propios colores. */
-const between = (h: number, a: [Look, Look], b: [Look, Look], k: number, own: Partial<Look>): Frame => {
-  const dry = { ...mix(a[0], b[0], k), ...own }, r = mix(a[1], b[1], k), f = own.keyI === undefined ? 1 : own.keyI / (mix(a[0], b[0], k).keyI || 1);
-  return { h, dry, wet: { ...dry, key: own.key ?? r.key, keyI: r.keyI * f, hemiI: own.hemiI ?? r.hemiI, rimI: own.rimI ?? r.rimI, wet: 1 } };
-};
-const D: [Look, Look] = [DAY, DAY_R], S: [Look, Look] = [SUNSET, SUNSET_R], N: [Look, Look] = [NIGHT, NIGHT_R];
+const between = (h: number, a: Look, b: Look, k: number, own: Partial<Look>) => at(h, { ...mix(a, b, k), ...own });
+const D = DAY, S = SUNSET, N = NIGHT;
 
 const FRAMES: Frame[] = [
-  { h: NIGHT_END, dry: NIGHT, wet: NIGHT_R },
+  at(NIGHT_END, NIGHT),
   between(MOONSET, N, S, 0.3, { ...DARK, hemiSky: hex(0x6080b8), hemiGround: hex(0x1b2132), hemiI: 1.65, rim: hex(0x90a2cc), rimI: 0.9, zenith: hex(0x101c44), mid: hex(0x304c7e), horizon: hex(0x92889f), lit: [0.42, 0.42, 0.6], shade: [0.14, 0.17, 0.3], lamp: 0.95, windows: 0.8, fog: hex(0x57608c), bal: [1, 1, 1.02] }),
   between(6.6, N, S, 0.75, { key: hex(0xff9462), keyI: 0.6, hemiSky: hex(0x8b9fd2), hemiGround: hex(0x352e34), hemiI: 1.35, rim: hex(0xffa27c), rimI: 0.9, zenith: hex(0x2b4683), mid: hex(0xa596b0), horizon: hex(0xf5ad8a), sun: hex(0xff8a5a), disc: hex(0xff8a55), discA: 0.9, discSize: 560, envSun: 5, glow: 0.8, lamp: 0.6, windows: 0.5, dens: 0.0028, dark: 0.1, cabin: 0.45, tail: 1.05, road: 1.05 }),
   between(7.4, S, D, 0.25, { key: hex(0xffb67c), keyI: 2.4, hemiSky: hex(0x93a4da), hemiI: 1.1, zenith: hex(0x3a62a8), mid: hex(0xc4acb8), horizon: hex(0xf9c9a0), sun: hex(0xffb27c), disc: hex(0xffab70), discSize: 560, lamp: 0.2, windows: 0.2, dens: 0.0026 }),
   between(8.8, S, D, 0.8, { key: hex(0xffdcb0), keyI: 3.7, zenith: hex(0x3c76c2), mid: hex(0xa3c2df), horizon: hex(0xf0ddc6), lamp: 0, windows: 0, wet: 0.1 }),
-  { h: 10, dry: DAY, wet: DAY_R },
-  { h: 17.5, dry: DAY, wet: DAY_R },
+  at(10, DAY),
+  at(17.5, DAY),
   between(18.6, D, S, 0.5, { key: hex(0xffd6a0), keyI: 3.6, zenith: hex(0x3a66ac), mid: hex(0xbcb2c4), horizon: hex(0xf6d2a8), sun: hex(0xffd098), lamp: 0.1, windows: 0.1 }),
-  { h: HOUR.sunset, dry: SUNSET, wet: SUNSET_R },
+  at(HOUR.sunset, SUNSET),
   between(20.6, S, N, 0.2, { key: hex(0xff944a), keyI: 2.1, hemiSky: hex(0x6f7fd6), hemiGround: hex(0x33262a), hemiI: 1.15, rim: hex(0xff7f48), rimI: 1.1, env: 0.55, envSun: 8, zenith: hex(0x2d4078), mid: hex(0xc48a88), horizon: hex(0xf89c64), sun: hex(0xff8640), disc: hex(0xff7e42), discSize: 620, glow: 1, dens: 0.0025, scale: 1 / 250, lit: [1, 0.55, 0.42], shade: [0.36, 0.28, 0.42], lamp: 0.6, windows: 0.5, dark: 0.15, bal: [1.045, 1, 0.965] }),
   between(21.25, S, N, 0.5, { key: hex(0xff6c36), keyI: 0.7, hemiSky: hex(0x7b92cc), hemiGround: hex(0x2a2630), hemiI: 1.42, rim: hex(0xec8a68), rimI: 0.95, env: 0.55, envSun: 4, zenith: hex(0x223566), mid: hex(0x877898), horizon: hex(0xf2885a), sun: hex(0xff6a36), disc: hex(0xff6230), discA: 0.8, discSize: 520, glow: 0.8, lit: [0.86, 0.42, 0.4], shade: [0.24, 0.2, 0.36], lamp: 0.85, windows: 0.75, dark: 0.5 }),
   between(MOONRISE, S, N, 0.75, { ...DARK, hemiSky: hex(0x6b88c4), hemiGround: hex(0x1c2132), hemiI: 1.65, rim: hex(0x969ec6), rimI: 0.9, env: 0.5, zenith: hex(0x152654), mid: hex(0x465a8c), horizon: hex(0xbb8584), lit: [0.52, 0.42, 0.52], shade: [0.14, 0.17, 0.31], lamp: 1, windows: 0.95, dark: 0.8 }),
   between(22.2, S, N, 0.9, { keyI: 0.7, key: NIGHT.key, hemiSky: hex(0x4a6cb0), hemiGround: hex(0x141a2c), hemiI: 1.6, rim: hex(0x5cacea), rimI: 1.2, env: 0.45, envSun: 0.5, zenith: hex(0x0c1638), mid: hex(0x213a66), horizon: hex(0x545f88), sun: hex(0x3c4a80), discA: 0.25, disc: NIGHT.disc, discSize: 150, glow: 0.05, lit: [0.32, 0.33, 0.52], shade: [0.09, 0.11, 0.23], lamp: 1, windows: 1, dark: 0.95 }),
-  { h: HOUR.night, dry: NIGHT, wet: NIGHT_R },
-  { h: NIGHT_END + 24, dry: NIGHT, wet: NIGHT_R },
+  at(HOUR.night, NIGHT),
+  at(NIGHT_END + 24, NIGHT),
 ];
 
 /** La luz de cada ambiente viene de un punto fijo; aquí, como rumbo, altura y longitud. */
