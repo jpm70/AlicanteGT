@@ -89,6 +89,7 @@ export function createRoadCar(model: RoadModelId, paint: CarPaintPreset, light: 
     root,
     chassisGroup,
     updateFromState,
+    wheels: [frontZ, Math.min(...ws.z)].flatMap((z) => [{ x: -ws.track, z: -z, w: CAR.wheelW * sc }, { x: ws.track, z: -z, w: CAR.wheelW * sc }]),
     setPaint: (p) => { hex = p.hex; lastKey = ''; },
     setLight: applyLight,
     setBodyVisible: (v) => { shown = v; chassisGroup.visible = v; sh.visible = v; for (const p of pivots) p.visible = v; applyLight(light); },

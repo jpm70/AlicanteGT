@@ -12,6 +12,8 @@ export interface SportsCarRig {
   /** Faros, pilotos y brillos según la luz de la hora. */
   setLight: (light: Daylight) => void;
   setBodyVisible: (visible: boolean) => void;
+  /** Dónde pisa cada rueda, en metros desde el centro (x a la derecha, z hacia atrás), y su ancho: delantera izquierda, delantera derecha, trasera izquierda, trasera derecha. Vacío si no tiene. */
+  wheels: { x: number; z: number; w: number }[];
   dispose: () => void;
 }
 
@@ -644,28 +646,10 @@ export function createSportsCar(
     bodyGeo.computeVertexNormals();
   };
 
-  // --- 9. Lightweight Procedural Drift Tire-Smoke Particle Pool ---
+  // --- 9. Humo del capó y del escape (el de las ruedas, en world/tyrefx.ts) ---
   const smokeTex = track(createSmokeTexture());
   const smokeGeo = track(new THREE.PlaneGeometry(0.95, 0.95));
   smokeGeo.rotateX(-Math.PI / 2);
-  const particles: DriftParticle[] = [];
-  for (let i = 0; i < 16; i++) {
-    const mat = track(
-      new THREE.MeshBasicMaterial({
-        map: smokeTex,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-      })
-    );
-    const mesh = new THREE.Mesh(smokeGeo, mat);
-    mesh.visible = false;
-    root.add(mesh);
-    particles.push({ mesh, mat, age: 1, life: 0.5, vx: 0, vy: 0, vz: 0 });
-  }
-  let nextParticleIdx = 0;
-  let smokeSpawnTimer = 0;
-
   // humo oscuro del capó cuando el coche está muy dañado
   const hoodMat = track(new THREE.MeshBasicMaterial({ map: smokeTex, transparent: true, opacity: 0, depthWrite: false, color: 0x2a2a2e }));
   const hoodParticles: DriftParticle[] = [];
@@ -833,43 +817,6 @@ export function createSportsCar(
       p.mesh.scale.setScalar(0.25 + t * 1.1);
       p.mat.opacity = (1 - t) * (1 - t) * (p.mat.userData.k as number) * (1 - 0.3 * light.dark);
     }
-
-    // 5. Drift tire smoke puffs from rear tires (disabled in cockpit view)
-    if (bodyVisible && state.driftIntensity > 0.25) {
-      smokeSpawnTimer += dt;
-      if (smokeSpawnTimer > 0.035) {
-        smokeSpawnTimer = 0;
-        for (const side of [-CAR.rearX, CAR.rearX]) {
-          const p = particles[nextParticleIdx];
-          nextParticleIdx = (nextParticleIdx + 1) % particles.length;
-          p.age = 0;
-          p.life = 0.42 + Math.random() * 0.2;
-          p.mesh.position.set(side + (Math.random() - 0.5) * 0.14, 0.14, CAR.rearZ + 0.2);
-          p.mesh.scale.setScalar(0.55);
-          p.mesh.visible = true;
-          p.vx = -state.driftSlipRad * 2.2 + (Math.random() - 0.5) * 0.8;
-          p.vy = 0.45 + Math.random() * 0.35;
-          p.vz = 2.6 + Math.random() * 1.4;
-        }
-      }
-    }
-
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
-      if (!p.mesh.visible) continue;
-      p.age += dt;
-      if (p.age >= p.life) {
-        p.mesh.visible = false;
-        continue;
-      }
-      const t = p.age / p.life;
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y += p.vy * dt;
-      p.mesh.position.z += p.vz * dt;
-      const s = 0.55 + t * 1.75;
-      p.mesh.scale.setScalar(s);
-      p.mat.opacity = (1 - t) * (1 - t) * (0.44 - 0.1 * light.dark);
-    }
   };
 
   const setPaint = (paint: CarPaintPreset) => {
@@ -891,9 +838,6 @@ export function createSportsCar(
     }
     underglowMesh.visible = visible && light.under > 0.02;
     if (!visible) {
-      for (let i = 0; i < particles.length; i++) {
-        particles[i].mesh.visible = false;
-      }
       for (const p of hoodParticles) p.mesh.visible = false;
     }
   };
@@ -916,6 +860,7 @@ export function createSportsCar(
       }
     },
     setBodyVisible,
+    wheels: [[CAR.frontX, CAR.frontZ], [CAR.rearX, CAR.rearZ]].flatMap(([x, z]) => [{ x: -x, z, w: CAR.wheelW }, { x, z, w: CAR.wheelW }]),
     dispose,
   };
 }

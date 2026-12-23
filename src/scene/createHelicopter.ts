@@ -107,5 +107,5 @@ export function createHelicopter(paint: CarPaintPreset, light: Daylight): Sports
   const dispose = () => {
     root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } });
   };
-  return { root, chassisGroup, updateFromState, setPaint, setLight, setBodyVisible, dispose };
+  return { root, chassisGroup, updateFromState, setPaint, setLight, setBodyVisible, wheels: [], dispose };
 }
