@@ -123,7 +123,7 @@ export const ROAD_COLOR = /* glsl */`
     vec3 c = asphalt(vOXZ, mid);
     // rodadas donde circula el tráfico (mismo reparto que Traffic.laneFor) y goteo de aceite entre ellas
     float lane = halfW >= 4.0 ? halfW * 0.5 : 0.0, du = abs(off - lane);
-    float rut = exp(-pow((du - 0.76) / 0.27, 2.0)) * str, oil = exp(-pow(du / 0.34, 2.0)) * str * smoothstep(0.35, 0.75, nR(vOXZ / 5.0));
+    float dr = (du - 0.76) / 0.27, dl = du / 0.34, rut = exp(-dr * dr) * str, oil = exp(-dl * dl) * str * smoothstep(0.35, 0.75, nR(vOXZ / 5.0));
     c *= 1.0 - (0.24 + 0.10 * mid) * rut - 0.22 * oil;
     rdGloss = 0.45 * rut + 0.3 * oil;
     // polvo y tierra junto al bordillo

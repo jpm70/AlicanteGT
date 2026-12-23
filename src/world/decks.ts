@@ -20,6 +20,8 @@ export interface DeckLine {
 export const DECK_CELL = 30;
 /** Profundidad (m) a partir de la cual el túnel va cubierto (como `OPEN_LIMIT` de tools/world_decks.py). */
 export const OPEN_LIMIT = 5.6;
+/** Lo que queda el techo por debajo del terreno (m), también como allí. */
+export const ROOF_DOWN = 0.45;
 /** Boca de la rampa del túnel: hasta esta profundidad (m) el coche de la calle puede entrar en ella; más abajo la trinchera tiene pretil (`trenchPush`). */
 export const MOUTH = 0.3;
 /** Pretil de la trinchera: de la cara del muro (medio ancho de la calzada) a 0,5 m más allá; tapa también la franja de suelo recortada (hueco a medio ancho + 0,25). */

@@ -47,6 +47,18 @@ describe('recorte de la calle bajo puentes y túneles', () => {
     expect(area(g)).toBeCloseTo(4000 - 8 * 50, 0);
   });
 
+  test('túnel: lo que se hunde en el suelo no asoma por el techo del tramo cubierto, y lo demás no se toca', async () => {
+    const hill = (x: number) => x * 0.05, d: DeckLine[] = [{ w: 8, p: [[0, 0, 0], [56, 0, -5.6], [66, 0, -6.6], [96, 0, -6.6]] }], c = cutter(d, hill);
+    const at = (dy: number) => { const g = slab(-20, -20, 96, 20, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, hill(p.getX(i)) + dy); return g; };
+    const low = at(-0.8), high = at(-0.3), all = 116 * 40;
+    expect(await c.cut(low, ONE, O, -0.35, undefined, undefined, 'roof')).toBeGreaterThan(0);
+    expect(area(low, (x, z) => x > 56 && Math.abs(z) < 4)).toBeCloseTo(0, 2);
+    expect(area(low)).toBeCloseTo(all - 40 * 8, 0);
+    expect(await c.cut(high, ONE, O, -0.35, undefined, undefined, 'roof')).toBe(0);
+    const bridge = cutter([{ w: 10, p: [[0, 0, 0], [10, 0, 1], [20, 0, 4], [60, 0, 5]] }]), g = slab(-20, -20, 80, 20, 0.12);
+    expect(await bridge.cut(g, ONE, O, -0.35, undefined, undefined, 'roof')).toBe(0);                 // en los puentes, nada
+  });
+
   test('las líneas pintadas del tablero bajan al asfalto en ladera, y las de la calle de abajo no', async () => {
     const hill = (_x: number, z: number) => z * 0.06, c = cutter([{ w: 10, p: [[0, 0, 5], [40, 0, 5]] }], hill), g = slab(5, 3, 35, 4, 0, 1), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) p.setY(i, hill(0, p.getZ(i)) + 0.05 + 5);

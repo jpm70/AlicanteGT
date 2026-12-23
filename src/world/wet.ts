@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
+import { dayGlsl } from './lamps';
 
 /**
  * Suelo mojado que refleja de verdad, con lluvia y en calidad máxima: coches, farolas, fachadas y cielo.
@@ -24,7 +25,7 @@ export function mirrorAlpha(sh: Shader, expr: string): void {
   sh.uniforms.uMirror = WET.uMirror;
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform float uMirror;')
-    .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n  gl_FragColor.a = 1.0 - uMirror * clamp(${expr}, 0.0, 1.0) * smoothstep(0.6, 0.9, (vec4(normal, 0.0) * viewMatrix).y);`);
+    .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n  gl_FragColor.a = 1.0 - uMirror * ${dayGlsl()} * clamp(${expr}, 0.0, 1.0) * smoothstep(0.6, 0.9, (vec4(normal, 0.0) * viewMatrix).y);`);
 }
 
 /** Lo mismo para los suelos que no tienen sombreador propio (líneas pintadas, mosaico de la Explanada). `film`: cuánto reflejan fuera de los charcos; `pools`: si los charcos de la calzada los cubren. */

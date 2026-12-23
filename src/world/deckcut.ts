@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type DeckLine, OPEN_LIMIT } from './decks';
+import { type DeckLine, OPEN_LIMIT, ROOF_DOWN } from './decks';
 
 /**
  * Recorte de la calle bajo puentes y túneles. Las teselas traen la calle de abajo entera también donde un tablero arranca a ras de suelo (o una rampa de túnel
@@ -16,6 +16,8 @@ const MARK_UP = 0.05;
 export const CUT_TOP = 1.8;
 /** ¿Va abierto, sin techo, este tramo de túnel? */
 const open = (d: DeckLine, i: number) => { const h = (k: number) => d.o0?.[k] ?? d.p[k][2], o = Math.min(h(i), h(i + 1)); return o < -0.05 && o > -OPEN_LIMIT - 0.01; };      // con las alturas con las que se dibujó
+/** ¿Va cubierto de punta a punta? */
+const roofed = (d: DeckLine, i: number) => { const h = (k: number) => d.o0?.[k] ?? d.p[k][2]; return Math.max(h(i), h(i + 1)) <= 0.01 - OPEN_LIMIT; };
 /** Metros de calzada antes de cada extremo del tablero en los que no puede haber acera, y margen a cada lado (el bordillo de verdad va por el borde del carril). */
 const APRON = 2.5, APRON_IN = 0.5;
 const CELL = 8;
@@ -28,8 +30,8 @@ export const drivable = (d: DeckLine) => d.w > 3.5 && !(d.w <= 5 && d.p.some((q)
 /** Normal (−tz, tx) del eje en cada punto, la que usa la malla para los dos bordes (tools/world_decks.py): entre el punto de antes y el de después. */
 const normals = (P: DeckLine['p']) => P.map((_, i) => { const a = P[Math.max(i - 1, 0)], b = P[Math.min(i + 1, P.length - 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; });
 
-/** Tramo de tablero: cuatro lados (nx·x + nz·z + c ≥ 0 dentro) y la cota de su superficie, y = gx·x + gz·z + g0. `ox`, `oz`, `o0`: lo mismo con su altura sobre el terreno. */
-interface Prism { n: Float64Array; gx: number; gz: number; g0: number; ox: number; oz: number; o0: number; x0: number; x1: number; z0: number; z1: number; apron: boolean; open: boolean }
+/** Tramo de tablero: cuatro lados (nx·x + nz·z + c ≥ 0 dentro) y la cota de su superficie, y = gx·x + gz·z + g0. `ox`, `oz`, `o0`: lo mismo con su altura sobre el terreno. `roof`: ídem con el techo, en los tramos de túnel cubiertos. */
+interface Prism { n: Float64Array; gx: number; gz: number; g0: number; ox: number; oz: number; o0: number; x0: number; x1: number; z0: number; z1: number; apron: boolean; open: boolean; roof: [number, number, number] | null }
 
 export class DeckCutter {
   private cells = new Map<number, Prism[]>();
@@ -53,7 +55,7 @@ export class DeckCutter {
         const na = nor[Math.max(i, 0)], nb = nor[Math.min(i + 1, n - 1)], h = d.w / 2 - (inset || (apron ? APRON_IN : 0));
         const q = [[ax - na[0] * h, az - na[1] * h], [bx - nb[0] * h, bz - nb[1] * h], [bx + nb[0] * h, bz + nb[1] * h], [ax + na[0] * h, az + na[1] * h]];
         const X = q.map((v) => v[0]), Z = q.map((v) => v[1]);
-        const p: Prism = { n: new Float64Array(12), gx: 0, gz: 0, g0: 0, ox: 0, oz: 0, o0: 0, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z), apron: apron && !inset, open: !apron && open(d, i) };
+        const p: Prism = { n: new Float64Array(12), gx: 0, gz: 0, g0: 0, ox: 0, oz: 0, o0: 0, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z), apron: apron && !inset, open: !apron && open(d, i), roof: null };
         if (p.x1 < x0 || p.x0 > x1 || p.z1 < z0 || p.z0 > z1) continue;
         const cx = (X[0] + X[1] + X[2] + X[3]) / 4, cz = (Z[0] + Z[1] + Z[2] + Z[3]) / 4;
         for (let k = 0; k < 4; k++) {
@@ -65,6 +67,7 @@ export class DeckCutter {
         const ya = hf(ax, az) + ao + DECK_UP, yb = hf(bx, bz) + bo + DECK_UP, g = (yb - ya) / l2;
         p.gx = g * (bx - ax); p.gz = g * (bz - az); p.g0 = ya - p.gx * ax - p.gz * az;
         const a0 = d.o0 && !apron ? d.o0[i] : ao, go = ((d.o0 && !apron ? d.o0[i + 1] : bo) - a0) / l2; p.ox = go * (bx - ax); p.oz = go * (bz - az); p.o0 = a0 - p.ox * ax - p.oz * az;
+        if (!apron && !inset && roofed(d, i)) { const ra = hf(ax, az), r = (hf(bx, bz) - ra) / l2; p.roof = [r * (bx - ax), r * (bz - az), ra - r * ((bx - ax) * ax + (bz - az) * az) - ROOF_DOWN + 0.1]; }      // algo por encima: con el redondeo de las teselas quedaba un hilo a la vista
         this.count++;
         this.bx0 = Math.min(this.bx0, p.x0); this.bx1 = Math.max(this.bx1, p.x1); this.bz0 = Math.min(this.bz0, p.z0); this.bz1 = Math.max(this.bz1, p.z1);
         for (let i2 = Math.floor(p.x0 / CELL); i2 <= Math.floor(p.x1 / CELL); i2++) for (let j = Math.floor(p.z0 / CELL); j <= Math.floor(p.z1 / CELL); j++) {
@@ -103,9 +106,10 @@ export class DeckCutter {
 
   /**
    * Quita de la malla (en su sitio) lo que queda dentro de la huella de un tablero, entre `lo` y `hi` metros sobre su superficie. Mundo = posición × scale + offset.
-   * `front`: qué hacer delante de los extremos del tablero: nada (calzada, suelo), quitar (bordillo) o quitar y asfaltar (aceras). Devuelve cuántos triángulos ha tocado.
+   * `front`: qué hacer delante de los extremos del tablero: nada (calzada, suelo), quitar (bordillo) o quitar y asfaltar (aceras). Con 'roof' es otra cosa: solo los túneles
+   * cubiertos, y hasta su techo (lo que se hunde en el suelo y asomaba dentro). Devuelve cuántos triángulos ha tocado.
    */
-  async cut(geo: THREE.BufferGeometry, scale: { x: number; y: number; z: number }, offset: { x: number; y: number; z: number }, lo: number, pause?: Pause, hi = CUT_TOP, front: 'keep' | 'drop' | 'pave' = 'keep'): Promise<number> {
+  async cut(geo: THREE.BufferGeometry, scale: { x: number; y: number; z: number }, offset: { x: number; y: number; z: number }, lo: number, pause?: Pause, hi = CUT_TOP, front: 'keep' | 'drop' | 'pave' | 'roof' = 'keep'): Promise<number> {
     if (!this.count) return 0;
     const pos = geo.attributes.position, idx = geo.index;
     if (!idx) return 0;
@@ -126,14 +130,14 @@ export class DeckCutter {
       seen.clear();
       for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
         const arr = this.cells.get(i * 100003 + j);
-        if (arr) for (const p of arr) if ((front !== 'keep' || !p.apron) && p.x1 > x0 && p.x0 < x1 && p.z1 > z0 && p.z0 < z1) seen.add(p);
+        if (arr) for (const p of arr) if ((front === 'roof' ? p.roof : front !== 'keep' || !p.apron) && p.x1 > x0 && p.x0 < x1 && p.z1 > z0 && p.z0 < z1) seen.add(p);
       }
       if (!seen.size) continue;
       for (let k = 0; k < 3; k++) V[k * 3 + 1] = P[ia[t * 3 + k] * 3 + 1] * scale.y + offset.y;
       let parts: number[][] = [[1, 0, 0, 0, 1, 0, 0, 0, 1]], touched = false;     // polígonos convexos en pesos del triángulo
       for (const p of seen) {
         const out: number[][] = [];
-        for (const poly of parts) { const r = subtract(poly, V, p, p.apron ? -0.4 : lo, p.apron ? 0.6 : p.open && hi === CUT_TOP ? OPEN_LIMIT + 3 : hi);
+        for (const poly of parts) { const r = subtract(poly, V, p, p.apron ? -0.4 : lo, p.apron ? 0.6 : p.open && hi === CUT_TOP ? OPEN_LIMIT + 3 : hi, front === 'roof' ? p.roof : null);
           if (r) {
             touched = true; out.push(...r.out);
             if (p.apron && front === 'pave') for (let k = 2; k < r.cut.length / 3; k++) for (const v of [0, k - 1, k]) {
@@ -231,18 +235,18 @@ export function endSkirts(decks: DeckLine[], like: THREE.BufferGeometry, hf: (x:
 }
 
 /** Polígono (pesos) menos el prisma: los trozos de fuera (`out`) y el de dentro (`cut`), o null si no se tocan. */
-function subtract(poly: number[], V: Float64Array, p: Prism, lo: number, hi: number): { out: number[][]; cut: number[] } | null {
+function subtract(poly: number[], V: Float64Array, p: Prism, lo: number, hi: number, roof: Prism['roof'] = null): { out: number[][]; cut: number[] } | null {
   const out: number[][] = [];
   let inside = poly;
   for (let k = 0; k < 6 && inside.length; k++) {
-    // distancia con signo de cada vértice al plano k (dentro ≥ 0): cuatro lados, por encima de `lo` y por debajo de `hi`
+    // distancia con signo de cada vértice al plano k (dentro ≥ 0): cuatro lados, por encima de `lo` y por debajo de `hi` o del techo
     const n = inside.length / 3, D = new Array<number>(n);
     let pos = 0, neg = 0;
     for (let i = 0; i < n; i++) {
       const a = inside[i * 3], b = inside[i * 3 + 1], c = inside[i * 3 + 2], x = a * V[0] + b * V[3] + c * V[6], z = a * V[2] + b * V[5] + c * V[8];
       let d: number;
       if (k < 4) d = p.n[k * 3] * x + p.n[k * 3 + 1] * z + p.n[k * 3 + 2];
-      else { const h = a * V[1] + b * V[4] + c * V[7] - (p.gx * x + p.gz * z + p.g0); d = k === 4 ? h - lo : hi - h; }
+      else { const y = a * V[1] + b * V[4] + c * V[7], h = y - (p.gx * x + p.gz * z + p.g0); d = k === 4 ? h - lo : roof ? roof[0] * x + roof[1] * z + roof[2] - y : hi - h; }
       D[i] = d; if (d > 1e-4) pos++; else if (d < -1e-4) neg++;
     }
     if (!pos) return null;                                                   // queda todo fuera: no se toca

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { CarPaintPreset, CarState } from '../types/game';
 import type { Daylight } from '../world/daytime';
 import { ADD } from '../world/wet';
-import { CAR, createBodyGeometry, createCabinGeometry, createRimGeometry, createTireGeometry } from './carBody';
+import type { Headlamps } from '../world/lamps';
+import { CAR, createBeamCones, createContactShadowTexture, createBodyGeometry, createCabinGeometry, createRimGeometry, createTireGeometry } from './carBody';
 
 export interface SportsCarRig {
   root: THREE.Group;
@@ -14,8 +15,11 @@ export interface SportsCarRig {
   setBodyVisible: (visible: boolean) => void;
   /** Dónde pisa cada rueda, en metros desde el centro (x a la derecha, z hacia atrás), y su ancho: delantera izquierda, delantera derecha, trasera izquierda, trasera derecha. Vacío si no tiene. */
   wheels: { x: number; z: number; w: number }[];
+  headlamps?: Headlamps;
   dispose: () => void;
 }
+
+const LAMPS: Headlamps = { y: 0.47, z: -2.2, half: 0.57, tint: [0.88, 0.94, 1] };
 
 interface DriftParticle {
   mesh: THREE.Mesh;
@@ -25,67 +29,6 @@ interface DriftParticle {
   vx: number;
   vy: number;
   vz: number;
-}
-
-function createContactShadowTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.clearRect(0, 0, 256, 512);
-  // Soft outer ambient shadow
-  const gradOuter = ctx.createRadialGradient(128, 256, 20, 128, 256, 122);
-  gradOuter.addColorStop(0, 'rgba(0, 0, 0, 0.82)');
-  gradOuter.addColorStop(0.55, 'rgba(0, 0, 0, 0.45)');
-  gradOuter.addColorStop(0.82, 'rgba(0, 0, 0, 0.14)');
-  gradOuter.addColorStop(1, 'rgba(0, 0, 0, 0)');
-
-  ctx.save();
-  ctx.translate(128, 256);
-  ctx.scale(0.92, 1.88);
-  ctx.translate(-128, -256);
-  ctx.fillStyle = gradOuter;
-  ctx.fillRect(0, 0, 256, 512);
-  ctx.restore();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function createHeadlightPoolTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.clearRect(0, 0, 256, 512);
-  // Dual overlapping forward headlight cones projected onto asphalt
-  const drawBeam = (cx: number) => {
-    const grad = ctx.createRadialGradient(cx, 480, 6, cx, 240, 245);
-    grad.addColorStop(0, 'rgba(255, 250, 232, 0.92)');
-    grad.addColorStop(0.22, 'rgba(235, 246, 255, 0.56)');
-    grad.addColorStop(0.58, 'rgba(186, 224, 255, 0.22)');
-    grad.addColorStop(1, 'rgba(150, 205, 255, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(cx - 12, 495);
-    ctx.lineTo(cx - 108, 20);
-    ctx.lineTo(cx + 108, 20);
-    ctx.lineTo(cx + 12, 495);
-    ctx.closePath();
-    ctx.fill();
-  };
-
-  drawBeam(92);
-  drawBeam(164);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
 }
 
 function createRadialGlowTexture(innerRgba: string, midRgba: string): THREE.CanvasTexture {
@@ -397,61 +340,8 @@ export function createSportsCar(
     headPods.push({ hg, side, y: hg.position.y, rx: hg.rotation.x, rz: hg.rotation.z });
   }
 
-  // Volumetric translucent headlight cones extending along -Z
-  const beamConeGeo = track(new THREE.ConeGeometry(1.3, 11.5, 28, 6, true));
-  beamConeGeo.translate(0, -5.75, 0);
-  beamConeGeo.rotateX(Math.PI / 2); // Tip at origin, flares toward -Z
-  {                                  // la luz se desvanece con la distancia: sin aro duro ni facetas al final del cono (se veía como un polígono gris sobre el coche)
-    const pos = beamConeGeo.getAttribute('position'), col = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) { const t = Math.min(1, Math.max(0, -pos.getZ(i) / 11.5)); const f = Math.pow(1 - t, 2.2) * Math.min(1, t * 6); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = f; }
-    beamConeGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  }
-  const beamConeMat = track(
-    new THREE.MeshBasicMaterial({
-      color: 0xe8f3ff,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.14,
-      ...ADD,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  const leftBeam = new THREE.Mesh(beamConeGeo, beamConeMat);
-  leftBeam.position.set(-0.57, 0.47, -2.2);
-  leftBeam.rotation.x = -0.045;
-  chassisGroup.add(leftBeam);
-
-  const rightBeam = new THREE.Mesh(beamConeGeo, beamConeMat);
-  rightBeam.position.set(0.57, 0.47, -2.2);
-  rightBeam.rotation.x = -0.045;
-  chassisGroup.add(rightBeam);
-  // los haces solo se ven desde delante o de lado: desde atrás (cámara de persecución) se superponían sobre el techo como un polígono gris
-  let beamBase = 0;
-  const _bp = new THREE.Vector3();
-  leftBeam.onBeforeRender = (_r, _s, camera) => {
-    leftBeam.worldToLocal(_bp.copy(camera.position));
-    beamConeMat.opacity = beamBase * Math.min(1, Math.max(0, (-_bp.z - 1) / 6));   // 0 detrás de los faros, 1 delante
-  };
-
-  // Projected headlight asphalt pool (illuminates the real street ahead!)
-  const poolTex = track(createHeadlightPoolTexture());
-  const poolGeo = track(new THREE.PlaneGeometry(8.6, 20.0));
-  poolGeo.rotateX(-Math.PI / 2);
-  const poolMat = track(
-    new THREE.MeshBasicMaterial({
-      map: poolTex,
-      transparent: true,
-      opacity: 0.4,
-      ...ADD,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    })
-  );
-  const headlightPool = new THREE.Mesh(poolGeo, poolMat);
-  headlightPool.position.set(0, 0.04, -12.1);
-  root.add(headlightPool);
+  const beams = track(createBeamCones(LAMPS.half, LAMPS.y, LAMPS.z));
+  chassisGroup.add(...beams.cones);
 
   // --- 6. Rear Full-Width LED Tail-Light Bar + Intense Brake Flare ---
   const tailBarGeo = track(new THREE.BoxGeometry(1.42, 0.06, 0.05));
@@ -695,14 +585,7 @@ export function createSportsCar(
 
     const hl = d.head;
     headlightLensMat.emissiveIntensity = 1.4 + hl * 2.8;
-    beamBase = hl * 0.1;
-    beamConeMat.opacity = beamBase;
-    beamConeMat.color.setRGB(...d.beam);
-    poolMat.opacity = hl * 0.85;
-    poolMat.color.setRGB(...d.pool);
-    headlightPool.visible = hl > 0.05;
-    leftBeam.visible = hl > 0.05;
-    rightBeam.visible = hl > 0.05;
+    beams.set(hl, d.beam);
 
     underglowMat.opacity = d.under * 0.42;
     underglowMesh.visible = d.under > 0.02;
@@ -861,6 +744,7 @@ export function createSportsCar(
     },
     setBodyVisible,
     wheels: [[CAR.frontX, CAR.frontZ], [CAR.rearX, CAR.rearZ]].flatMap(([x, z]) => [{ x: -x, z, w: CAR.wheelW }, { x, z, w: CAR.wheelW }]),
+    headlamps: LAMPS,
     dispose,
   };
 }
