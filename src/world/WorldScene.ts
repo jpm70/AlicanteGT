@@ -47,6 +47,7 @@ import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
 import { hideShopGlass } from './shopGlass';
 import { DeckCutter, endSkirts } from './deckcut';
+import { levelDecks, shiftDecks } from './decklevel';
 import { DeckIndex, type DeckLine, MOUTH, OPEN_LIMIT, PARAPET_OUT } from './decks';
 
 const DEG = Math.PI / 180;
@@ -548,13 +549,13 @@ export class WorldScene {
     ]);
     this.manifest = manifest;
     this.roofLean = lean;
-    this.allDecks = allDecks;
+    setDem(dem);
+    this.allDecks = this.cutOn && allDecks ? levelDecks(allDecks, heightAt) : allDecks;
     fetch(`${base}world/tram.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: TramData) => { this.trams.setData(d); this.peds.setTramStops(this.trams.waitSpots()); }).catch(() => undefined);
     fetch(`${base}world/bus_routes.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: { routes: BusRoute[] }) => { this.traffic.setBusRoutes(d.routes); this.peds.setBusStops(d.routes.flatMap((r) => r.stops)); }).catch(() => undefined);
     this.traffic.onBusStop = (x, z) => this.peds.board(x, z);
     this.trams.onStop = (x, z) => this.peds.board(x, z, 18);
     for (const t of manifest.tiles) this.infos.set(`${t.tx}_${t.tz}`, t);
-    setDem(dem);
     this.collision = new CollisionWorld();
     this.traffic.setLand((x, z) => this.collision?.walkable(x, z) ?? true);
     this.collision.setBounds(manifest.tx[0] * TILE, manifest.tz[0] * TILE, (manifest.tx[1] + 1) * TILE, (manifest.tz[1] + 1) * TILE);
@@ -641,9 +642,15 @@ export class WorldScene {
       const meshes: THREE.Mesh[] = [];
       gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
       this.sliceStart = performance.now();
+      if (this.cutOn && this.allDecks) {                // las alturas igualadas de los puentes de doble calzada
+        const key = (d: DeckLine) => `${d.w},${d.p.length},${d.p[0][0]},${d.p[0][1]}`, lev = new Map(this.allDecks.filter((d) => d.o0).map((d) => [key(d), d]));
+        col.decks = ((col.decks ?? []) as DeckLine[]).map((d) => lev.get(key(d)) ?? d);
+      }
       const wx = info.tx * TILE, wz = info.tz * TILE, cutter = new DeckCutter(this.cutOn ? this.allDecks ?? ((col.decks ?? []) as DeckLine[]) : [], heightAt, wx - 30, wz - 30, wx + TILE + 30, wz + TILE + 30);
       for (const m of meshes) {                        // la calle que atravesaba los puentes y tapaba las rampas de los túneles
         const lo = CUT_FROM[m.name];
+        if (m.name === 'Deck' || m.name === 'Struct') await shiftDecks(m.geometry, m.scale, m.position, (col.decks ?? []) as DeckLine[], heightAt, () => this.yieldIfLong());
+        if (m.name === 'Struct' && cutter.count) await new DeckCutter(this.allDecks?.filter((d) => d.o0) ?? [], heightAt, wx - 30, wz - 30, wx + TILE + 30, wz + TILE + 30, 0.3).cut(m.geometry, m.scale, m.position, -0.2, () => this.yieldIfLong(), 1.2);   // el pretil del otro sentido, en medio del carril
         if (m.name === 'Marks') await cutter.settle(m.geometry, m.scale, m.position, heightAt, () => this.yieldIfLong());
         if (lo !== undefined && cutter.count) await cutter.cut(m.geometry, m.scale, m.position, lo, () => this.yieldIfLong(), undefined, FRONT[m.name]);
         if (m.name === 'Marks' && cutter.count) await cutter.cut(m.geometry, m.scale, m.position, -0.35, () => this.yieldIfLong(), -0.03);   // y las de la calle que pasa a ras por debajo

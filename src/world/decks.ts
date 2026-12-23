@@ -3,10 +3,10 @@
  * indexados en celdas de 30 m. Lógica pura (la altura del terreno llega como dato) para poder probarla sin escena.
  */
 
-/** `ay`, `by`: cota real del tablero en cada extremo (terreno bajo su EJE + altura). El tablero es plano a lo ancho: en una ladera, terreno bajo el coche + altura lo hundía por un lado y lo dejaba flotando por el otro. */
-export interface DeckSeg { tile: string; ax: number; az: number; ao: number; bx: number; bz: number; bo: number; hw: number; ay: number; by: number }
+/** `ay`, `by`: cota real del tablero en cada extremo (terreno bajo su EJE + altura). El tablero es plano a lo ancho: en una ladera, terreno bajo el coche + altura lo hundía por un lado y lo dejaba flotando por el otro. `ta`, `tb`: dirección del eje en cada extremo (ver along). `twin`: puente de doble calzada, sin pretil donde pisa al otro sentido (decklevel.ts). */
+export interface DeckSeg { tile: string; ax: number; az: number; ao: number; bx: number; bz: number; bo: number; hw: number; ay: number; by: number; tax: number; taz: number; tbx: number; tbz: number; twin: DeckLine | null }
 /** Tablero tal como viene en la tesela: ancho y polilínea [x, z, altura sobre el terreno]. */
-export interface DeckLine { w: number; p: [number, number, number][] }
+export interface DeckLine { w: number; p: [number, number, number][]; /** alturas con las que se dibujó la tesela, si decklevel.ts las ha cambiado */ o0?: number[] }
 
 export const DECK_CELL = 30;
 /** Profundidad (m) a partir de la cual el túnel va cubierto (como `OPEN_LIMIT` de tools/world_decks.py). */
@@ -21,6 +21,17 @@ const CAR_HALF = 1.05;
 /** Cota del tablero en la fracción t del tramo; sin cotas propias (pruebas), terreno `base` + altura. */
 const topY = (sg: DeckSeg, t: number, base: number) => (Number.isNaN(sg.ay) ? base + sg.ao + (sg.bo - sg.ao) * t : sg.ay + (sg.by - sg.ay) * t);
 
+/**
+ * Fracción del tramo en (x,z): <0 antes de su principio, >1 pasado su final. En las curvas el tablero está cortado en bisel, por la perpendicular a la dirección media
+ * de los dos tramos; proyectando sobre cada tramo recto, por dentro de la curva se solapaban y por fuera quedaba un hueco, y el coche daba saltos de hasta 0,8 m.
+ */
+function along(sg: DeckSeg, x: number, z: number): number {
+  const da = (x - sg.ax) * sg.tax + (z - sg.az) * sg.taz, db = (sg.bx - x) * sg.tbx + (sg.bz - z) * sg.tbz;
+  if (da >= 0 && db >= 0 && da + db > 1e-6) return da / (da + db);
+  const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, t = ((x - sg.ax) * dx + (z - sg.az) * dz) / (dx * dx + dz * dz);
+  return da < 0 && (db >= 0 || t < 0.5) ? Math.min(t, -1e-6) : Math.max(t, 1 + 1e-6);
+}
+
 export class DeckIndex {
   readonly cells = new Map<string, DeckSeg[]>();
 
@@ -34,9 +45,10 @@ export class DeckIndex {
     for (const d of decks) {
       if (d.w <= 5 && d.p.some((q) => q[2] < -0.5)) continue;   // rampas de garaje/parking: el coche no baja por ellas
       if (d.w <= 3.5) continue;                                 // pasarelas y pasos peatonales: el coche no sube por sus rampas (chocaba con sus pilares)
+      const T = d.p.map((_, i) => { const a = d.p[Math.max(0, i - 1)], b = d.p[Math.min(d.p.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; });
       for (let i = 0; i < d.p.length - 1; i++) {
         const [ax, az, ao] = d.p[i], [bx, bz, bo] = d.p[i + 1];
-        const seg: DeckSeg = { tile: key, ax, az, ao, bx, bz, bo, hw: d.w / 2 + 0.3, ay: hf ? hf(ax, az) + ao : NaN, by: hf ? hf(bx, bz) + bo : NaN };
+        const seg: DeckSeg = { tile: key, ax, az, ao, bx, bz, bo, hw: d.w / 2 + 0.3, ay: hf ? hf(ax, az) + ao : NaN, by: hf ? hf(bx, bz) + bo : NaN, tax: T[i][0], taz: T[i][1], tbx: T[i + 1][0], tbz: T[i + 1][1], twin: d.o0 ? d : null };
         const x0 = Math.floor((Math.min(ax, bx) - seg.hw) / C), x1 = Math.floor((Math.max(ax, bx) + seg.hw) / C);
         const z0 = Math.floor((Math.min(az, bz) - seg.hw) / C), z1 = Math.floor((Math.max(az, bz) + seg.hw) / C);
         for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
@@ -59,7 +71,7 @@ export class DeckIndex {
       if (sg.ao >= 0 && sg.bo >= 0) continue;
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
-      const t = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+      const t = along(sg, x, z);
       if (t < 0 || t > 1) continue;
       if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw) continue;
       const o = sg.ao + (sg.bo - sg.ao) * t;
@@ -72,7 +84,7 @@ export class DeckIndex {
   noWalk(x: number, z: number): boolean {
     if (this.openCut(x, z)) return true;
     for (const sg of this.at(x, z) ?? []) {
-      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz, t = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz, t = along(sg, x, z);
       if (!(t >= 0 && t <= 1) || Math.abs((x - sg.ax) * dz - (z - sg.az) * dx) / Math.sqrt(l2) > sg.hw) continue;
       const o = sg.ao + (sg.bo - sg.ao) * t;
       if (o > 0.1 && o < 2.6) return true;
@@ -107,7 +119,7 @@ export class DeckIndex {
     for (const sg of arr) {
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
-      const tr = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+      const tr = along(sg, x, z);
       const t = Math.max(0, Math.min(1, tr));
       const dist = Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t));
       if (dist > sg.hw) continue;
@@ -152,7 +164,7 @@ export class DeckIndex {
       if (sg.ao >= -MOUTH && sg.bo >= -MOUTH) continue;
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
-      const tr = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+      const tr = along(sg, x, z);
       if (tr < 0 || tr > 1) continue;
       const o = sg.ao + (sg.bo - sg.ao) * tr, depth = -o;
       if (depth < MOUTH || depth >= OPEN_LIMIT) continue;
@@ -183,7 +195,7 @@ export class DeckIndex {
     for (const sg of arr) {
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
-      const tr = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+      const tr = along(sg, x, z);
       const t = Math.max(0, Math.min(1, tr));
       const o = sg.ao + (sg.bo - sg.ao) * t;
       if (o < 0.15) continue;
@@ -203,14 +215,14 @@ export class DeckIndex {
   clampPush(x: number, z: number, base: number, carY: number): { push: number; nx: number; nz: number } | null {
     const arr = this.at(x, z);
     if (!arr) return null;
-    let best: { d: number; vx: number; vz: number; hw: number; o: number } | null = null;
+    let best: { d: number; vx: number; vz: number; hw: number; o: number; sg: DeckSeg } | null = null;
     // dos tubos de un túnel pegados (las dos calzadas de la Av. de Dénia) se solapan y en las rampas van a distinta cota: solo cuenta el tablero por el
     // que va el coche (el de cota más cercana a la suya, ±0,3 m); antes, al rozar la huella del otro tubo dejaba de haber muro y se pasaba a él con un escalón
     let h0 = Infinity;
     for (const sg of arr) {
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
-      const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / l2));
+      const t = Math.max(0, Math.min(1, along(sg, x, z)));
       if (Math.hypot(x - (sg.ax + dx * t), z - (sg.az + dz * t)) > sg.hw) continue;
       h0 = Math.min(h0, Math.abs(topY(sg, t, base) - carY));
     }
@@ -221,17 +233,26 @@ export class DeckIndex {
     for (const sg of arr) {
       const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
       if (l2 < 1e-6) continue;
-      const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / l2));
+      const t = Math.max(0, Math.min(1, along(sg, x, z)));
       const o = sg.ao + (sg.bo - sg.ao) * t;
       const dh = Math.abs(topY(sg, t, base) - carY);
       if (dh > 1.2) continue;                                                        // no va sobre este tablero
       const vx = x - (sg.ax + dx * t), vz = z - (sg.az + dz * t), d = Math.hypot(vx, vz);
       if (d <= sg.hw - 0.3 - 1.05 && dh <= h0 + 0.3) return null;                    // dentro del ancho útil de su tablero (en las curvas cuenta el más cercano, no el primero)
       if (dh > h0 + 0.3) continue;
-      if (!best || d < best.d) best = { d, vx, vz, hw: sg.hw, o };
+      if (!best || d < best.d) best = { d, vx, vz, hw: sg.hw, o, sg };
     }
     if (!best || Math.abs(best.o) < 0.6) return null;                                // el tramo más cercano está a ras de suelo (inicio/fin de rampa): sin pretil
     const maxL = best.hw - 0.3 - 1.05;
+    if (best.sg.twin) {                                                              // el costado del coche ya pisa la otra calzada: ahí no hay pretil
+      const sx = x + (best.vx / best.d) * 1.05, sz = z + (best.vz / best.d) * 1.05;
+      for (const sg of arr) {
+        if (!sg.twin || sg.twin === best.sg.twin) continue;
+        const t = along(sg, sx, sz);
+        if (t < 0 || t > 1 || Math.abs(topY(sg, t, base) - carY) > 0.45) continue;
+        if (Math.hypot(sx - (sg.ax + (sg.bx - sg.ax) * t), sz - (sg.az + (sg.bz - sg.az) * t)) < sg.hw - 0.3) return null;
+      }
+    }
     return { push: best.d - maxL, nx: best.vx / best.d, nz: best.vz / best.d };
   }
 }
@@ -239,7 +260,7 @@ export class DeckIndex {
 /** ¿Iba ya el coche por este tramo de rampa? (dentro de sus carriles y a su cota): entonces sigue por él aunque el terreno de al lado quede más bajo que la rampa. */
 function riding(sg: DeckSeg, px: number, pz: number, ref: number): boolean {
   if (Number.isNaN(sg.ay) || Number.isNaN(px)) return false;
-  const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz, t = ((px - sg.ax) * dx + (pz - sg.az) * dz) / l2;
+  const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz, t = along(sg, px, pz);
   return Math.abs((px - sg.ax) * dz - (pz - sg.az) * dx) / Math.sqrt(l2) <= sg.hw - 0.7 && Math.abs(sg.ay + (sg.by - sg.ay) * t - ref) < 0.08;
 }
 

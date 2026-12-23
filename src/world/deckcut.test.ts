@@ -1,3 +1,4 @@
+import { levelDecks } from './decklevel';
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
@@ -115,21 +116,22 @@ describe('cota real del tablero en una ladera', () => {
 });
 
 describe('todos los puentes y túneles de la ciudad, con el relieve de verdad', () => {
-  const decks = JSON.parse(readFileSync('public/world/decks.json', 'utf8')) as DeckLine[];
   setDem(JSON.parse(readFileSync('public/world/dem.json', 'utf8')));
+  const decks = levelDecks(JSON.parse(readFileSync('public/world/decks.json', 'utf8')) as DeckLine[], heightAt);
   const d = new DeckIndex(); d.register('t', decks, heightAt);
 
   test('el coche los recorre enteros, en los dos sentidos y por tres carriles, a la altura del asfalto y sin saltos', () => {
-    const bad: string[] = [], known = [9, 26, 30, 44, 45, 63, 64];           // rampas que en los datos se cruzan o hacen horquilla: ya saltaban antes
+    const bad: string[] = [], known = [9, 26];           // la horquilla de un túnel y dos rampas que en los datos se atraviesan (Palacio de Congresos)
     decks.forEach((dk, n) => {
       for (const dir of [1, -1]) for (const lane of [-0.25, 0, 0.25]) {
         const P = dir > 0 ? dk.p : [...dk.p].reverse();
+        const N = P.map((_, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; });   // cortes en bisel, como la malla
         let y = NaN, px = NaN, pz = NaN, worst = 0, jump = 0, at = 0;
         for (let i = 0; i < P.length - 1; i++) {
           const [ax, az, ao] = P[i], [bx, bz, bo] = P[i + 1], L = Math.hypot(bx - ax, bz - az), ya = heightAt(ax, az) + ao, yb = heightAt(bx, bz) + bo;
           if (L < 0.05) continue;
           for (let s = 0; s < L; s += 0.4) {                                 // 24 m/s a 60 imágenes por segundo
-            const t = s / L, x = ax + (bx - ax) * t - ((bz - az) / L) * lane * dk.w, z = az + (bz - az) * t + ((bx - ax) / L) * lane * dk.w, b = heightAt(x, z), want = ya + (yb - ya) * t;
+            const t = s / L, x = ax + (bx - ax) * t + (N[i][0] * (1 - t) + N[i + 1][0] * t) * lane * dk.w, z = az + (bz - az) * t + (N[i][1] * (1 - t) + N[i + 1][1] * t) * lane * dk.w, b = heightAt(x, z), want = ya + (yb - ya) * t;
             if (Number.isNaN(y)) { y = want; px = x; pz = z; continue; }     // entra a la cota del tablero
             const ny = d.groundY(x, z, b, y, false, px, pz, y - heightAt(px, pz));
             jump = Math.max(jump, Math.abs(ny - y)); y = ny; px = x; pz = z;
