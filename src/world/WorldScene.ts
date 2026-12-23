@@ -49,6 +49,7 @@ import { hideShopGlass } from './shopGlass';
 import { DeckCutter, endSkirts } from './deckcut';
 import { levelDecks, shiftDecks } from './decklevel';
 import { moveWalks, walkShifts } from './deckwalk';
+import { addSeams, SEAM_MESHES } from './seams';
 import { DeckIndex, type DeckLine, MOUTH, OPEN_LIMIT, PARAPET_OUT } from './decks';
 
 const DEG = Math.PI / 180;
@@ -250,6 +251,7 @@ export class WorldScene {
   private palmAssets: PalmAssets | null = null;
   private decks = new DeckIndex();
   private allDecks: DeckLine[] | null = null;                      // los de toda la ciudad, para recortar la calle que invaden (?corte=0: sin recortar)
+  private readonly seamsOn = new URLSearchParams(window.location.search).get('juntas') !== '0';       // faldón en el borde de las teselas
   private readonly cutOn = new URLSearchParams(window.location.search).get('corte') !== '0';
   carY = 0;   // altura de la superficie bajo el coche (puente/túnel incluidos)
   private tunK = 0;                                  // 0 en superficie, 1 bajo tierra: acerca y baja la cámara para no atravesar el terreno
@@ -372,6 +374,7 @@ export class WorldScene {
     this.scene.add(this.rain.mesh);
     this.traffic = new Traffic(this.scene);
     deckHook.off = this.trafficDeckOff;
+    deckHook.aside = (x, z, fx, fz) => this.decks.rampAside(x, z, fx, fz);
     this.police = new Police(this.scene, () => this.collision);
     this.traffic.setSignals(this.signals);
     this.peds = new Pedestrians(this.scene, this.traffic, (x, z) => (this.collision?.sidewalk(x, z) ?? true) && !this.decks.noWalk(x, z), this.signals);   // ni sobre el hueco de las trincheras abiertas (se les veía flotando desde el túnel) ni por las rampas de los puentes
@@ -663,7 +666,7 @@ export class WorldScene {
       if (curb) {                                                                                                         // bordillo, rebajes de los pasos de cebra y alcorques (?walk=0: aceras de antes; ?obra=0: sin rebajes ni alcorques)
         const x0 = info.tx * TILE, z0 = info.tz * TILE, pause = () => this.yieldIfLong();
         curb.updateMatrix();
-        kerbs = await kerbSegments(curb.geometry, curb.scale, curb.position, x0, z0, pause);
+        kerbs = await kerbSegments(curb.geometry, curb.scale, curb.position, x0, z0, pause, TILE);
         roadF = await roadTexture((col.roads ?? []) as RoadRec[], info.tx, info.tz, pause); lt.textures.push(roadF);
         if (kerbs && this.worksOn) {
           const sheet = (names: string[]) => meshes.filter((m) => names.includes(m.name)).map((m) => ({ geo: m.geometry, scale: m.scale, position: m.position }));
@@ -677,6 +680,7 @@ export class WorldScene {
         const n = m.name;
         if (n === 'Detail') { lt.detail = m; hideShopGlass(m.geometry, m.getWorldScale(new THREE.Vector3()).y); }   // sin el cristal opaco que tapaba los escaparates (teselas generadas antes del arreglo del generador)
         await this.srgbToLinearColors(m.geometry.getAttribute('color') as THREE.BufferAttribute | undefined);   // los colores del GLB están en sRGB; Three espera lineal en COLOR_0
+        if (this.seamsOn && SEAM_MESHES.has(n)) await addSeams(m.geometry, m.scale, m.position, wx, wz, TILE, () => this.yieldIfLong());      // que no se vea el cielo entre dos teselas
         m.receiveShadow = n !== 'Water';
         m.castShadow = n === 'Walls' || n === 'Roofs' || n === 'Castle' || n === 'Landmark' || n === 'Struct';
         if ((orthoTex && n in orthoMix) || n === 'Road' || n === 'Sidewalk' || n === 'Water' || n === 'Sand') {
@@ -1129,9 +1133,12 @@ export class WorldScene {
               if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
             return sqrt(d2) - sqrt(d1); }
           ${field ? (kind === 2 ? WALK_PARS : ROAD_PARS) : ''}`)
+        .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+          if (seam) normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);   // el faldón, con la luz del suelo`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 ouv = (vOXZ - uOB.xy) / uOB.zw;
-          if (uOMix > 0.0 && ouv.x > 0.0 && ouv.x < 1.0 && ouv.y > 0.0 && ouv.y < 1.0) {
+          bool seam = max(abs(ouv.x - 0.5), abs(ouv.y - 0.5)) > 0.499965;                                 // el faldón de las uniones (seams.ts): se pinta como el suelo del que cuelga
+          if (uOMix > 0.0 && ouv.x > -0.0002 && ouv.x < 1.0002 && ouv.y > -0.0002 && ouv.y < 1.0002) {
             vec3 oc = texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb;
             ${name === 'Ground' ? `oc = mix(oc, oc * vec3(0.88, 0.8, 0.68), smoothstep(0.4, 0.8, dot(oc, vec3(0.299, 0.587, 0.114))));   // caliza y tierra desnuda (laderas del Benacantil y del Tossal, solares): con sol y bruma salían blanco azulado, como nieve` : ''}
             diffuseColor.rgb = mix(diffuseColor.rgb, oc, uOMix);
@@ -1183,7 +1190,7 @@ export class WorldScene {
             diffuseColor.rgb = mix(diffuseColor.rgb, sand, sandK * 0.8);
           }` : ''}
           ${name === 'Ground' || name === 'Park' ? `{                                                  // laderas y acantilados: roca anaranjada (el Benacantil es caliza ocre) en vez de la ortofoto estirada
-            vec3 gn = normalize(cross(dFdx(vWP), dFdy(vWP)));
+            vec3 gn = seam ? vec3(0.0, 1.0, 0.0) : normalize(cross(dFdx(vWP), dFdy(vWP)));
             float steep = smoothstep(${name === 'Park' ? '0.88, 0.72' : '0.94, 0.74'}, abs(gn.y));
             float n1 = hs(floor(vOXZ * 0.9)), n2 = hs(floor(vOXZ * 0.23 + vec2(vWP.y * 0.5, 0.0)));
             float strat = hs(vec2(floor(vWP.y * 1.6), 7.0));

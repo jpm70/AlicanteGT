@@ -32,6 +32,17 @@ function along(sg: DeckSeg, x: number, z: number): number {
   return da < 0 && (db >= 0 || t < 0.5) ? Math.min(t, -1e-6) : Math.max(t, 1 + 1e-6);
 }
 
+/** Desvío por el costado de una rampa: metros que se aparta, `out` = 1 del todo fuera … 0 ya incorporado, y si va hacia el pie. */
+export interface RampAside { dx: number; dz: number; out: number; down: boolean }
+
+/** ¿Cede el paso el coche (en x,z) que va a incorporarse al pie de la rampa? Mientras el jugador se acerca por el puente, por el lado de dentro; si ya está entrando, sigue. */
+export function rampYield(r: RampAside, x: number, z: number, px: number, pz: number, hx: number, hz: number, speed: number): boolean {
+  if (!r.down || r.out < 0.6 || Math.abs(speed) < 3) return false;
+  const sg = speed < 0 ? -1 : 1, rx = x - px, rz = z - pz, along = (rx * hx + rz * hz) * sg, m = Math.hypot(r.dx, r.dz);
+  const inner = (rx * r.dx + rz * r.dz) / (m || 1);                              // cuánto queda el jugador hacia el lado del puente
+  return along > -4 && along < 12 + Math.abs(speed) * 3 && inner > 2 && inner < 12;
+}
+
 export class DeckIndex {
   readonly cells = new Map<string, DeckSeg[]>();
 
@@ -206,6 +217,30 @@ export class DeckIndex {
       if (!cap) cap = off;
     }
     return cap;
+  }
+
+  /**
+   * Cuánto hay que apartar [x, z] a un vehículo que va a ras de suelo en la dirección (fx,fz) para que no se meta dentro de la rampa de un puente: las calles de servicio
+   * que se incorporan a su pie la pisan en el mapa, y quien subía o bajaba chocaba con un coche metido en la rampa. Se aparta hasta el costado y vuelve a su sitio donde la rampa llega al suelo.
+   */
+  rampAside(x: number, z: number, fx: number, fz: number): RampAside | null {
+    const arr = this.at(x, z);
+    if (!arr) return null;
+    let best = 0, r: RampAside | null = null;
+    for (const sg of arr) {
+      const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l = Math.hypot(dx, dz);
+      if (l < 1e-3 || Math.abs(dx * fx + dz * fz) / l < 0.8) continue;          // la que cruza por debajo sigue su camino
+      const t = along(sg, x, z);
+      if (t < 0 || t > 1) continue;
+      const o = sg.ao + (sg.bo - sg.ao) * t, lat = ((x - sg.ax) * dz - (z - sg.az) * dx) / l;      // lat > 0 hacia (dz, -dx)
+      const need = sg.hw + CAR_HALF - Math.abs(lat), ease = (v: number) => { const k = Math.max(0, Math.min(1, v)); return k * k * (3 - 2 * k); };
+      const out = ease((o - 0.1) / 0.6), push = need * out * (1 - ease(o - 3.2));                              // con más de 4 m de altura se pasa por debajo
+      if (push <= best) continue;
+      best = push;
+      const s = lat < 0 ? -push : push;
+      r = { dx: (dz / l) * s, dz: (-dx / l) * s, out, down: (sg.bo - sg.ao) * (dx * fx + dz * fz) < 0 };
+    }
+    return r;
   }
 
   /**

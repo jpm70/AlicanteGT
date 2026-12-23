@@ -10,21 +10,24 @@ const KERB_DOWN = 0.25;                                                 // hundi
  * Ocho valores por tramo, en metros respecto a (x0, z0): A y B en planta (la calzada siempre al mismo lado), altura abajo en A y B, y arriba en A y B.
  * Devuelve null si la malla no tiene esa estructura.
  */
-export async function kerbSegments(geo: THREE.BufferGeometry, scale: THREE.Vector3, offset: THREE.Vector3, x0: number, z0: number, pause?: () => Promise<void>): Promise<Float32Array | null> {
+export async function kerbSegments(geo: THREE.BufferGeometry, scale: THREE.Vector3, offset: THREE.Vector3, x0: number, z0: number, pause?: () => Promise<void>, size = Infinity): Promise<Float32Array | null> {
   const src = geo.attributes.position, nQ = src.count >> 2;
   if (!nQ || src.count % 4) return null;
-  const T = new Float32Array(nQ * 8);
+  const T = new Float32Array(nQ * 8), cut = (a: number, b: number) => size < Infinity && [0, size].some((v) => Math.abs(a - v) < 0.05 && Math.abs(b - v) < 0.05);
+  let n = 0;
   const X = (i: number) => src.getX(i) * scale.x + offset.x - x0, Y = (i: number) => src.getY(i) * scale.y + offset.y, Z = (i: number) => src.getZ(i) * scale.z + offset.z - z0;
   for (let q = 0; q < nQ; q++) {
     if (pause && q % 1024 === 1023) await pause();
-    const i = q * 4, o = q * 8;
+    const i = q * 4, o = n * 8;
+    if (cut(X(i), X(i + 2)) || cut(Z(i), Z(i + 2))) continue;                                                   // no es un bordillo: el borde de la tesela parte la acera por ahí
+    n++;
     const flip = Math.hypot(X(i + 1) - X(i), Z(i + 1) - Z(i)) < Math.hypot(X(i + 3) - X(i), Z(i + 3) - Z(i));   // el generador da la vuelta al tramo cuando la calzada queda al otro lado
     const a = i, b = flip ? i + 3 : i + 1, ta = flip ? i + 1 : i + 3, tb = i + 2;
     const s = flip ? [b, a, tb, ta] : [a, b, ta, tb];
     T[o] = X(s[0]); T[o + 1] = Z(s[0]); T[o + 2] = X(s[1]); T[o + 3] = Z(s[1]);
     T[o + 4] = Y(s[0]); T[o + 5] = Y(s[1]); T[o + 6] = Y(s[2]); T[o + 7] = Y(s[3]);
   }
-  return T;
+  return n ? T.slice(0, n * 8) : null;
 }
 
 /**
