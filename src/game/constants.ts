@@ -267,9 +267,9 @@ export const ATMOSPHERE_SPECS: Record<AtmosphereMode, AtmosphereLightingSpec> = 
     keyColor: 0xfff8eb,
     keyIntensity: 2.85,
     keyPosition: [16, 28, 12],
-    hemiSkyColor: 0x9bd0ff,
-    hemiGroundColor: 0x5c5752,
-    hemiIntensity: 1.25,
+    hemiSkyColor: 0xe6e4de,                    // casi neutra: con un celeste saturado las sombras de día salían azules y el asfalto parecía agua
+    hemiGroundColor: 0x8a8070,
+    hemiIntensity: 1.55,
     rimColor: 0xdbeafe,
     rimIntensity: 0.7,
     envIntensity: 1.35,

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { RotatePrompt, TouchControls, useCoarsePointer } from './TouchControls';
 import { ALICANTE_LANDMARKS, CAR_PAINT_PRESETS } from '../game/constants';
+import { isUnlocked } from '../game/missions';
 import type {
   AtmosphereMode,
   CameraPreset,
@@ -27,6 +28,8 @@ interface RacingHudProps {
   onAtmosphereChange: (mode: AtmosphereMode) => void;
   paint: CarPaintPreset;
   onPaintChange: (paint: CarPaintPreset) => void;
+  /** ids comprados: las pinturas de pago que falten salen con candado */
+  owned: string[];
   cameraPreset: CameraPreset;
   onCycleCamera: () => void;
   currentLandmarkId: string;
@@ -69,6 +72,7 @@ export const RacingHud: React.FC<RacingHudProps> = ({
   onAtmosphereChange,
   paint,
   onPaintChange,
+  owned,
   cameraPreset,
   onCycleCamera,
   currentLandmarkId,
@@ -300,21 +304,21 @@ export const RacingHud: React.FC<RacingHudProps> = ({
                 className="hidden items-center gap-1.5 pr-1 lg:flex"
               >
                 {CAR_PAINT_PRESETS.map((preset) => {
-                  const selected = preset.id === paint.id;
+                  const selected = preset.id === paint.id, locked = !isUnlocked(preset, owned);
                   return (
                     <button
                       key={preset.id}
                       type="button"
                       onClick={() => onPaintChange(preset)}
-                      title={preset.label}
-                      aria-label={`Color ${preset.label}`}
+                      title={locked ? `${preset.label} · 🔒 ${preset.price} €` : preset.label}
+                      aria-label={locked ? `Color ${preset.label}, bloqueado, ${preset.price} euros` : `Color ${preset.label}`}
                       aria-pressed={selected}
                       className={`h-5 w-5 rounded-full border transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
                         selected
                           ? 'scale-110 border-white ring-2 ring-white/40'
                           : 'border-white/25 hover:scale-105'
                       }`}
-                      style={{ backgroundColor: preset.css }}
+                      style={{ backgroundColor: preset.css, opacity: locked ? 0.4 : 1 }}
                     />
                   );
                 })}

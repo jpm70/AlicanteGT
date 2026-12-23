@@ -25,10 +25,18 @@ export function copRams(d: number, copV: number, carY: number, copY: number): bo
   return d < 3.1 && copV > 3 && (carY < -1e8 || Math.abs(carY - copY) < 1.6);
 }
 
+/** ¿Cuenta como exceso de velocidad? En helicóptero no hay límite. */
+export function speeding(kmh: number, heli: boolean): boolean { return kmh > 135 && !heli; }
+
+/** ¿Pueden detenerte? Casi parado y con una patrulla a menos de 16 m; en helicóptero, solo si está posado en el suelo (`rel` = m sobre el terreno), no en vuelo ni en una azotea. */
+export function canBust(kmh: number, near: number, heli: { landed: boolean } | undefined, rel: number): boolean {
+  return kmh < 8 && near < 16 && (!heli || (heli.landed && Math.abs(rel) < 3));
+}
+
 /**
  * Persecución policial: nivel de búsqueda (0-3 estrellas) que sube con las infracciones (velocidad excesiva, choques)
  * y baja si despistas a los coches (lejos y un rato sin que te vean) o se resuelve si te paras cerca de ellos unos segundos.
- * Los coches patrulla ruedan por la misma máscara de calzada que el jugador (CollisionWorld.resolve), sin IA de rutas:
+ * Los coches patrulla chocan con los edificios como el jugador (CollisionWorld.resolve, sin la máscara de calzada), sin IA de rutas:
  * van hacia ti, giran con limitación y rebotan en las paredes; si se atascan, reaparecen detrás.
  */
 export class Police {
@@ -77,7 +85,7 @@ export class Police {
       const ll = toLatLng(x, z);
       c.s.lat = ll.lat; c.s.lng = ll.lng; c.s.speedMps = 0;
       if (!coll) break;
-      const imp = coll.resolve(c.s);
+      const imp = coll.resolve(c.s, 0, false);
       if (imp === 0) break;
     }
     const l = toLocal(c.s.lat, c.s.lng);
@@ -102,8 +110,8 @@ export class Police {
     const hd = state.headingDeg * Math.PI / 180;
     this.last.px = p.x; this.last.pz = p.z; this.last.hd = hd;
     const kmh = Math.abs(state.speedKmh);
-    // infracciones: ir muy rápido unos segundos
-    if (kmh > 135) { this.overspeed += dt; if (this.overspeed > 3.5) { this.report(this.stars ? 0.6 * dt : 1); if (!this.stars) this.overspeed = 0; } }
+    // infracciones: ir muy rápido unos segundos (en helicóptero no hay límite de velocidad)
+    if (speeding(kmh, !!state.heli)) { this.overspeed += dt; if (this.overspeed > 3.5) { this.report(this.stars ? 0.6 * dt : 1); if (!this.stars) this.overspeed = 0; } }
     else this.overspeed = Math.max(0, this.overspeed - dt);
     if (!this.stars) { this.heat = Math.max(0, this.heat - dt * 0.025); this.nearest = Infinity; for (const l of this.lights) l.intensity = 0; return null; }
 
@@ -124,7 +132,7 @@ export class Police {
       c.lx += Math.sin(c.ry) * c.v * dt; c.lz += Math.cos(c.ry) * c.v * dt;
       const ll = toLatLng(c.lx, c.lz);
       c.s.lat = ll.lat; c.s.lng = ll.lng; c.s.headingDeg = (Math.PI - c.ry) * 180 / Math.PI; c.s.speedMps = c.v;
-      const imp = this.coll()?.resolve(c.s) ?? 0;
+      const imp = this.coll()?.resolve(c.s, 0, false) ?? 0;
       if (imp > 0.2) c.v *= 1 - Math.min(0.6, imp * 0.7);
       const l2 = toLocal(c.s.lat, c.s.lng); c.lx = l2.x; c.lz = l2.z;
       // atascado → reaparece detrás
@@ -137,7 +145,7 @@ export class Police {
     this.nearest = near;
 
     // te paras con la policía encima → detenido
-    if (kmh < 8 && near < 16) { this.nearStill += dt; if (this.nearStill > 3) { ev = 'busted'; } } else this.nearStill = Math.max(0, this.nearStill - dt * 2);
+    if (canBust(kmh, near, state.heli, carY - heightAt(p.x, p.z))) { this.nearStill += dt; if (this.nearStill > 3) { ev = 'busted'; } } else this.nearStill = Math.max(0, this.nearStill - dt * 2);
     // despistados: lejos mucho rato
     if (near > 200) { this.lostFor += dt; this.heat = Math.max(0, this.heat - dt * 0.12); if (this.lostFor > 9) ev = 'escaped'; } else this.lostFor = Math.max(0, this.lostFor - dt * 1.5);   // si te alcanzan un momento, pierdes parte del progreso pero no todo
     if (near < 230) this.heat = Math.min(3.2, this.heat + dt * 0.003 * (kmh > 60 ? 1 : 0));

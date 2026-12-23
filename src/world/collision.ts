@@ -234,9 +234,11 @@ export class CollisionWorld {
 
   /**
    * Resuelve colisiones del coche con edificios y obstáculos; modifica lat/lng y speedMps. Devuelve fuerza del impacto [0..1].
+   * `keepRoad` = false para vehículos que no son el del jugador (patrullas): no se les aplica la máscara de calzada ni tocan `lastX`/`lastZ`, que recuerdan el último punto válido del jugador;
+   * si lo hicieran, con una patrulla activa el coche atravesaba el borde de la calzada (o saltaba hasta la patrulla).
    * `rel` = altura del coche sobre el terreno (m): sobre un puente no le frenan los coches aparcados, jardineras ni farolas de debajo; en un túnel, nada de la calle de arriba.
    */
-  resolve(state: CarState, rel = 0): number {
+  resolve(state: CarState, rel = 0, keepRoad = true): number {
     const l = toLocal(state.lat, state.lng);
     const h = (state.headingDeg * Math.PI) / 180;
     const fx = Math.sin(h), fz = -Math.cos(h); // adelante (x este, z sur)
@@ -256,8 +258,8 @@ export class CollisionWorld {
         }
       }
     }
-    const road = Math.abs(rel) > OFF_GROUND ? { x: cx, z: cz, blocked: false, slid: false } : this.keepOnRoad(state, cx, cz);
-    if (Math.abs(rel) > OFF_GROUND) { this.lastX = cx; this.lastZ = cz; this.hasLast = true; }
+    const road = !keepRoad || Math.abs(rel) > OFF_GROUND ? { x: cx, z: cz, blocked: false, slid: false } : this.keepOnRoad(state, cx, cz);
+    if (keepRoad && Math.abs(rel) > OFF_GROUND) { this.lastX = cx; this.lastZ = cz; this.hasLast = true; }
     if (road.blocked) {
       impact = Math.max(impact, road.slid ? 0.03 : 0.5);   // rozar el bordillo apenas frena; chocar de frente sí
       cx = road.x; cz = road.z;

@@ -10,8 +10,8 @@ import { MiniMap } from './components/MiniMap';
 import { StartScreen } from './components/StartScreen';
 import { Countdown, FinishCard, RaceHud } from './components/RaceHud';
 import { MissionHud, MissionPanel } from './components/MissionHud';
-import { createMission, loadMoney, loadOwned, saveOwned, loadTune, saveTune, relBearing, saveMoney, stepMission, type Mission, type MissionKind } from './game/missions';
-import { bearingTo, distM, loadBest, loadMenu, routeKey, saveBest, saveMenu, startBearing } from './game/race';
+import { createMission, loadMoney, isUnlocked, loadOwned, saveOwned, loadTune, saveTune, relBearing, saveMoney, stepMission, type Mission, type MissionKind } from './game/missions';
+import { bearingTo, canReset, distM, loadBest, loadMenu, routeKey, saveBest, saveMenu, startBearing, travelBlocked, type Phase } from './game/race';
 import {
   ALICANTE_LANDMARKS,
   CAR_MODELS,
@@ -91,7 +91,6 @@ function readStartOverrides(): { lat: number; lng: number; bearing: number; cam:
 }
 const START_OVERRIDE = typeof window !== 'undefined' ? readStartOverrides() : null;
 
-type Phase = 'menu' | 'countdown' | 'racing' | 'free' | 'finished';
 const PHYS_STEP = 1 / 120;
 const NO_INPUT: ControlInput = { throttle: false, brake: false, left: false, right: false, handbrake: false };
 /** Radio (m) a la meta para darla por alcanzada. */
@@ -443,10 +442,26 @@ export default function App() {
     } else showToast('Aterriza en el suelo (no en una azotea) para volver al coche');
   }, [showToast]);
 
+  /** Viajes pedidos desde el mapa, «Lugares» o la barra: bloqueados en carrera y en misión. */
+  const travelOk = useCallback(() => {
+    const why = travelBlocked(phaseRef.current, !!missionRef.current);
+    if (why) { setPlacesOpen(false); setMapOpen(false); showToast(why); }
+    return !why;
+  }, [showToast]);
+  const goToPlace = useCallback((pl: Place) => { if (travelOk()) teleportToPlace(pl); }, [teleportToPlace, travelOk]);
+  const goToLandmark = useCallback((l: LandmarkPreset) => { if (travelOk()) teleportToLandmark(l); }, [teleportToLandmark, travelOk]);
+
+  /** Pintura elegida en la barra del juego: las de pago, solo si están compradas. */
+  const pickPaint = useCallback((p: CarPaintPreset) => {
+    if (isUnlocked(p, owned)) handlePaintChange(p);
+    else showToast(`🔒 ${p.label}: ${p.price} € · se compra en el menú (Esc)`);
+  }, [handlePaintChange, owned, showToast]);
+
   const handleReset = useCallback(() => {
+    if (!canReset(phaseRef.current)) return;
     worldRef.current?.police.clear();
     const cfg = sessionRef.current;
-    if (cfg && phaseRef.current !== 'menu' && phaseRef.current !== 'countdown') { void beginSession(cfg, !cfg.dest); return; }
+    if (cfg) { void beginSession(cfg, !cfg.dest); return; }
     const landmark =
       ALICANTE_LANDMARKS.find((l) => l.id === currentLandmarkId) ?? ALICANTE_LANDMARKS[0];
     teleportToLandmark(landmark);
@@ -953,19 +968,20 @@ export default function App() {
       </button>
       {missionHud && phase === 'free' && <MissionHud m={missionHud.m} distM={missionHud.dist} relDeg={missionHud.rel} stars={stars} onCancel={() => { endMission(); showToast('Misión cancelada'); }} />}
       <MissionPanel open={missionsOpen && phase === 'free'} money={money} onPick={startMission} onClose={() => setMissionsOpen(false)} />
-      <MiniMap carStateRef={carStateRef} places={places} expanded={mapOpen} onToggle={() => setMapOpen((o) => !o)} onGo={teleportToPlace} targetRef={missionTargetRef} />
-      <PlacesPanel open={placesOpen} places={places} from={{ lat: telemetry.lat, lng: telemetry.lng }} onClose={() => setPlacesOpen(false)} onGo={teleportToPlace} />
+      <MiniMap carStateRef={carStateRef} places={places} expanded={mapOpen} onToggle={() => setMapOpen((o) => !o)} onGo={goToPlace} targetRef={missionTargetRef} />
+      <PlacesPanel open={placesOpen} places={places} from={{ lat: telemetry.lat, lng: telemetry.lng }} onClose={() => setPlacesOpen(false)} onGo={goToPlace} />
 
       <RacingHud
         telemetry={telemetry}
         atmosphere={atmosphere}
         onAtmosphereChange={applyAtmosphereMode}
         paint={paint}
-        onPaintChange={handlePaintChange}
+        onPaintChange={pickPaint}
+        owned={owned}
         cameraPreset={cameraPreset}
         onCycleCamera={handleCycleCamera}
         currentLandmarkId={currentLandmarkId}
-        onSelectLandmark={teleportToLandmark}
+        onSelectLandmark={goToLandmark}
         audioEnabled={audioEnabled}
         onToggleAudio={handleToggleAudio}
         onReset={handleReset}
