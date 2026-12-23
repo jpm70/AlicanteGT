@@ -8,6 +8,8 @@ interface DriverCockpitOverlayProps {
   atmosphere: AtmosphereMode;
   telemetry: HudTelemetry;
   dockCollapsed: boolean;
+  /** Pintarlo sin que se vea, para que el navegador lo tenga preparado: por encima de todo y casi transparente, porque lo tapado o con opacidad 0 no llega a pintarse. */
+  warm?: boolean;
 }
 
 /* Geometría del cockpit en un lienzo de 1440 x 420 (conducción a la izquierda). */
@@ -100,6 +102,7 @@ export const DriverCockpitOverlay: React.FC<DriverCockpitOverlayProps> = ({
   atmosphere,
   telemetry,
   dockCollapsed,
+  warm = false,
 }) => {
   const wheelRef = useRef<HTMLDivElement | null>(null);
   const shakeRef = useRef<HTMLDivElement | null>(null);
@@ -178,7 +181,7 @@ export const DriverCockpitOverlay: React.FC<DriverCockpitOverlayProps> = ({
   const backlight = night ? 1 : 0.55;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-[5] overflow-hidden select-none" aria-hidden="true">
+    <div className="pointer-events-none fixed inset-0 z-[5] overflow-hidden select-none" style={warm ? { zIndex: 60, opacity: 0.001 } : undefined} aria-hidden="true">
       <div className="absolute inset-0" style={{ background: glare }} />
 
       {/* Montantes A y borde del techo */}
