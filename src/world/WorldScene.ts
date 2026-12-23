@@ -48,6 +48,7 @@ import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYL
 import { hideShopGlass } from './shopGlass';
 import { DeckCutter, endSkirts } from './deckcut';
 import { levelDecks, shiftDecks } from './decklevel';
+import { moveWalks, walkShifts } from './deckwalk';
 import { DeckIndex, type DeckLine, MOUTH, OPEN_LIMIT, PARAPET_OUT } from './decks';
 
 const DEG = Math.PI / 180;
@@ -646,9 +647,11 @@ export class WorldScene {
         const key = (d: DeckLine) => `${d.w},${d.p.length},${d.p[0][0]},${d.p[0][1]}`, lev = new Map(this.allDecks.filter((d) => d.o0).map((d) => [key(d), d]));
         col.decks = ((col.decks ?? []) as DeckLine[]).map((d) => lev.get(key(d)) ?? d);
       }
+      const walks = this.cutOn && this.allDecks ? walkShifts((col.decks ?? []) as DeckLine[], this.allDecks, heightAt) : [];   // pasarelas montadas sobre el carril de un puente
       const wx = info.tx * TILE, wz = info.tz * TILE, cutter = new DeckCutter(this.cutOn ? this.allDecks ?? ((col.decks ?? []) as DeckLine[]) : [], heightAt, wx - 30, wz - 30, wx + TILE + 30, wz + TILE + 30);
       for (const m of meshes) {                        // la calle que atravesaba los puentes y tapaba las rampas de los túneles
         const lo = CUT_FROM[m.name];
+        if (m.name === 'Deck' || m.name === 'Struct') await moveWalks(m.geometry, m.scale, m.position, walks, this.allDecks ?? [], heightAt, () => this.yieldIfLong());
         if (m.name === 'Deck' || m.name === 'Struct') await shiftDecks(m.geometry, m.scale, m.position, (col.decks ?? []) as DeckLine[], heightAt, () => this.yieldIfLong());
         if (m.name === 'Struct' && cutter.count) await new DeckCutter(this.allDecks?.filter((d) => d.o0) ?? [], heightAt, wx - 30, wz - 30, wx + TILE + 30, wz + TILE + 30, 0.3).cut(m.geometry, m.scale, m.position, -0.2, () => this.yieldIfLong(), 1.2);   // el pretil del otro sentido, en medio del carril
         if (m.name === 'Marks') await cutter.settle(m.geometry, m.scale, m.position, heightAt, () => this.yieldIfLong());
