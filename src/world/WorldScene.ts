@@ -552,8 +552,34 @@ export class WorldScene {
     onProgress?.('Cargando el barrio…');
     await this.ensureTile(Math.floor(startX / TILE), Math.floor(startZ / TILE));
     this.streamTiles(startX, startZ);
-    try { await this.renderer.compileAsync(this.scene, this.camera); } catch { /* sin compilación asíncrona: se compila al primer uso */ }   // precompila los shaders (evita el tirón al ver algo nuevo)
+    await this.warmUp([this.scene]);                                                                 // precompila los shaders (evita el tirón al ver algo nuevo)
     onProgress?.(`Mundo listo · ${this.loadedCount} teselas`);
+  }
+
+  /**
+   * Compila en segundo plano los shaders de unos objetos, tal como los dibujará el juego, y espera a que estén listos.
+   * El destino importa: con efectos se dibuja en el búfer del compositor (sin tonemapping, en lineal) y Three genera otro programa que para la pantalla.
+   */
+  private async warmUp(objs: THREE.Object3D[]): Promise<void> {
+    const prev = this.renderer.getRenderTarget(), jobs: Promise<unknown>[] = [];
+    try {
+      this.renderer.setRenderTarget(this.composer ? this.composer.renderTarget1 : null);
+      for (const o of objs) jobs.push(this.renderer.compileAsync(o, this.camera, this.scene));
+    } catch { /* sin compilación anticipada: se compila al primer uso */ } finally { this.renderer.setRenderTarget(prev); }
+    await Promise.race([Promise.allSettled(jobs), new Promise((r) => setTimeout(r, 8000))]);           // nunca deja una tesela esperando para siempre
+  }
+
+  /** Materiales ya preparados: por nombre de malla (los de tesela comparten programa entre teselas) o por material si es común. */
+  private readonly warmed = new Set<string>();
+  /** De unos objetos, los que estrenan material (uno por clase). */
+  private unwarmed(root: THREE.Object3D): THREE.Object3D[] {
+    const out: THREE.Object3D[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh; if (!m.isMesh) return;
+      const k = `${m.name || (m.material as THREE.Material).uuid}|${(m as THREE.InstancedMesh).isInstancedMesh ? 1 : 0}|${m.receiveShadow ? 1 : 0}`;
+      if (!this.warmed.has(k)) { this.warmed.add(k); out.push(m); }
+    });
+    return out;
   }
 
   private async ensureTile(tx: number, tz: number): Promise<void> {
@@ -658,6 +684,7 @@ export class WorldScene {
       this.addTrees(lt, (col.trees ?? []) as TreeRec[]);
       this.addLamps(lt, (col.lamps ?? []) as [number, number, number, number?][]);
       await nextFrame();
+      if (this.tiles.size > 0) { const fresh = this.unwarmed(lt.group); if (fresh.length) await this.warmUp(fresh); }   // lo que esta tesela estrena (arena, mosaico…) se compila antes de enseñarla; lo de la primera, en init
       const first = this.tiles.size === 0 && this.revealQueue.length === 0;                       // la primera tesela se muestra entera (se ve bajo la pantalla de carga); las demás, escalonadas
       const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' || n === 'Sand' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' ? 1 : 2);
       const pend: { o: THREE.Object3D; key: string; tris: number; p: number }[] = [];
@@ -676,7 +703,10 @@ export class WorldScene {
       this.peds.addCrosswalks(key, (col.cross ?? []) as number[][]);
       this.peds.addSeats(key, (col.seats ?? []) as number[][]);
       this.peds.addBeach(key, ((col as { beach?: number[][] }).beach ?? []) as number[][]);
+      const nCh = lt.group.children.length;
       this.registerDecks(key, (col.decks ?? []) as { w: number; p: [number, number, number][] }[]);
+      const late = lt.group.children.slice(nCh);                                                      // señales y pretiles de túnel: ocultos hasta tener su shader
+      if (late.length && !first) { late.forEach((o) => { o.visible = false; }); void this.warmUp(late).then(() => late.forEach((o) => { o.visible = true; })); }
       this.collision?.addTile(
         key,
         [...(col.buildings as BuildingCollider[]), ...((col.obstacles ?? []) as BuildingCollider[]).filter((o) => {
@@ -969,6 +999,7 @@ export class WorldScene {
     this.peds.removeSeats(key);
     this.traffic.removeTile(key);
     this.tiles.delete(key);
+    this.warmed.clear();                                                      // al soltar los materiales de la tesela puede irse su shader: la siguiente que lo use lo prepara otra vez
     this.loadedCount = this.tiles.size;
   }
 
@@ -1857,6 +1888,7 @@ export class WorldScene {
     this.rim.intensity = spec.rimIntensity * LK;
     this.rig.setAtmosphere(mode);
     this.wallUniforms.uNight.value = mode === 'night' ? 1 : mode === 'sunset' ? 0.3 : 0;
+    this.warmed.clear();                                                      // otra luz, otros shaders
     this.wetU.value = this.wetOf(mode);
     this.applySky();
     this.applyLamps();
@@ -1882,6 +1914,7 @@ export class WorldScene {
 
   /** Lluvia sí/no: rayas alrededor de la cámara, asfalto mojado con reflejos y luz más apagada. */
   setRain(on: boolean) {
+    this.warmed.clear();
     this.raining = on; this.rain.visible = on;
     this.setAtmosphere(this.mode);
   }
