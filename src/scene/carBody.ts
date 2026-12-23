@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ADD } from '../world/wet';
 
 /**
  * Geometría procedimental de un GT: carrocería moldeada por secciones transversales (loft),
@@ -252,4 +253,66 @@ function mergeAll(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   return out;
+}
+
+/** Sombra difusa de debajo del coche. */
+export function createContactShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, 256, 512);
+  // Soft outer ambient shadow
+  const gradOuter = ctx.createRadialGradient(128, 256, 20, 128, 256, 122);
+  gradOuter.addColorStop(0, 'rgba(0, 0, 0, 0.82)');
+  gradOuter.addColorStop(0.55, 'rgba(0, 0, 0, 0.45)');
+  gradOuter.addColorStop(0.82, 'rgba(0, 0, 0, 0.14)');
+  gradOuter.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+  ctx.save();
+  ctx.translate(128, 256);
+  ctx.scale(0.92, 1.88);
+  ctx.translate(-128, -256);
+  ctx.fillStyle = gradOuter;
+  ctx.fillRect(0, 0, 256, 512);
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Los haces de los dos faros en el aire, desde (±half, y, z) hacia delante. */
+export function createBeamCones(half: number, y: number, z: number) {
+  const L = 11.5, geo = new THREE.ConeGeometry(1.3, L, 28, 6, true).translate(0, -L / 2, 0).rotateX(Math.PI / 2 - 0.045);      // punta en el origen, abre hacia −Z
+  const color = new THREE.Color(), uColor = { value: new THREE.Color() };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uColor }, transparent: true, ...ADD, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying float vT; varying float vH; varying vec3 vN; varying vec3 vV;
+      void main() {
+        vec4 p = modelViewMatrix * vec4(position, 1.0);
+        vT = clamp(-position.z / ${L}, 0.0, 1.0); vH = position.y + ${y.toFixed(3)}; vN = normalMatrix * normal; vV = -p.xyz;
+        gl_Position = projectionMatrix * p;
+      }`,
+    // más tenue cuanto menos aire iluminado se atraviesa (hacia el borde), con la distancia y al llegar al suelo: sin aristas
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor; varying float vT; varying float vH; varying vec3 vN; varying vec3 vV;
+      void main() {
+        float thick = abs(dot(normalize(vN), normalize(vV)));
+        gl_FragColor = vec4(uColor * thick * thick * pow(1.0 - vT, 2.2) * min(1.0, vT * 6.0) * smoothstep(0.0, 0.55, vH), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const cones = [-half, half].map((x) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); return m; });
+  let level = 0;
+  const p = new THREE.Vector3();
+  cones[0].onBeforeRender = (_r, _s, camera) => {                                                              // solo se ven desde delante o de lado: desde atrás se superponían sobre el coche como dos discos grises
+    cones[0].worldToLocal(p.copy(camera.position));
+    uColor.value.copy(color).multiplyScalar(level * Math.min(1, Math.max(0, (-p.z - 1) / 6)));
+  };
+  return { cones, set: (v: number, tint: readonly [number, number, number]) => { level = v * 0.16; color.setRGB(...tint); for (const c of cones) c.visible = v > 0.05; }, dispose: () => { geo.dispose(); mat.dispose(); } };
 }

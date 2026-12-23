@@ -13,6 +13,8 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import type { AtmosphereMode, CameraPreset, CarPaintPreset, CarState } from '../types/game';
 import { createSportsCar, type SportsCarRig } from '../scene/createSportsCar';
 import { createRoadCar, type RoadModelId } from '../scene/createRoadCar';
+import { dayGlsl, glossy, Lamps, retro } from './lamps';
+import { installPointQuads } from './pointlights';
 import { createHelicopter } from '../scene/createHelicopter';
 import { CollisionWorld, type BuildingCollider, type DriveMask } from './collision';
 import { heightAt, setDem, TILE, toLatLng, toLocal, type DemData } from './geo';
@@ -358,6 +360,7 @@ export class WorldScene {
     this.key.shadow.bias = -0.0004;
     this.scene.add(this.key, this.key.target);
     if (!lowPower) { this.far = FarShadow.create(this.scene); this.farQuality(0); }                                           // sombras lejanas de edificios y árboles, vistas desde arriba (?sombra=0: solo las de cerca)
+    this.lamps = Lamps.create(); installPointQuads();
     this.hemi = new THREE.HemisphereLight();
     this.rim = new THREE.DirectionalLight();
     this.scene.add(this.hemi, this.rim);
@@ -407,6 +410,26 @@ export class WorldScene {
     tex.colorSpace = THREE.SRGBColorSpace;
     this.poolMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, ...ADD, opacity: 0.6 * this.light.lamp, visible: this.light.lamp > 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     return this.poolMat;
+  }
+
+  /** Faros del coche y lámparas de los túneles (lamps.ts). */
+  private lamps: Lamps | null = null;
+  private inTunnel = 0;
+  /** Luces de los coches: de noche, con lluvia y, a cualquier hora, dentro de los túneles. */
+  private applyCarLights() {
+    const d = this.light, k = this.inTunnel, head = Math.max(d.head, 0.85 * k);
+    this.traffic.setLightLevel(Math.max(d.lamp, 0.45 * this.rainK, 0.7 * k), Math.max(d.lamp, 0.06 * this.rainK, 0.5 * k));
+    this.rig.setLight(head > d.head ? { ...d, head, cabin: Math.max(d.cabin, k) } : d);
+    this.headPower = 110 * Math.max(0, head - 0.1);
+  }
+  private headPower = 0;
+  private tickLamps() {
+    const k = Math.round(this.dryK * 16) / 16, car = this.rig, cam = this.camera.position;
+    if (k !== this.inTunnel) { this.inTunnel = k; this.applyCarLights(); }
+    if (!this.lamps) return;
+    car.chassisGroup.updateWorldMatrix(true, false);
+    this.lamps.beam(car.root.visible ? this.headPower : 0, car.chassisGroup.matrixWorld, car.headlamps);
+    this.lamps.update(cam.x, cam.z, this.dryK > 0.5);
   }
 
   private lampsBusy = false;
@@ -493,7 +516,7 @@ export class WorldScene {
     }
     this.lampLights.forEach((l, i) => {
       const b = best[i];
-      if (b) { l.position.set(b.x, b.y, b.z); l.intensity = 38 * lv * this.lampK; } else l.intensity = 0;
+      if (b) { l.position.set(b.x, b.y, b.z); l.intensity = 38 * lv * this.lampK * (1 - this.dryK); } else l.intensity = 0;
     });
   }
 
@@ -613,6 +636,7 @@ export class WorldScene {
     this.roofLean = lean;
     setDem(dem);
     this.allDecks = this.cutOn && allDecks ? fixDecks(levelDecks(allDecks, heightAt), heightAt) : allDecks;
+    this.lamps?.setTunnels(this.allDecks ?? [], heightAt);
     fetch(`${base}world/tram.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: TramData) => { this.trams.setData(d); this.peds.setTramStops(this.trams.waitSpots()); }).catch(() => undefined);
     fetch(`${base}world/bus_routes.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()).then((d: { routes: BusRoute[] }) => { this.traffic.setBusRoutes(d.routes); this.peds.setBusStops(d.routes.flatMap((r) => r.stops)); }).catch(() => undefined);
     this.traffic.onBusStop = (x, z) => this.peds.board(x, z);
@@ -769,7 +793,7 @@ export class WorldScene {
           m.material = this.kerbMat ??= makeKerbMaterial(this.lowU, this.wetU);
         } else if (n === 'Signs') {
           if (!signTex) { m.visible = false; continue; }
-          const sm = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.55, metalness: 0, emissive: new THREE.Color(0xffffff), emissiveMap: signTex, emissiveIntensity: 0.3 });
+          const sm = retro(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.55, metalness: 0, emissive: new THREE.Color(0xffffff), emissiveMap: signTex, emissiveIntensity: 0.3 }), 1);
           lt.materials.push(sm);
           m.material = sm;
           m.castShadow = false;
@@ -786,9 +810,9 @@ export class WorldScene {
         } else if (n === 'Mosaic') {
           m.material = this.mosaicMat ??= mirrorMaterial(new THREE.MeshStandardMaterial({ map: createMosaicTexture(), roughness: 0.6, metalness: 0.05 }), 0.44, 0);
         } else if (n === 'Marks') {                                                                             // líneas pintadas: se mojan con la calzada
-          m.material = this.plainMats[n] ??= mirrorMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 0.36, 1);
+          m.material = this.plainMats[n] ??= retro(mirrorMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 0.36, 1), 0.5);
         } else {
-          m.material = this.plainMats[n] ??= n === 'Glow' ? new THREE.MeshBasicMaterial({ vertexColors: true })
+          m.material = this.plainMats[n] ??= n === 'Glow' ? new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.2, 2.2, 2.2) })
             : n === 'AO' ? new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }) : new THREE.MeshStandardMaterial({
             vertexColors: true,
             flatShading: true,
@@ -1157,6 +1181,7 @@ export class WorldScene {
       polygonOffsetUnits: name === 'Road' ? -1 : name === 'Sidewalk' ? -2 : 0,
     });
     const kind = name === 'Road' ? 1 : name === 'Sidewalk' ? 2 : 0;
+    if (kind === 1) glossy(mat);
     const dummy = this.dummyTex ??= new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
     dummy.needsUpdate = true;
     mat.customProgramCacheKey = () => `ortho-${name}${field ? '-calles' : ''}`;                      // sin esto Suelo, Calzada y Acera compartían programa (la misma cadena onBeforeCompile) y solo valía el código del primero
@@ -1334,10 +1359,10 @@ export class WorldScene {
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
             ${field ? 'roughnessFactor -= 0.3 * rdGloss;' : ''}
             roughnessFactor = clamp(mix(roughnessFactor, mix(mix(0.6, 0.3, pud), 0.72, uMirror), uWet), 0.04, 1.0);   // con reflejos de verdad (wet.ts), sin brillos inventados; sin ellos, charco satinado, no espejo: el espejo reflejaba el cielo del día como una mancha blanca`)
-          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
             { float fr = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
               vec3 refl = uSkyRefl * 2.2 + vec3(0.045, 0.028, 0.014);                                 // reflejo del cielo + resplandor anaranjado de la ciudad
-              totalEmissiveRadiance += uWet * pud * (0.02 + 0.5 * fr) * refl * 0.3 * (1.0 - uMirror); }`);   // charco: reflejo tenue y azulado del cielo sobre asfalto oscuro (antes saturaba a blanco, como nieve)
+              totalEmissiveRadiance += uWet * pud * (0.02 + 0.5 * fr) * refl * 0.3 * (1.0 - uMirror) * ${dayGlsl()}; }`);   // charco: reflejo tenue y azulado del cielo sobre asfalto oscuro (antes saturaba a blanco, como nieve)
       }
     };
     return mat;
@@ -1996,8 +2021,7 @@ export class WorldScene {
     for (const m of this.lampMats) m.emissiveIntensity = 0.6 + 3.4 * d.lamp;
     if (this.poolMat) { this.poolMat.opacity = 0.6 * d.lamp; this.poolMat.visible = d.lamp > 0; }
     if (d.lamp <= 0) for (const l of this.lampLights) l.intensity = 0;
-    this.traffic.setLightLevel(Math.max(d.lamp, 0.45 * this.rainK), Math.max(d.lamp, 0.06 * this.rainK));     // con lluvia se circula con las luces puestas
-    this.rig.setLight(d);
+    this.applyCarLights(); this.lamps?.moon(d.dark);
     if (this.mirror) setRgb(this.mirror.sky, d.horizon);
     this.applyFogRange(); this.applyFx();
     this.envOld = true;
@@ -2054,7 +2078,7 @@ export class WorldScene {
     this.modelId = id;
     this.scene.remove(this.rig.root); this.rig.dispose();
     this.rig = id === 'gt' ? createSportsCar(this.curPaint, this.light) : id === 'heli' ? createHelicopter(this.curPaint, this.light) : createRoadCar(id as RoadModelId, this.curPaint, this.light);
-    this.prepRig();
+    this.prepRig(); this.applyCarLights();
     this.rig.setBodyVisible(this.preset !== 'driver');
     this.scene.add(this.rig.root);
   }
@@ -2500,6 +2524,7 @@ export class WorldScene {
     if (shUpd) this.aimSun(p.x + (this.tmpDir.x / dl) * SHADOW_HALF * SHADOW_AHEAD, H ? Math.min(gy, heightAt(p.x, p.z) + 40) : gy, p.z + (this.tmpDir.z / dl) * SHADOW_HALF * SHADOW_AHEAD);      // en vuelo, el cuadro de sombras se queda cerca del suelo (si no, el de debajo se queda sin sombras)
     this.rim.position.set(p.x + 14, 9, p.z + 16);
 
+    this.tickLamps();
     const t_lamps = this.prof ? performance.now() : 0;
     this.updateLampLights(p.x, p.z, dt);
     if (this.prof) this.mark('lamps', t_lamps);
@@ -2670,7 +2695,7 @@ export class WorldScene {
     this.far?.update(this.carX, heightAt(this.carX, this.carZ), this.carZ, ...this.keyOff, dt, true, true);
     this.aimSun(cam.position.x + (dir.x / l) * SHADOW_HALF * 0.6, this.modelId === 'heli' ? heightAt(this.carX, this.carZ) : this.carY, cam.position.z + (dir.z / l) * SHADOW_HALF * 0.6);
     this.key.shadow.autoUpdate = false; this.key.shadow.needsUpdate = true; this.renderer.shadowMap.needsUpdate = true;
-    this.updateLampLights(this.carX, this.carZ, dt);
+    this.tickLamps(); this.updateLampLights(this.carX, this.carZ, dt);
     this.rain.update(0, cam.position, 0, 0, (0.45 - 0.15 * this.light.dark) * this.rainK * (1 - this.dryK));
     this.tickSky(this.carX, this.carZ, 0);
     this.draw(dt);

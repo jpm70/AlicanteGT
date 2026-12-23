@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { windowRiders } from './riders';
 
 import { buildSignCells, CELL_AMB, CELL_BADGE, CELL_BOM, CELL_BOMC, CELL_GRUA, CELL_TAXI, CELL_TAXI2, CELL_CHECK, CELL_GOIR, CELL_LIFE, CELL_LOGO, CELL_POL, CELL_STAR, CELL_SVA, CELL_WHEEL, createSignAtlas, SIGN_COLS, type CellSpec } from './busSigns';
+import { glossy } from './lamps';
 export type VariantId = 'sedan' | 'hatch' | 'suv' | 'van' | 'taxi' | 'bus' | 'police' | 'ambulance' | 'fire' | 'minivan' | 'pickup' | 'box' | 'moto' | 'motoN' | 'motoC' | 'motoR' | 'tow';
 export const VARIANT_IDS: VariantId[] = ['sedan', 'hatch', 'suv', 'van', 'taxi', 'bus', 'police', 'ambulance', 'fire', 'minivan', 'pickup', 'box', 'moto', 'motoN', 'motoC', 'motoR', 'tow'];
 /** Variantes que circulan (las de emergencia solo se aparcan junto a sus edificios). */
@@ -847,14 +848,14 @@ export class VehicleLib {
   readonly mats = {
     paint: new THREE.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.08 }),
     trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x1a2733, roughness: 0.06, metalness: 0.78, envMapIntensity: 1.9 }),
+    glass: glossy(new THREE.MeshStandardMaterial({ color: 0x1a2733, roughness: 0.06, metalness: 0.78, envMapIntensity: 1.9 })),
     lights: new THREE.MeshBasicMaterial({ vertexColors: true }),
     /** rótulo LED: sin iluminación, con la celda del atlas elegida por instancia (atributo aCell) */
     sign: new THREE.MeshBasicMaterial({ toneMapped: false }),
     /** matrículas de los coches: mismo atlas, pero con tonemapping y sin el brillo del rótulo LED */
     plate: new THREE.MeshBasicMaterial(),
     /** cromados y llantas de aleación */
-    chrome: new THREE.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.2, metalness: 1, envMapIntensity: 1.3 }),
+    chrome: glossy(new THREE.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.2, metalness: 1, envMapIntensity: 1.3 })),
   };
   private signUniforms = { uRows: { value: 1 }, uCols: { value: SIGN_COLS } };
 

@@ -23,7 +23,7 @@ export interface Look {
   // ciudad: farolas, ventanas encendidas, humedad del asfalto y cuánta gente circula
   lamp: number; windows: number; wet: number; cars: number; bikes: number; walkers: number;
   // vehículos: faros, haces, bajos, pilotos… (`cabin`: luces de los coches de calle; `dark`: 0 hasta que es de noche)
-  paintEnv: number; shadow: number; head: number; under: number; beam: RGB; pool: RGB; tail: number; road: number; cabin: number; dark: number;
+  paintEnv: number; shadow: number; head: number; under: number; beam: RGB; tail: number; road: number; cabin: number; dark: number;
 }
 export interface Daylight extends Look {
   /** Hacia el sol (o la luna, de noche), sin normalizar: x este, y arriba, z sur. */
@@ -41,7 +41,7 @@ const EXTRA: Record<AtmosphereMode, Extra> = {
     dens: 0.0016, scale: 1 / 230, glow: 0.45, pow: 5, fog: hex(0xcfe6f5), fogFar: 700,
     bloom: 0.1, thr: 1.05, ao: 1, exp: 1, contrast: 1.1, sat: 1.06, bal: [1.015, 1, 0.985], vig: 0.14,
     lamp: 0, windows: 0, wet: 0, cars: 1, bikes: 1, walkers: 1,
-    beam: hex(0xe4f3ff), pool: hex(0xdbf0ff), tail: 1, road: 0.45, cabin: 0, dark: 0,
+    beam: hex(0xe4f3ff), tail: 1, road: 0.45, cabin: 0, dark: 0,
   },
   sunset: {
     zenith: hex(0x34457f), mid: hex(0xd98d84), horizon: hex(0xf6b184), sun: hex(0xffa060), lit: [1, 0.7, 0.52], shade: [0.5, 0.4, 0.52], cover: 0.58, disc: hex(0xff9a5a), discA: 1, discSize: 640,
@@ -49,7 +49,7 @@ const EXTRA: Record<AtmosphereMode, Extra> = {
     dens: 0.0022, scale: 1 / 260, glow: 0.9, pow: 4, fog: hex(0xe9b79a), fogFar: 520,
     bloom: 0.26, thr: 0.9, ao: 0.9, exp: 1.04, contrast: 1.12, sat: 1.08, bal: [1.045, 1, 0.955], vig: 0.2,
     lamp: 0.35, windows: 0.3, wet: 0.45, cars: 1, bikes: 0.8, walkers: 0.8,
-    beam: hex(0xffe4b8), pool: hex(0xffdfb0), tail: 1, road: 1, cabin: 0.25, dark: 0,
+    beam: hex(0xffe4b8), tail: 1, road: 1, cabin: 0.25, dark: 0,
   },
   night: {
     zenith: hex(0x04060f), mid: hex(0x0b1633), horizon: hex(0x16254f), sun: hex(0x8aa0ff), lit: [0.2, 0.24, 0.4], shade: [0.06, 0.08, 0.16], cover: 0.42, disc: hex(0xbfd0ff), discA: 0.55, discSize: 150,
@@ -57,7 +57,7 @@ const EXTRA: Record<AtmosphereMode, Extra> = {
     dens: 0.003, scale: 1 / 200, glow: 0.05, pow: 6, fog: hex(0x0b1226), fogFar: 380,
     bloom: 0.32, thr: 0.95, ao: 0.8, exp: 1.04, contrast: 1.08, sat: 1.06, bal: [0.985, 1, 1.035], vig: 0.26,
     lamp: 1, windows: 1, wet: 1, cars: 0.5, bikes: 0.3, walkers: 0.4,
-    beam: hex(0xe4f3ff), pool: hex(0xdbf0ff), tail: 1.35, road: 1.35, cabin: 1, dark: 1,
+    beam: hex(0xe4f3ff), tail: 1.35, road: 1.35, cabin: 1, dark: 1,
   },
 };
 

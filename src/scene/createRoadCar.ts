@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { CarPaintPreset, CarState } from '../types/game';
 import type { Daylight } from '../world/daytime';
-import { ADD } from '../world/wet';
+import type { Headlamps } from '../world/lamps';
 import { VehicleLib, VARIANT_LEN, wheelSpecOf, type VariantId } from '../world/vehicles';
-import { CAR, createRimGeometry, createTireGeometry } from './carBody';
+import { CAR, createBeamCones, createContactShadowTexture, createRimGeometry, createTireGeometry } from './carBody';
 import type { SportsCarRig } from './createSportsCar';
 
 /** Modelos de calle elegibles: reutilizan la carrocería del tráfico (cuerpo redondeado, parrilla, faros, matrícula…). */
@@ -46,23 +46,19 @@ export function createRoadCar(model: RoadModelId, paint: CarPaintPreset, light: 
 
   const color = new THREE.Color(), dust = new THREE.Color(0x9b8a70), dark = new THREE.Color(0x3a3a3c);
   const m = new THREE.Matrix4();
-  let hex = paint.hex, shown = true;
+  let hex = paint.hex;
   m.identity();
 
   // sombra de contacto suave bajo el coche
-  const len = VARIANT_LEN[model];
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, len + 0.8), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
+  const shTex = createContactShadowTexture(), shMat = new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false });
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.75, VARIANT_LEN[model] + 0.9), shMat);
   sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; sh.renderOrder = 1;
   root.add(sh);
 
-  // haces de luz de los faros (conos aditivos suaves), solo de noche
-  const cone = new THREE.ConeGeometry(1.2, 10, 20, 1, true); cone.translate(0, -5, 0); cone.rotateX(Math.PI / 2);   // punta en el origen, abre hacia −Z
-  const coneMat = new THREE.MeshBasicMaterial({ color: 0xfff1cc, transparent: true, opacity: 0, ...ADD, depthWrite: false, side: THREE.DoubleSide });
-  const beams = [-0.62, 0.62].map((x) => { const b = new THREE.Mesh(cone, coneMat); b.position.set(x, 0.72, -BEAM_Z[model]); b.rotation.x = 0.04; root.add(b); return b; });
-  const applyLight = (d: Daylight) => {
-    light = d; lib.setLightLevel(d.cabin); coneMat.opacity = 0.1 * d.dark;
-    for (const b of beams) b.visible = shown && d.dark > 0.02;
-  };
+  const lamps: Headlamps = { y: 0.72, z: -BEAM_Z[model], half: 0.62, tint: [1, 0.88, 0.62] };      // luz algo cálida, frente a la blanca del deportivo
+  const beams = createBeamCones(lamps.half, lamps.y, lamps.z);
+  chassisGroup.add(...beams.cones);
+  const applyLight = (d: Daylight) => { shMat.opacity = d.shadow; lib.setLightLevel(d.cabin); beams.set(d.head, lamps.tint); };
 
   const apply = (brake: number, dmg: number, dirt: number) => {
     color.setHex(hex).lerp(dark, Math.min(0.55, dmg * 0.6));
@@ -90,9 +86,10 @@ export function createRoadCar(model: RoadModelId, paint: CarPaintPreset, light: 
     chassisGroup,
     updateFromState,
     wheels: [frontZ, Math.min(...ws.z)].flatMap((z) => [{ x: -ws.track, z: -z, w: CAR.wheelW * sc }, { x: ws.track, z: -z, w: CAR.wheelW * sc }]),
+    headlamps: lamps,
     setPaint: (p) => { hex = p.hex; lastKey = ''; },
     setLight: applyLight,
-    setBodyVisible: (v) => { shown = v; chassisGroup.visible = v; sh.visible = v; for (const p of pivots) p.visible = v; applyLight(light); },
-    dispose: () => { tireGeo.dispose(); rimGeo.dispose(); rotorGeo.dispose(); caliperGeo.dispose(); rotorMat.dispose(); caliperMat.dispose(); tireMat.dispose(); rimMat.dispose(); set.dispose(); lib.dispose(); cone.dispose(); coneMat.dispose(); sh.geometry.dispose(); (sh.material as THREE.Material).dispose(); },
+    setBodyVisible: (v) => { chassisGroup.visible = v; sh.visible = v; for (const p of pivots) p.visible = v; },
+    dispose: () => { tireGeo.dispose(); rimGeo.dispose(); rotorGeo.dispose(); caliperGeo.dispose(); rotorMat.dispose(); caliperMat.dispose(); tireMat.dispose(); rimMat.dispose(); set.dispose(); lib.dispose(); beams.dispose(); sh.geometry.dispose(); shMat.dispose(); shTex.dispose(); },
   };
 }
