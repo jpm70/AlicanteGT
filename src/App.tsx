@@ -32,6 +32,7 @@ import {
 import { EngineAudioSynth } from './game/engineAudio';
 import { getSkyBackdropCss } from './game/sky';
 import { WorldScene } from './world/WorldScene';
+import { clockText } from './world/daytime';
 import { heightAt, toLatLng, toLocal, WORLD } from './world/geo';
 import { createHeli, HARD_LANDING, stepHeli } from './game/heliPhysics';
 import { buildRadarProps, loadRadars, RadarWatcher } from './game/radars';
@@ -108,7 +109,7 @@ function defaultConfig(): RaceConfig {
   const l = ALICANTE_LANDMARKS[0];
   const base: RaceConfig = {
     start: { n: l.name, la: l.lat, lo: l.lng, b: l.bearing, c: 'attraction' },
-    bearing: 'auto', dest: null, camera: START_OVERRIDE?.cam ?? 'chase', paintId: CAR_PAINT_PRESETS[0].id, modelId: 'gt', atmosphere: 'sunset', traffic: true, audio: false,
+    bearing: 'auto', dest: null, camera: START_OVERRIDE?.cam ?? 'chase', paintId: CAR_PAINT_PRESETS[0].id, modelId: 'gt', atmosphere: 'sunset', clock: false, traffic: true, audio: false,
   };
   const m = typeof window !== 'undefined' ? loadMenu() : null;
   if (!m) return base;
@@ -121,6 +122,7 @@ function defaultConfig(): RaceConfig {
     paintId: CAR_PAINT_PRESETS.some((c) => c.id === m.paintId && (!c.price || loadOwned([]).includes(c.id))) ? (m.paintId as string) : base.paintId,
     modelId: CAR_MODELS.some((c) => c.id === m.modelId && (c.price === 0 || loadOwned([]).includes(c.id))) ? m.modelId : 'gt',
     atmosphere: m.atmosphere === 'day' || m.atmosphere === 'sunset' || m.atmosphere === 'night' ? m.atmosphere : 'sunset',
+    clock: m.clock === true,
     traffic: m.traffic !== false,
     audio: m.audio === true,
   };
@@ -168,7 +170,9 @@ export default function App() {
     text: 'Cargando mundo 3D…',
   });
 
-  const [atmosphere, setAtmosphere] = useState<AtmosphereMode>(config.atmosphere);
+  const [atmosphere, setAtmosphere] = useState<AtmosphereMode>(config.atmosphere);   // el elegido en los botones
+  const [ambient, setAmbient] = useState<AtmosphereMode>(config.atmosphere);         // el que se ve: mientras cambia la luz, o con el día avanzando solo, va por su cuenta
+  const [clockOn, setClockOn] = useState(false);
   const atmosphereRef = useRef<AtmosphereMode>(config.atmosphere);
 
   const initialPaint = CAR_PAINT_PRESETS.find((c) => c.id === config.paintId) ?? CAR_PAINT_PRESETS[0];
@@ -210,10 +214,13 @@ export default function App() {
     damage: 0,
   });
 
-  const applyAtmosphereMode = useCallback((nextMode: AtmosphereMode) => {
+  /** Va a ese ambiente pasando por las horas de en medio; con `now`, de golpe. */
+  const applyAtmosphereMode = useCallback((nextMode: AtmosphereMode, now = false) => {
+    const w = worldRef.current;
     atmosphereRef.current = nextMode;
-    setAtmosphere(nextMode);
-    worldRef.current?.setAtmosphere(nextMode);
+    setAtmosphere(nextMode); setClockOn(false);
+    if (w) { w.clock.running = false; w.setAtmosphere(nextMode, now); }
+    if (!w || now) setAmbient(nextMode);
   }, []);
 
   const handlePaintChange = useCallback((nextPaint: CarPaintPreset) => {
@@ -293,7 +300,8 @@ export default function App() {
     resumeRef.current = null; setCanResume(false);
     setFinish(null);
     const token = ++raceRef.current.token;
-    applyAtmosphereMode(cfg.atmosphere);
+    applyAtmosphereMode(cfg.atmosphere, true);
+    if (cfg.clock) { w.clock.running = true; setClockOn(true); }
     handlePaintChange(CAR_PAINT_PRESETS.find((c) => c.id === cfg.paintId) ?? CAR_PAINT_PRESETS[0]);
     w.setModel(cfg.modelId ?? 'gt');
     heliWantRef.current = cfg.modelId === 'heli'; setHeliMode(heliWantRef.current);
@@ -431,6 +439,13 @@ export default function App() {
     const w = worldRef.current; if (!w) return;
     const on = !w.isRaining; w.setRain(on); audioRef.current?.setRain(on); setRaining(on);
     showToast(on ? 'Lluvia 🌧' : 'Sin lluvia');
+  }, [showToast]);
+
+  /** El día avanza solo (24 horas en 24 minutos) o se queda en la hora que es. */
+  const handleToggleClock = useCallback(() => {
+    const c = worldRef.current?.clock; if (!c) return;
+    c.running = !c.running; setClockOn(c.running);
+    showToast(c.running ? '🕒 El día avanza solo' : `🕒 El día se queda en las ${clockText(c.hour)}`);
   }, [showToast]);
 
   const handleRadio = useCallback(() => {
@@ -677,6 +692,8 @@ export default function App() {
         applyAtmosphereMode('night');
       } else if (code === 'Digit3' && !e.repeat) {
         applyAtmosphereMode('day');
+      } else if (code === 'Digit4' && !e.repeat) {
+        handleToggleClock();
       }
     };
 
@@ -719,7 +736,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [applyAtmosphereMode, enterPhoto, exitPhoto, handleCycleCamera, handleHeli, handleReset, handleToggleRain, shootPhoto, toggleMenu]);
+  }, [applyAtmosphereMode, enterPhoto, exitPhoto, handleCycleCamera, handleHeli, handleReset, handleToggleClock, handleToggleRain, shootPhoto, toggleMenu]);
 
   // Escena Three.js propia (mundo .glb + coche + colisiones) y bucle de juego
   useEffect(() => {
@@ -729,6 +746,7 @@ export default function App() {
     const isSoftwareGl = detectSoftwareWebGL();
     const world = new WorldScene(container, initialPaint, atmosphereRef.current, isSoftwareGl);
     worldRef.current = world;
+    world.onMode = (m) => { setAmbient(m); if (!world.clock.travelling) setAtmosphere(m); };
     world.onRedLight = () => showToast('🚦 Te has saltado un semáforo en rojo');
     world.onPolice = (e) => {
       if (e) missionPoliceRef.current = e;
@@ -930,6 +948,7 @@ export default function App() {
           tilesStatus: tileHealthRef.current.status,
           tileStatusText: tileHealthRef.current.text,
           damage: state.damage,
+          hour: world.clock.running ? clockText(world.clock.hour, 5) : undefined,
           altM: state.heli ? Math.max(0, Math.round(state.heli.y - heightAt(toLocal(state.lat, state.lng).x, toLocal(state.lat, state.lng).z))) : undefined,
         });
       }
@@ -958,7 +977,7 @@ export default function App() {
   return (
     <main
       className="relative h-full w-full overflow-hidden"
-      style={{ background: getSkyBackdropCss(atmosphere) }}
+      style={{ background: getSkyBackdropCss(ambient) }}
     >
       {/* Viewport WebGL (Three.js) */}
       <div
@@ -1043,7 +1062,7 @@ export default function App() {
           carStateRef={carStateRef}
           controlsRef={controlsRef}
           paint={paint}
-          atmosphere={atmosphere}
+          atmosphere={ambient}
           telemetry={telemetry}
           dockCollapsed={dockCollapsed}
         />
@@ -1103,8 +1122,11 @@ export default function App() {
 
       <RacingHud
         telemetry={telemetry}
-        atmosphere={atmosphere}
+        atmosphere={clockOn ? null : atmosphere}
+        ambient={ambient}
         onAtmosphereChange={applyAtmosphereMode}
+        clockOn={clockOn}
+        onToggleClock={handleToggleClock}
         paint={paint}
         onPaintChange={pickPaint}
         owned={owned}

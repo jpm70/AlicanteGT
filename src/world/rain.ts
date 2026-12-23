@@ -42,11 +42,11 @@ export class Rain {
   set visible(v: boolean) { this.mesh.visible = v; }
   get visible() { return this.mesh.visible; }
 
-  update(dt: number, cam: THREE.Vector3, vx: number, vz: number, night: boolean) {
+  update(dt: number, cam: THREE.Vector3, vx: number, vz: number, alpha: number) {
     if (!this.mesh.visible) return;
     this.u.uTime.value += dt;
     this.u.uCam.value.copy(cam);
     this.u.uSlant.value.set(-vx * 0.35, -vz * 0.35);                       // al ir deprisa la lluvia entra en diagonal contra el coche
-    this.u.uAlpha.value = night ? 0.3 : 0.45;
+    this.u.uAlpha.value = alpha;
   }
 }
