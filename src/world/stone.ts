@@ -22,6 +22,12 @@ const FINISHES: [number, number[]][] = [
 ];
 const FINISH = new Map<number, number>(FINISHES.flatMap(([k, cs]) => cs.map((c): [number, number] => [c, k])));
 
+/** Cuánta luz recibe de noche cada edificio emblemático: por acabado y, para los que son distintos, por su color. Los estadios, los centros comerciales y la estación no se iluminan así. */
+const FLOOD = new Map([[ASHLAR, 1], [RUBBLE, 1], [BRICK, 1], [RENDER, 0.8], [CARVED, 1]]);
+const FLOOD_OWN = new Map([[0xf3efe4 /* Casa Carbonell */, 1], [0xe9e1cf, 0.3], [0xf3eee2 /* Meliá */, 0.3], [0xdcc99b /* caja escénica del Teatro */, 0.45], [0xb9bec3 /* Gran Sol */, 0.2], [0xe8dfc8 /* Biblioteca */, 0.4]]);
+/** Luz que recibe de noche una pared de ese color, de 0 a 1. */
+export const floodOf = (color: number) => FLOOD_OWN.get(color) ?? FLOOD.get(FINISH.get(color) ?? 0) ?? 0;
+
 const CORNER = 0.883;                       // coseno de 28°: por encima, dos paños seguidos son el mismo muro; por debajo, hay esquina
 type Run = { u0: number; u1: number; y0: number; y1: number; x0: number; z0: number; x1: number; z1: number; tx0: number; tz0: number; tx1: number; tz1: number; shift: number; seen: boolean; wall: number };
 
@@ -176,7 +182,7 @@ export async function stoneFaces(
         const w = nv * 4, f = fin[v];
         mark[v] = tag; index[v] = nv++;
         P[w] = int16 ? Math.round(pos.getX(src) * q) : pos.getX(src); P[w + 1] = int16 ? Math.round(pos.getY(src) * q) : pos.getY(src); P[w + 2] = int16 ? Math.round(pos.getZ(src) * q) : pos.getZ(src);
-        C[w] = Math.round(col.getX(src) * 255); C[w + 1] = Math.round(col.getY(src) * 255); C[w + 2] = Math.round(col.getZ(src) * 255); C[w + 3] = 255;
+        C[w] = Math.round(col.getX(src) * 255); C[w + 1] = Math.round(col.getY(src) * 255); C[w + 2] = Math.round(col.getZ(src) * 255); C[w + 3] = Math.round(floodOf((C[w] << 16) | (C[w + 1] << 8) | C[w + 2]) * 255);      // el material es opaco: el cuarto canal lleva la luz de noche
         if (R) {
           const [e0, e1] = ends.get(root(r))!;
           St[w] = u; St[w + 1] = Y[v]; St[w + 2] = Y[v] - groundAt(X[v], Z[v]); St[w + 3] = top[v] - Y[v];
@@ -211,7 +217,7 @@ export function stoneStub(): THREE.BufferGeometry {
 }
 
 /** Texturas de pared de las fachadas (WorldScene): estuco, enlucido, ladrillo y hormigón, una encima de otra. Aquí ponen el grano. */
-export interface WallTextures { uWallA: { value: THREE.Texture | null }; uWallN: { value: THREE.Texture | null }; uWallOn: { value: number }; uWallSize: { value: THREE.Vector4 }; uWallMean: { value: THREE.Vector4 } }
+export interface WallTextures { uWallA: { value: THREE.Texture | null }; uWallN: { value: THREE.Texture | null }; uWallOn: { value: number }; uWallSize: { value: THREE.Vector4 }; uWallMean: { value: THREE.Vector4 }; /** 0 de día, 1 de noche. */ uNight: { value: number } }
 
 /** Piedra, ladrillo, revoco y hormigón de los monumentos: despiece con juntas, tono distinto en cada pieza, grano, y el paso del tiempo (humedad al pie, chorretones bajo la cornisa). El color medio es el del edificio.
  * `level`: 2 = todo; 1 = piezas y juntas, sin grano ni relieve (gráficas modestas); 0 = solo manchas. */
@@ -219,7 +225,7 @@ export function makeStoneMaterial(level: { value: number }, tex: WallTextures): 
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0 });
   mat.customProgramCacheKey = () => 'piedra';
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uStone = level;
+    sh.uniforms.uStone = level; sh.uniforms.uNight = tex.uNight;
     sh.uniforms.uWallA = tex.uWallA; sh.uniforms.uWallN = tex.uWallN; sh.uniforms.uWallOn = tex.uWallOn; sh.uniforms.uWallSize = tex.uWallSize; sh.uniforms.uWallMean = tex.uWallMean;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aSt;\nattribute vec4 aSk;\nvarying vec4 vSt;\nvarying vec4 vSk;')
@@ -232,6 +238,7 @@ export function makeStoneMaterial(level: { value: number }, tex: WallTextures): 
         varying vec4 vSt;
         varying vec4 vSk;
         uniform float uStone;
+        uniform float uNight;
         uniform sampler2D uWallA;
         uniform sampler2D uWallN;
         uniform float uWallOn;
@@ -310,6 +317,17 @@ export function makeStoneMaterial(level: { value: number }, tex: WallTextures): 
           tone *= 1.0 - 0.22 * exp(-vSt.w * 3.2) * vert;
           if (kind < 2.5 || kind == 7.0) tint *= vec3(1.02, 0.985, 0.98);                              // la caliza, a la sombra, tira a gris cálido y no a verde
           diffuseColor.rgb *= tone * tint * 1.055;                                                      // lo que quitan juntas y manchas: el muro conserva su luz media
+        }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // de noche: focos en el suelo que lavan la pared hacia arriba (en las murallas, proyectores más separados y abiertos) y un fondo parejo de los proyectores lejanos
+        float alongL = fwidth(vSt.x);
+        if (uNight > 0.001 && vColor.a > 0.001) {
+          float fort = floor(vSk.x + 0.5) == 2.0 ? 1.0 : 0.0, hL = max(vSt.z, 0.0), gapL = mix(4.2, 9.0, fort);
+          float wL = mix(1.1, 2.6, fort) + hL * mix(0.24, 0.40, fort), dL = abs(fract(vSt.x / gapL) - 0.5) * gapL;      // ancho del haz a esa altura y distancia a su eje
+          float evenL = max(smoothstep(0.30, 0.75, wL / gapL), smoothstep(0.8, 2.5, alongL));                          // arriba se juntan, y de lejos no se distinguen
+          float beam = mix(exp(-dL * dL / (wL * wL)) * gapL / (wL * 1.772), 1.0, evenL) * pow(1.0 + hL * hL / mix(36.0, 120.0, fort), -0.75) * (0.35 + 0.65 * smoothstep(0.0, 1.8, hL)) * step(vSt.z, 90.0);
+          float upL = dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), faceL = upL > 0.7 ? 0.12 : clamp(1.0 - 0.9 * upL, 0.25, 1.9);      // viene de abajo: resalta cornisas y juntas
+          totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(1.0, 0.76, 0.50), vec3(1.0, 0.66, 0.36), fort) * (beam + mix(0.20, 0.30, fort)) * faceL * vColor.a * uNight * mix(0.5, 0.75, fort);
         }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (uStone > 1.5) {
