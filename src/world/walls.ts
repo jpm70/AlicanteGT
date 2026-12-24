@@ -2,13 +2,23 @@ import * as THREE from 'three';
 import { createFacadeAtlas, FACADE_STYLES } from './facades';
 import { ADD } from './wet';
 import { BAR_GLSL, DEPTHS, EDGE, HIGH, levelOf, SOLID, THICK } from './balconies';
-import { BALCONY, BAND_H, COMMON, COMMON_SPAN, FLOOR, FRAME_COLORS, PLAIN, ROOMS, SHOP, SHUT, TEXELS, VACANT } from './fronts';
+import { BALCONY, BAND_H, COMMON, COMMON_SPAN, FLOOR, FRAME_COLORS, PLAIN, ROOMS, SHOP, SHUT, SINK, TEXELS, VACANT } from './fronts';
 
 /** Hoja de los locales (tools/make_shop_textures.py): celdas de 512 × 464 px, 4 por fila (fondo de 224, muebles de 120 y género de 120), y debajo los nombres, de 256 × 40. */
 const SHEET = { w: 2048, h: 2680, cw: 512, ch: 464, names: 464 * 5 };
 /** Suelos de cada interior (sRGB), en el orden de ROOMS. */
 const FLOORS = [0x6a4a32, 0x8a5a3c, 0xb8a88c, 0xc8b89c, 0xc9ccca, 0xb4b0a4, 0xdfe3e2, 0xb08a62, 0xc8b8a0, 0x7a5638, 0xc4c0b8, 0x9aa0a4, 0xd4dcde, 0xb8b4aa, 0xd8dadb, 0x9a7450, 0x8a7a62, 0xc8d4da, 0x8a8c8a, 0xc9bda6, 0x8a6a4a];
 export const f1 = (v: number) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
+
+/** La pared que pierde ante otra que la pisa (aSink: hacia dónde mira, por los metros que se hunde) se pinta en su sitio, pero con la profundidad que tendría hundida:
+ *  la tapa siempre la misma, no parpadea y no se abre ninguna rendija en las esquinas. Desde la cámara, hundir un plano es alejarlo todo él en la misma proporción. */
+const SINK_GLSL = `#include <project_vertex>
+  float sunk = length(aSink) * ${f1(SINK)};
+  if (sunk > 0.0) {
+    vec2 facing = normalize(aSink);
+    float away = max(dot(facing, cameraPosition.xz - (modelMatrix * vec4(transformed, 1.0)).xz), 0.0);
+    gl_Position.z -= projectionMatrix[3].z * sunk / (away + sunk);
+  }`;
 const vec = (hex: number) => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 export const list = (l: readonly number[]) => `vec3[${l.length}](${l.map(vec).join(', ')})`;
 
@@ -385,7 +395,8 @@ export class WallKit {
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, u, { uBays: { value: bays }, uLow: this.lowU });
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aBay;\nvarying vec3 vBay;\nvarying float vWalk;')
+        .replace('#include <common>', '#include <common>\nattribute vec4 aBay;\nattribute vec2 aSink;\nvarying vec3 vBay;\nvarying float vWalk;')
+        .replace('#include <project_vertex>', SINK_GLSL)
         .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBay = vec3(aBay.xy, aBay.z * 0.001); vWalk = aBay.w * 0.01 - 2.0;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>${COMMON_GLSL}`)
