@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /** Acabados de pared: sillares, mampostería, ladrillo, revoco, hormigón, aplacado de placas, piedra labrada (sin despiece), losas del suelo y, en las caras de arriba, solo grano. */
-export const ASHLAR = 1, RUBBLE = 2, BRICK = 3, RENDER = 4, CONCRETE = 5, PANEL = 6, CARVED = 7, PAVING = 8, GRAIN = 9;
+export const ASHLAR = 1, RUBBLE = 2, BRICK = 3, RENDER = 4, CONCRETE = 5, PANEL = 6, CARVED = 7, PAVING = 8, GRAIN = 9, GLASS = 10;
 
 /**
  * Acabado de cada color de los monumentos y los castillos. El generador (tools/build_tiles.py y tools/world_forts.py) los pinta con colores exactos, casi uno por edificio:
@@ -19,6 +19,7 @@ const FINISHES: [number, number[]][] = [
   [CARVED, [0xd2bb8e, 0xeadfc4, 0xc9c2b2, 0xf0e6c8, 0xd6c3a0, 0xf3e6c8, 0xcdb98f, 0xeadcb4, 0xb98a45, 0xd9ccaa, 0xf1e4c3, 0xe4ddca, 0xd9c9a4, 0xa9a59d /* cornisas, marcos, columnas y escalinatas */, 0xd2b78c, 0xb89a6c, 0xe3d2b0 /* Luceros */,
     0xe2d6bb /* albardilla de las murallas */]],
   [PAVING, [0xd6ccb6 /* adarves y terrazas de los castillos */]],
+  [GLASS, [0x33383d /* Ayuntamiento, iglesias */, 0x3c4046 /* Teatro */, 0x29343a, 0x1b2430 /* El Corte Inglés */, 0x15181c, 0x2a3a44 /* estación */, 0x2b3a44, 0x1f262c /* autobuses */, 0x3b4a57 /* Gran Sol */, 0x252d26 /* Biblioteca */, 0x4a5560, 0x4a3a33 /* Casa Carbonell */, 0x3a3f46 /* Mercado Central */]],
 ];
 const FINISH = new Map<number, number>(FINISHES.flatMap(([k, cs]) => cs.map((c): [number, number] => [c, k])));
 
@@ -27,6 +28,11 @@ const FLOOD = new Map([[ASHLAR, 1], [RUBBLE, 1], [BRICK, 1], [RENDER, 0.8], [CAR
 const FLOOD_OWN = new Map([[0xf3efe4 /* Casa Carbonell */, 1], [0xe9e1cf, 0.3], [0xf3eee2 /* Meliá */, 0.3], [0xdcc99b /* caja escénica del Teatro */, 0.45], [0xb9bec3 /* Gran Sol */, 0.2], [0xe8dfc8 /* Biblioteca */, 0.4]]);
 /** Luz que recibe de noche una pared de ese color, de 0 a 1. */
 export const floodOf = (color: number) => FLOOD_OWN.get(color) ?? FLOOD.get(FINISH.get(color) ?? 0) ?? 0;
+
+/** Montantes de las grandes cristaleras, como los pone el generador: ancho mínimo de paño, alto de planta, a qué altura empieza la primera planta y si se cuenta desde el suelo o desde el pie del cristal. */
+const PANES = new Map<number, [number, number, number, boolean]>([
+  [0x1b2430, [3.4, 3.6, 4.8, true]], [0x15181c, [2.6, 3.1, 0, false]], [0x252d26, [1.6, 3.3, 0, false]], [0x3b4a57, [3, 2.9, 2, false]], [0x4a5560, [3, 2.85, 0.7, false]],
+]);
 
 const CORNER = 0.883;                       // coseno de 28°: por encima, dos paños seguidos son el mismo muro; por debajo, hay esquina
 type Run = { u0: number; u1: number; y0: number; y1: number; x0: number; z0: number; x1: number; z1: number; tx0: number; tz0: number; tx1: number; tz1: number; shift: number; seen: boolean; wall: number };
@@ -205,7 +211,13 @@ export async function stoneFaces(
         if (R) {
           const [e0, e1] = ends.get(root(r))!;
           St[w] = u; St[w + 1] = low[r] ? 1.19 - top[v] + Y[v] : Y[v]; St[w + 2] = groundAt ? Y[v] - groundAt(X[v], Z[v]) : col.getW(src) < 0.5 ? 99 : Y[v] - foot[v]; St[w + 3] = top[v] - Y[v];   // 1,19: un encofrado mide 1,20 y el murete no lleva junta a lo largo
-          Sk[w] = small && f !== BRICK && f !== RENDER ? CARVED : f; Sk[w + 1] = seed[r]; Sk[w + 2] = e0; Sk[w + 3] = e1;
+          const thin = f === GLASS && Math.min(R.u1 - R.u0, R.y1 - R.y0) < 0.35;                 // cantos de las ventanas y barras de esculturas: no son cristal
+          Sk[w] = thin || (small && f !== BRICK && f !== RENDER && f !== GLASS) ? CARVED : f; Sk[w + 1] = seed[r]; Sk[w + 2] = e0; Sk[w + 3] = e1;
+          if (f === GLASS && !thin) {                                                            // en el cristal, en vez de metros, paños y plantas
+            const L = R.u1 - R.u0, g = PANES.get((C[w] << 16) | (C[w + 1] << 8) | C[w + 2]) ?? (L > 4.5 ? [1.6, 3.3, 0, false] as const : null);
+            const base = !g ? R.y0 : g[2] + (g[3] && groundAt ? groundAt((R.x0 + R.x1) / 2, (R.z0 + R.z1) / 2) : R.y0);
+            St[w] = (u - R.shift - R.u0) / L * (g ? Math.max(1, Math.floor(L / g[0])) : 1); St[w + 1] = (Y[v] - base) / (g ? g[1] : R.y1 - R.y0);
+          }
         } else { St[w] = X[v] - offset.x; St[w + 1] = Z[v] - offset.z; St[w + 2] = St[w + 3] = 99; Sk[w] = f === PAVING ? PAVING : GRAIN; }
       }
       out[o * 3 + e] = index[v];
@@ -275,6 +287,7 @@ export function makeStoneMaterial(level: { value: number }, tex: WallTextures): 
         // junta de medio ancho w a distancia d, con a metros por píxel: a lo lejos se difumina, no parpadea
         float lineS(float d, float w, float a){ return (1.0 - smoothstep(w, w + a, d)) * min(1.0, 2.0 * w / a); }
         vec4 pickS(vec4 v, float l){ return vec4(l < 0.5 ? v.x : l < 1.5 ? v.y : l < 2.5 ? v.z : v.w); }
+        float glassS = 0.0, litS = 0.0, hueS = 0.0, upS = 0.0;
         vec2 slopeS = vec2(0.0);                                                                   // inclinación de la superficie: a lo largo del muro y hacia arriba`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -283,7 +296,7 @@ export function makeStoneMaterial(level: { value: number }, tex: WallTextures): 
           float am = max(a.x, a.y), vert = step(kind, 7.5), tone = 1.0, lay = 1.0, gk = 0.55;
           vec3 tint = vec3(1.0);
           vec2 gp = p;                                                                             // de dónde se lee el grano: en cada pieza, de un sitio
-          if (uStone > 0.5) {
+          if (uStone > 0.5 && kind < 9.5) {
             // pieza: largo, alto y cuánto varían; junta: medio ancho, tono, variación de tono entre piezas y de color; relieve: ancho del canto, cuánto, y cuánto se tuerce cada pieza
             vec4 g = vec4(0.95, 0.42, 0.55, 0.10), q = vec4(0.005, 0.60, 0.11, 0.6); vec3 b = vec3(0.022, 0.42, 0.055); float odd = 0.5;
             if (kind == 2.0) { g = vec4(0.62, 0.36, 0.80, 0.55); q = vec4(0.012, 0.66, 0.34, 1.0); b = vec3(0.060, 0.60, 0.20); gk = 1.0; }
@@ -335,9 +348,20 @@ export function makeStoneMaterial(level: { value: number }, tex: WallTextures): 
           tint *= mix(vec3(1.0), vec3(0.64, 0.62, 0.60), smoothstep(0.50, 0.82, run) * exp(-vSt.w * 0.26) * 0.8 * vert * smooth4 * (1.0 - smoothstep(0.12, 0.5, a.x)));   // chorretones desde la cornisa
           tone *= 1.0 - 0.22 * exp(-vSt.w * 3.2) * vert;
           if (kind < 2.5 || kind == 7.0) tint *= vec3(1.02, 0.985, 0.98);                              // la caliza, a la sombra, tira a gris cálido y no a verde
+          if (kind > 9.5) {                                                                          // cristal: cada paño con su tono y un poco torcido (los reflejos se parten de uno a otro)
+            float wide = step(4.5, vSk.w - vSk.z);                                                  // una cristalera se enciende por salas de tres paños; una ventana, entera
+            vec2 pane = floor(p * 0.9999), room = vec2(floor(pane.x / mix(1.0, 3.0, wide)), pane.y);
+            glassS = 1.0; litS = pane.y < -1.5 ? 0.0 : hsS(room + wall + 3.1); hueS = hsS(room + wall + 9.7); upS = fract(p.y * 0.9999);
+            slopeS = (vec2(hsS(pane + wall + 5.3), hsS(pane + wall + 21.0)) - 0.5) * 0.035;
+            tone = 0.9 + 0.2 * hueS; tint = vec3(1.0);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.16, 0.19, 0.21), vec3(0.34, 0.39, 0.42), wide), 0.7);
+          }
           diffuseColor.rgb *= tone * tint * 1.055;                                                      // lo que quitan juntas y manchas: el muro conserva su luz media
         }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.06, glassS);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.85, glassS);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (glassS > 0.5 && uNight > 0.001) totalEmissiveRadiance += mix(vec3(1.0, 0.72, 0.42), vec3(0.92, 0.95, 1.0), step(0.72, hueS)) * step(0.52, litS) * (0.35 + 0.65 * upS) * (0.45 + 0.55 * fract(litS * 7.0)) * uNight * 0.75;      // dentro hay luz en unas sí y en otras no
         // de noche: focos en el suelo que lavan la pared hacia arriba (en las murallas, proyectores más separados y abiertos) y un fondo parejo de los proyectores lejanos
         float alongL = fwidth(vSt.x);
         if (uNight > 0.001 && vColor.a > 0.001) {

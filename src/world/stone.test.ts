@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import { ASHLAR, CARVED, floodOf, GRAIN, RUBBLE, stoneFaces } from './stone';
 
-const TOWN_HALL = 0xe3cfa6, RAMPART = 0xc9b089, GLASS = 0x33383d;
+const TOWN_HALL = 0xe3cfa6, RAMPART = 0xc9b089, GLASS = 0x33383d, DOOR = 0x1f4a35;
 const one = new THREE.Vector3(1, 1, 1), zero = new THREE.Vector3();
 
 /** Cajas de ocho vértices compartidos, como las del generador: centro, medidas (largo, alto, fondo), giro y color. */
@@ -33,16 +33,16 @@ function facing(g: THREE.BufferGeometry, nx: number, nz: number): V[][] {
 }
 
 describe('piedra de los monumentos', () => {
-  test('se lleva las paredes de piedra y deja el cristal donde estaba', async () => {
-    const g = boxes([0, 5, 0, 20, 10, 0.4, 0, TOWN_HALL], [0, 4, 0.3, 1, 2, 0.2, 0, GLASS]);
+  test('se lleva las paredes de piedra y deja las puertas donde estaban', async () => {
+    const g = boxes([0, 5, 0, 20, 10, 0.4, 0, TOWN_HALL], [0, 4, 0.3, 1, 2, 0.2, 0, DOOR]);
     const s = (await stoneFaces(g, one, zero, () => 0))!;
     expect(s.index!.count / 3).toBe(12);
     expect(g.index!.count / 3).toBe(12);
     const c = g.attributes.color;
-    for (const i of g.index!.array) expect(Math.round(c.getX(i) * 255)).toBe(0x33);
+    for (const i of g.index!.array) expect(Math.round(c.getX(i) * 255)).toBe(0x1f);
   });
   test('sin piedra no hay malla, y el índice no cambia', async () => {
-    const g = boxes([0, 4, 0, 1, 2, 0.2, 0, GLASS]), n = g.index!.count;
+    const g = boxes([0, 4, 0, 1, 2, 0.2, 0, DOOR]), n = g.index!.count;
     expect(await stoneFaces(g, one, zero, () => 0)).toBeNull();
     expect(g.index!.count).toBe(n);
   });
@@ -80,6 +80,14 @@ describe('piedra de los monumentos', () => {
     expect([STADIUM, 0xb3b0aa /* estación */, 0x4b3c33 /* El Corte Inglés */, GLASS].map(floodOf)).toEqual([0, 0, 0, 0]);
     const s = (await stoneFaces(boxes([0, 5, 0, 20, 10, 8, 0, TOWN_HALL], [40, 5, 0, 20, 10, 8, 0, STADIUM]), one, zero, () => 0))!, c = s.attributes.color, p = s.attributes.position;
     for (let i = 0; i < c.count; i++) expect(c.getW(i)).toBe(p.getX(i) < 20 ? 1 : 0);
+  });
+  test('el cristal se mide en paños: una ventana es uno solo, y una cristalera, los de sus montantes', async () => {
+    const pane = async (l: number, h: number, color: number) => facing((await stoneFaces(boxes([0, h / 2 + 3, 0, l, h, 0.4, 0, color]), one, zero, () => 0))!, 0, 1).flat();
+    const range = (f: V[]) => [Math.min(...f.map((q) => q.u)), Math.max(...f.map((q) => q.u)), Math.min(...f.map((q) => q.v)), Math.max(...f.map((q) => q.v))];
+    const win = await pane(1.4, 3, GLASS); for (const q of win) expect(q.kind).toBe(10);
+    range(win).forEach((v, i) => expect(v).toBeCloseTo([0, 1, 0, 1][i], 4));
+    range(await pane(17.7, 12.4, 0x15181c /* estación: 2,60 × 3,10 m */)).forEach((v, i) => expect(v).toBeCloseTo([0, 6, 0, 4][i], 4));
+    for (const q of await pane(7.2, 0.16, 0x4a3a33 /* barra de una escultura */)) expect(q.kind).toBe(CARVED);
   });
   test('las posiciones cuantizadas del fichero no se mueven ni un paso', async () => {
     const f = boxes([3, 5, 2, 20, 10, 0.4, 0.3, RAMPART]), P = f.attributes.position, raw = new Int16Array(P.count * 3);
