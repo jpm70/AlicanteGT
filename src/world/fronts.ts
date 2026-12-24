@@ -13,6 +13,8 @@ import names from './shopnames.json';
 export const BAY = 3.2, FLOOR = 3.1;
 /** Fichas por fila de la textura y texeles por ficha: cuatro para la planta baja y uno para los balcones de encima. */
 export const PER_ROW = 256, TEXELS = 5;
+/** Bytes de una fila de la tabla de tramos. Se reserva siempre por filas enteras: si a la última le falta un trozo, la gráfica rechaza la textura completa y la zona se queda sin comercios ni balcones. */
+export const ROW_BYTES = PER_ROW * TEXELS * 4;
 /** Las primeras fichas son comunes: patios y fachadas que no dan a la calle. */
 export const COMMON = 256;
 /** Las fachadas que usan las comunes las repiten cada tantos tramos. */
@@ -268,11 +270,11 @@ const pack = (style: number, blank: boolean, n: number) => style + (blank ? 16 :
 
 /** Para una malla que no viene en caras de cuatro esquinas (no debería pasar): se queda con sus coordenadas y con las fichas comunes. */
 function asIs(geo: THREE.BufferGeometry): Fronts {
-  const uv = geo.attributes.uv as THREE.BufferAttribute, a = new Uint16Array(uv.count * 4), bays = new Uint8Array(PER_ROW * TEXELS * 4 * Math.ceil(COMMON / PER_ROW));
+  const uv = geo.attributes.uv as THREE.BufferAttribute, a = new Uint16Array(uv.count * 4), bays = new Uint8Array(ROW_BYTES * Math.ceil(COMMON / PER_ROW));
   commonBays(bays);
   for (let i = 0; i < uv.count; i++) { const st = Math.floor(uv.getX(i) / 1000 + 1e-4); uv.setX(i, uv.getX(i) - st * 1000); a.set([0, pack(st, false, 2047), BAY * 1000, Math.max(0, Math.min(65535, (uv.getY(i) * FLOOR + 2) * 100))], i * 4); }
   uv.needsUpdate = true; geo.setAttribute('aBay', new THREE.BufferAttribute(a, 4));
-  return { bays, rows: bays.length / (PER_ROW * TEXELS * 4), count: COMMON, awnings: [], glows: [], moves: [], runs: 0, hidden: 0, balconies: { at: [], look: [] } };
+  return { bays, rows: bays.length / ROW_BYTES, count: COMMON, awnings: [], glows: [], moves: [], runs: 0, hidden: 0, balconies: { at: [], look: [] } };
 }
 
 /**
@@ -385,7 +387,7 @@ export async function layFronts(geo: THREE.BufferGeometry, scale: Vec, offset: V
   /** Los balcones de un edificio: los mismos en todas sus fachadas. */
   const lookFor = (i: number) => { const b = root(i); let l = looks.get(b); if (l === undefined) looks.set(b, l = lookOf(style[i], Math.floor(top[i] + 0.02), mulberry(hash(X[b * 2], Z[b * 2]) ^ 0x5bd1e995))); return l; };
   const aBay = new Uint16Array(nV * 4), awnings: Awning[] = [], glows: Glow[] = [], moves: SignMove[] = [];
-  let bays = new Uint8Array(1 << 18), count = COMMON, runs = 0, work = 0;
+  let bays = new Uint8Array(ROW_BYTES * 64), count = COMMON, runs = 0, work = 0;
   commonBays(bays);
   for (let i = 0; i < f; i++) {
     if (prev[i] >= 0) continue;
@@ -479,7 +481,7 @@ export async function layFronts(geo: THREE.BufferGeometry, scale: Vec, offset: V
   uv.needsUpdate = true;
   geo.setAttribute('aBay', new THREE.BufferAttribute(aBay, 4));
   const rows = Math.ceil(count / PER_ROW);
-  return { bays: bays.slice(0, rows * PER_ROW * TEXELS * 4), rows, count, awnings, glows, moves, runs, hidden, balconies };
+  return { bays: bays.slice(0, rows * ROW_BYTES), rows, count, awnings, glows, moves, runs, hidden, balconies };
 }
 
 /** Textura con las fichas de una tesela. */
