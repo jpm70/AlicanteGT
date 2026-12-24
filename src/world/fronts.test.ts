@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { awningGeometry, BALCONY, BAND_H, BAY, CIVIC, COMMON, coverOf, FLOOR, GLASS_DOOR, glassTop, glowGeometry, layFronts, moveSigns, Near, PLAIN, readSigns, roomOf, ROOMS, SHOP, SHUT, TEXELS, VACANT, WALK, type Fronts, type ShopSign, type StreetInfo } from './fronts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { awningGeometry, bayTexture, BALCONY, BAND_H, BAY, CIVIC, COMMON, coverOf, FLOOR, GLASS_DOOR, glassTop, glowGeometry, layFronts, moveSigns, Near, PER_ROW, PLAIN, readSigns, roomOf, ROOMS, SHOP, SHUT, TEXELS, VACANT, WALK, type Fronts, type ShopSign, type StreetInfo } from './fronts';
 import names from './shopnames.json';
 
 describe('buscador de puntos', () => {
@@ -52,6 +53,13 @@ describe('plantas bajas', () => {
     for (let i = 0; i < uv.count; i++) { const n = a[i * 4 + 1] >> 5; expect([0, n]).toContain(uv.getX(i)); expect(a[i * 4 + 1] & 15).toBe(3); }
     const s = south(g); expect(a[s * 4 + 1] >> 5).toBe(5); expect(a[s * 4 + 2] & (BALCONY - 1)).toBe(3400);                     // 17 m: cinco tramos de 3,4
     expect(a[s * 4 + 3]).toBe(Math.floor((2 - 0.4 - WALK) * 100));                                               // el pie, 52 cm por debajo de la acera
+  });
+  test('la tabla llega a la gráfica con todas sus filas enteras, tenga la zona los tramos que tenga', async () => {
+    // 534 casas de 24 tramos: 13.072, lo justo para que antes a la última fila le faltara un trozo (en el juego, la zona de la estación, con 13.090)
+    const town = mergeGeometries(Array.from({ length: 534 }, (_, i) => house(box(20, 20)).translate((i % 24) * 60, 0, Math.floor(i / 24) * 60)))!, f = await layFronts(town, unit, zero, info());
+    expect(f.count).toBe(COMMON + 534 * 24); expect(f.count).toBeGreaterThan(51 * PER_ROW); expect(f.count * TEXELS * 4).toBeLessThan(1 << 18);
+    const { width, height, data } = bayTexture(f).image as { width: number; height: number; data: Uint8Array };
+    expect(data.length).toBe(width * height * 4); expect(width * height).toBeGreaterThanOrEqual(f.count * TEXELS);
   });
   test('una fachada partida en dos caras que casi no doblan se reparte como una sola; en una esquina se empieza otra', async () => {
     const g = house([[20, 0], [10, 0.6], [0, 0], [0, -9], [20, -9]]), f = await layFronts(g, unit, zero, info());
