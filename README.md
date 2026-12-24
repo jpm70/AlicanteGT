@@ -13,6 +13,7 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 - **Asfalto gastado**: rodadas donde circula el tráfico, parches y tapas de registro alineados con cada calle, grietas finas y polvo junto al bordillo.
 - **Edificios con su altura real**: plantas por volumen del **Catastro** (INSPIRE) sobre las huellas de OSM, con retranqueos, cuerpos bajos y patios interiores. El **año de construcción** y el uso eligen el estilo de fachada (ensanche, casco antiguo, bloque de los 60-70 o moderno), con planta baja distinta, balcones, persianas, toldos y **ventanas que se encienden de noche**.
 - **Plantas bajas con vida**: cada fachada que da a la calle se reparte en locales, portales, garajes y ventanas con rejas, a la altura de su acera también en cuesta. Donde OSM tiene un comercio (unos 2.200) el local es de su tipo (bar, farmacia, frutería, peluquería…) y su rótulo queda encima. Los interiores tienen profundidad, y de noche unos siguen abiertos, otros bajan la persiana y la luz de los escaparates sale a la acera. Colegios, hospitales e iglesias van sin tiendas.
+- **Balcones y terrazas**: unos 250.000, en columna delante de su ventana, que pasa a ser una puerta. Cada edificio tiene los suyos según su época: forja con anillas en el ensanche, pequeños y con macetas en el casco antiguo, terrazas corridas con barrotes, tubos, vidrio o antepecho de obra en los bloques, y toldos. Dan sombra a su fachada según dónde esté el sol. El Ayuntamiento, el Teatro Principal, la Casa Carbonell y las torres del PAU 5 también llevan barandillas de verdad.
 - **Relieve real** (EU-DEM 25 m): la subida al Benacantil, el barrio de Santa Cruz en ladera. Coche y cámara siguen la pendiente.
 - **Mar, costa, muelles, parques**, 738 árboles (62 palmeras *Phoenix canariensis*), farolas y semáforos de OSM.
 - **Hitos**: Castillo de Santa Bárbara (murallas con almenas, torres y torre del Homenaje), **mosaico ondulado de la Explanada**, Ayuntamiento con torres, Concatedral de San Nicolás, Basílica de Santa María, Mercado Central (cúpula con linterna, torres de esquina y portada), Auditorio La Concha, la **fuente con estatua de la Plaza de los Luceros**, la Fuente de la Aguadora y el barrio de Santa Cruz en blanco y pastel.
@@ -120,6 +121,7 @@ Parámetros de la URL (útiles para depurar o comparar):
 | `?tm=agx\|neutral\|aces` | curva de tono, para comparar |
 | `?ao=1` | oclusión ambiental propia; `?gtao=1` la GTAO de three.js (experimental, rota) |
 | `?walls=0` | sin las texturas fotográficas de fachada |
+| `?balcones=0` | con los balcones anteriores, de losa y panel |
 | `?roofs=0` | tejados de color liso, sin la ortofoto ni el detalle |
 | `?road=0` | asfalto anterior, sin rodadas, parches ni tapas |
 | `?traffic=0` · `?peds=0` | sin tráfico / sin peatones |
@@ -149,6 +151,7 @@ Parámetros de la URL (útiles para depurar o comparar):
     │   ├── WorldScene.ts       # Escena Three.js: teselas, coche, cámara, luces, árboles
     │   ├── facades.ts          # Atlas procedimental de fachadas y mosaico de la Explanada
     │   ├── fronts.ts · walls.ts · detail.ts   # Plantas bajas: qué hay en cada tramo, cómo se dibuja y qué sacan las tiendas a la acera
+    │   ├── balconies.ts · balconymesh.ts   # Balcones y terrazas: cuáles lleva cada edificio y cómo se dibujan
     │   ├── collision.ts        # Colisión con edificios/mar y límite de calzada, por teselas
     │   ├── traffic.ts · vehicles.ts · pedestrians.ts · pedlook.ts · trams.ts   # tráfico, vehículos, peatones y TRAM
     │   └── geo.ts              # lat/lng ↔ metros locales y altura del terreno

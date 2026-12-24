@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { cleanDetail, moveStands } from './detail';
+import { ALWAYS, AT, BARE, FORGED, GLAZED, LOOK } from './balconies';
+import { cleanDetail, moveStands, takeRails } from './detail';
 import { WALK, type ShopSign, type SignMove } from './fronts';
 
 const unit = { x: 1, y: 1, z: 1 }, zero = { x: 0, y: 0, z: 0 };
@@ -31,9 +32,38 @@ describe('limpieza de los bajos', () => {
     const g = geo([box(0, 2, 0, 0.35, 1, 1, 0x3a3a3e), box(3, 2, 0, 0.4, 1, 1, 0xc0392b), quad(10.4, 12.6, 0x26343e), quad(0, 1.4, 0xc0392b)]), n = drawn(g);
     expect((await cleanDetail(g, unit, zero)).removed).toBe(0); expect(drawn(g)).toBe(n);
   });
+  test('quita los balcones del generador, losa y panel, salvo que se pida dejarlos', async () => {
+    const parts = [box(5, 1, 3, 3.12, 2.4, 1, 0xc4beb2), box(5, 1.5, 3.1, 4.1, 2.4, 0.06, 0x3a3c40), box(5, 5, 0, 1, 1, 1, 0x808080)], g = geo(parts), h = geo(parts);
+    await cleanDetail(g, unit, zero); expect(drawn(g)).toBe(12);
+    await cleanDetail(h, unit, zero, undefined, false); expect(drawn(h)).toBe(36);
+  });
   test('dice dónde hay portales de piedra, en metros de mundo', async () => {
     const r = await cleanDetail(geo([quad(0, 0.2, 0x28343e, 1)]), { x: 10, y: 10, z: 10 }, { x: 100, y: 0, z: -50 });
     expect(r.removed).toBe(0); expect(r.portals.slice(0, 4)).toEqual([110, -50, 150, -50]);
+  });
+});
+
+describe('barandillas de los edificios singulares', () => {
+  const read = (r: { at: number[]; look: number[] }) => Array.from({ length: r.at.length / AT }, (_, i) => ({ at: r.at.slice(i * AT, i * AT + AT), look: r.look.slice(i * LOOK, i * LOOK + LOOK) }));
+  test('un panel de hierro sobre su losa pasa a ser forja, del lado de la calle', async () => {
+    const g = geo([box(10, 0.4, 5.6, 6, 2.2, 0.8, 0xf0e6c8), box(10, 0.78, 6, 6.8, 2, 0.05, 0x2b2f33), box(20, -0.4, 5.6, 6, 2.2, 0.8, 0xf0e6c8), box(20, -0.78, 6, 6.8, 2, 0, 0x2b2f33)]), l = read(await takeRails(g, unit, zero));
+    expect(l.length).toBe(2); expect(drawn(g)).toBe(24);                                                                    // quedan las losas
+    const [a, b] = l; for (const q of l) { expect(q.look[0]).toBe(FORGED); expect(q.look[3]).toBe(BARE | ALWAYS); expect(q.at[1]).toBeCloseTo(6, 4); expect(q.at[5]).toBeCloseTo(2, 4); }
+    expect(a.at[0]).toBeCloseTo(9, 4); expect(a.at[2]).toBeCloseTo(0, 1); expect(a.at[4]).toBeCloseTo(1, 4); expect(a.at[6]).toBeCloseTo(0.78, 2);
+    expect(b.at[0]).toBeCloseTo(21, 4); expect(b.at[2]).toBeCloseTo(0, 1); expect(b.at[4]).toBeCloseTo(-1, 4);                 // mira hacia -z: su izquierda es la x mayor
+  });
+  test('terrazas de vidrio: se va el panel con su pasamanos, y la losa del vecino no cuenta', async () => {
+    const g = geo([box(10, 0.75, 2.9, 3, 12, 1.5, 0xf2f1ec), box(10, 1.47, 3, 4.05, 12, 0.05, 0x9eb2b8), box(10, 1.47, 4.05, 4.12, 12, 0.08, 0xe2e2de), box(11, 6, 2.9, 3, 1.5, 1.5, 0xf2f1ec)]), l = read(await takeRails(g, unit, zero));
+    expect(l.length).toBe(1); expect(drawn(g)).toBe(24); expect(l[0].look[0]).toBe(GLAZED); expect(l[0].at[6]).toBeCloseTo(1.47, 2); expect(l[0].at[4]).toBeCloseTo(1, 4);
+  });
+  test('Ayuntamiento: la losa de hierro pasa a piedra y la forja va en su borde', async () => {
+    const g = geo([box(10, 0.85, 9, 9.3, 2.6, 0.9, 0x2b2f33), box(10, 0.85, 9.3, 10.3, 2.6, 0.1, 0x33383d), box(10, 0.38, 9.5, 13.7, 1.15, 0.22, 0x33383d)]), l = read(await takeRails(g, unit, zero));
+    expect(l.length).toBe(1); expect(drawn(g)).toBe(24); expect(g.attributes.color.getX(0)).toBeCloseTo(0xd2 / 255, 4); expect(g.attributes.color.getX(16)).toBeCloseTo(0x33 / 255, 4);
+    expect(l[0].at[2]).toBeCloseTo(0.4, 4); expect(l[0].at[4]).toBeCloseTo(1, 4); expect(l[0].at[6]).toBeCloseTo(0.9, 4); expect(l[0].at[1]).toBeCloseTo(9.3, 4);
+  });
+  test('un panel sin losa y otras piezas de hierro se quedan como están', async () => {
+    const g = geo([box(10, 0.78, 6, 6.8, 2, 0.05, 0x2b2f33), box(30, 0, 0, 4, 0.2, 0.2, 0x1e1e20), box(40, 0, 3, 3.3, 2.6, 0.9, 0x2b2f33)]);
+    expect((await takeRails(g, unit, zero)).at.length).toBe(0); expect(drawn(g)).toBe(36); expect(g.attributes.color.getX(16)).toBeCloseTo(0x2b / 255, 4);
   });
 });
 

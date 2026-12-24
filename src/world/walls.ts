@@ -1,15 +1,26 @@
 import * as THREE from 'three';
 import { createFacadeAtlas, FACADE_STYLES } from './facades';
 import { ADD } from './wet';
-import { BAND_H, COMMON, COMMON_SPAN, FLOOR, FRAME_COLORS, PLAIN, ROOMS, SHOP, SHUT, VACANT } from './fronts';
+import { BAR_GLSL, DEPTHS, EDGE, HIGH, levelOf, SOLID, THICK } from './balconies';
+import { BALCONY, BAND_H, COMMON, COMMON_SPAN, FLOOR, FRAME_COLORS, PLAIN, ROOMS, SHOP, SHUT, TEXELS, VACANT } from './fronts';
 
 /** Hoja de los locales (tools/make_shop_textures.py): celdas de 512 × 464 px, 4 por fila (fondo de 224, muebles de 120 y género de 120), y debajo los nombres, de 256 × 40. */
 const SHEET = { w: 2048, h: 2680, cw: 512, ch: 464, names: 464 * 5 };
 /** Suelos de cada interior (sRGB), en el orden de ROOMS. */
 const FLOORS = [0x6a4a32, 0x8a5a3c, 0xb8a88c, 0xc8b89c, 0xc9ccca, 0xb4b0a4, 0xdfe3e2, 0xb08a62, 0xc8b8a0, 0x7a5638, 0xc4c0b8, 0x9aa0a4, 0xd4dcde, 0xb8b4aa, 0xd8dadb, 0x9a7450, 0x8a7a62, 0xc8d4da, 0x8a8c8a, 0xc9bda6, 0x8a6a4a];
-const f1 = (v: number) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
+export const f1 = (v: number) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 const vec = (hex: number) => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
-const list = (l: readonly number[]) => `vec3[${l.length}](${l.map(vec).join(', ')})`;
+export const list = (l: readonly number[]) => `vec3[${l.length}](${l.map(vec).join(', ')})`;
+
+/**
+ * La ventana de cada estilo, convertida en puerta donde hay balcón. En píxeles de la celda del atlas (256 = una planta, desde arriba): fila desde la que se estira la ventana, fila de la que sale,
+ * última fila (ya en el suelo) y fila de pared lisa para lo que queda por debajo. Así desaparecen la barandilla y la losa pintadas.
+ */
+const DOORS: Record<number, [number, number, number, number]> = { 0: [100, 100, 170, 12], 1: [100, 100, 183, 32], 2: [44, 68, 148, 20], 3: [90, 90, 156, 12], 9: [100, 100, 183, 20] };
+const doors = Array.from({ length: FACADE_STYLES }, (_, i) => DOORS[[0, 1, 2, 3, 0, 3, 1, 3, 0, 9, 9][i]]);
+/** Sol que llega a la fachada: lo tapan los balcones (`sunB`). */
+const SUN = 'getDirectionalLightInfo( directionalLight, directLight );';
+const sunlit = (c: string) => (c.split(SUN).length === 2 ? c.replace(SUN, `${SUN}\n\t\t#if UNROLLED_LOOP_INDEX == 0\n\t\tdirectLight.color *= sunB;\n\t\t#endif`) : c);
 
 const COMMON_GLSL = /* glsl */`
 uniform sampler2D uMask;
@@ -26,15 +37,32 @@ uniform sampler2D uWallN;
 uniform float uWallOn;
 uniform vec4 uWallSize;
 uniform vec4 uWallMean;
-varying vec3 vBay;           // primera ficha de la fachada · estilo, paño liso y número de tramos · metros por tramo. Iguales en los tres vértices de cada triángulo; sin «flat», que en Windows mete un paso de geometría (en la gráfica integrada, 2 ms)
+uniform vec2 uBal;           // metros a los que los balcones empiezan a encoger y desaparecen (0: no hay)
+varying vec3 vBay;           // primera ficha de la fachada · estilo, paño liso y número de tramos · metros por tramo, y si lleva balcones. Iguales en los tres vértices de cada triángulo; sin «flat», que en Windows mete un paso de geometría (en la gráfica integrada, 2 ms)
 varying float vWalk;         // metros sobre la acera
 const vec3 FRAMES[${FRAME_COLORS.length}] = ${list(FRAME_COLORS)};
 const vec3 FLOORS[${FLOORS.length}] = ${list(FLOORS)};
 const vec2 SHEET = vec2(${f1(SHEET.w)}, ${f1(SHEET.h)});
+const vec4 DOORS[${FACADE_STYLES}] = vec4[${FACADE_STYLES}](${doors.map((d) => `vec4(${d.map(f1).join(', ')})`).join(', ')});
+const float DEPTHS[${DEPTHS.length}] = float[${DEPTHS.length}](${DEPTHS.map(f1).join(', ')});
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 slin(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
 // cuánto del píxel (w metros de ancho) cae entre a y b: bordes suaves de cerca y sin parpadeo de lejos
 float cov(float v, float a, float b, float w) { return clamp((v - a) / w + 0.5, 0.0, 1.0) - clamp((v - b) / w + 0.5, 0.0, 1.0); }
+${BAR_GLSL}
+// balcones de un tramo (fronts.ts): bits, plantas, barandilla, y vuelo y borde
+vec4 hung(float id) { int i = int(id); return floor(texelFetch(uBays, ivec2((i & 255) * ${TEXELS} + 4, i >> 8), 0) * 255.0 + 0.5); }
+// en la planta k: 0 no hay; 1 hay, + 2 si sigue por la izquierda, + 4 si sigue por la derecha
+float hangs(vec4 f, float k) { return k < 0.5 || k > f.y - 0.5 ? 0.0 : mod(floor(k < 1.5 ? f.x : f.x / 8.0), 8.0); }
+// parte del píxel que cae dentro del balcón, a lo ancho
+float span(float x, float c, float edge, float bw, float w) { return c < 0.5 ? 0.0 : cov(x, mod(c, 4.0) > 1.5 ? -9.0 : edge, c > 3.5 ? bw + 9.0 : bw - edge, w); }
+// sombra de la barandilla: u a lo ancho, v en alto, y lo borrosa que llega a la pared
+float veil(float rail, float u, float v, float w) {
+  if (rail > ${f1(SOLID - 0.5)} && rail < ${f1(SOLID + 0.5)}) return 1.0;
+  float top = strip(v - ${f1(HIGH - 0.02)}, 0.022, w);
+  if (rail < 1.5) return max(top, max(comb(u, 0.125, 0.009, w), 0.3 * rail * (cov(v, 0.07, 0.21, w) + cov(v, 0.81, 0.98, w))));
+  return max(top, rail < 2.5 ? 0.14 : max(comb(v - 0.04, 0.15, 0.013, w), comb(u, 1.35, 0.02, w)));
+}
 // montantes de carpintería cada ~1,35 m entre a y b (los de los extremos incluidos)
 float posts(float x, float a, float b, float w) {
   float l = b - a; if (l < 0.25) return 0.0;
@@ -75,7 +103,7 @@ vec3 reliefNormal(vec3 pos, vec3 n, vec2 dH, float fd) {
 const FACE_GLSL = /* glsl */`
   // --- en qué tramo y planta cae el píxel
   float b0id = floor(vBay.x + 0.5), bq = floor(vBay.y + 0.5), nB = floor(bq / 32.0); bq -= nB * 32.0;
-  float blank = step(15.5, bq), stl = bq - 16.0 * blank, bw = vBay.z;
+  float blank = step(15.5, bq), stl = bq - 16.0 * blank, balc = step(${f1(BALCONY / 1000 - 0.0005)}, vBay.z), bw = vBay.z - ${f1(BALCONY / 1000)} * balc;
   vec2 cuv = vMapUv, dux = dFdx(cuv), duy = dFdy(cuv);
   float bk = clamp(floor(cuv.x), 0.0, max(nB - 1.0, 0.0));
   vec2 fc = vec2(clamp(cuv.x - bk, 0.0, 1.0), fract(cuv.y));
@@ -85,13 +113,44 @@ const FACE_GLSL = /* glsl */`
   if (blank > 0.5) kind = ${f1(PLAIN)};
   else if (cuv.y < 1.0) {                                                                        // planta baja: lo que diga la ficha del tramo (fronts.ts)
     int id = int(b0id) + int(b0id < ${f1(COMMON)} - 0.5 ? mod(bk, ${f1(COMMON_SPAN)}) : bk);
-    tc = ivec2((id & 255) * 4, id >> 8);
+    tc = ivec2((id & 255) * ${TEXELS}, id >> 8);
     b0 = floor(texelFetch(uBays, tc, 0) * 255.0 + 0.5); b1 = floor(texelFetch(uBays, tc + ivec2(1, 0), 0) * 255.0 + 0.5);
     float drop = (b1.x * 256.0 + b1.y) / 200.0 - 1.0, roof = ${f1(FLOOR)} * (1.0 - floor(max(drop, 0.0) / ${f1(FLOOR)} + 0.02));   // en mucha cuesta caben plantas enteras entre el local y la planta baja del edificio
     if (y < roof) { kind = b0.x; h = y + drop; zone = roof + drop; }
   }
   bool up = kind > 90.0, cell = kind < 10.5 && h >= 0.0 && h < ${f1(FLOOR)}, shopz = kind > 15.5 && kind < 18.5 && h >= 0.0;
   float plinth = !up && h < 0.0 ? 1.0 : 0.0;
+  // --- la vista respecto a la fachada, que es vertical: bastan su normal y la vertical
+  vec3 ip = -vViewPosition, iN = normalize(cross(dFdx(ip), dFdy(ip)));
+  if (dot(iN, ip) > 0.0) iN = -iN;                                                                      // hacia la cámara
+  vec3 iB = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), iT = cross(iB, iN);
+  // --- balcones: la ventana llega hasta el suelo, y la losa de arriba y la barandilla dan sombra. La del sol sale de su ángulo, así que se ve en todas las calidades y a cualquier distancia
+  float sunB = 1.0, aoB = 1.0, cy = fc.y, py = fc.y, md = length(ip);                                    // cy: fila de la celda; py: altura dentro de la habitación
+  if (balc > 0.5 && md < uBal.y) {
+    float lv = stl > 8.5 ? ${f1(levelOf(9))} : ${f1(levelOf(0))}, near = 1.0 - smoothstep(uBal.x, uBal.y, md), X = fc.x * bw;
+    vec4 bf = hung(b0id + bk);
+    if (up && near > 0.5 && hangs(bf, floor(cuv.y)) > 0.5) {
+      vec4 d = DOORS[int(stl + 0.5)]; float r = (1.0 - fc.y) * 256.0, fr = 256.0 * (1.0 - lv / ${f1(FLOOR)});
+      cy = 1.0 - (r < d.x ? r * d.y / d.x : r < fr ? mix(d.y, d.z, (r - d.x) / (fr - d.x)) : d.w) / 256.0;
+      py = max(fc.y - lv / ${f1(FLOOR)}, 0.0) / (1.0 - lv / ${f1(FLOOR)});
+    }
+    float k0 = max(floor((y - lv) / ${f1(FLOOR)}), 0.0), hs = y - lv - k0 * ${f1(FLOOR)}, D = DEPTHS[int(mod(bf.w, 8.0))] * near, edge = floor(bf.w / 8.0) * ${EDGE}, rail = bf.z;      // planta en la que se está, y altura sobre su suelo
+    float own = hangs(bf, k0), over = hangs(bf, k0 + 1.0), gap = ${f1(FLOOR - THICK)} - hs;                       // gap: metros hasta la losa de arriba
+    aoB = (1.0 - 0.5 * span(X, over, edge, bw, 0.3) * exp(-max(gap, 0.0) / 0.45) * near) * (1.0 - span(X, own, edge, bw, 0.2) * near * (0.3 * exp(-max(hs, 0.0) / 0.12) + (rail > ${f1(SOLID - 0.5)} && rail < ${f1(SOLID + 0.5)} ? 0.3 * smoothstep(1.2, 0.2, hs) : 0.0)));
+    #if NUM_DIR_LIGHTS > 0
+    vec3 sun = directionalLights[0].direction; sun = vec3(dot(sun, iT), dot(sun, iB), dot(sun, iN));                   // a lo ancho, arriba y hacia fuera
+    if (sun.z > 0.01 && sun.y > 0.01) {
+      float t = gap / sun.y, s = X + sun.x * t, w = max(foot.x, foot.y) + 0.009 * max(t, 0.0), sh = t > 0.0 ? clamp((D - sun.z * t) / w + 0.5, 0.0, 1.0) : 1.0;      // hasta la losa de arriba; w: penumbra
+      if (sh > 0.0) { float b = bk + floor(s / bw); sh *= b < -0.5 || b > nB - 0.5 ? 0.0 : span(s - (b - bk) * bw, hangs(b == bk ? bf : hung(b0id + b), k0 + 1.0), edge, bw, w); }
+      sunB = 1.0 - sh;
+      if (uLow < 0.5 && own > 0.5 && hs > 0.0) {                                                                   // la barandilla de este piso: el rayo sale por el frente o por un costado
+        float a = mod(own, 4.0) > 1.5 ? -9.0 : edge, b = own > 3.5 ? bw + 9.0 : bw - edge, tf = D / sun.z, ts = X > a && X < b ? (sun.x > 0.0 ? b - X : a - X) / (abs(sun.x) < 1e-3 ? 1e-3 : sun.x) : 0.0;
+        t = min(tf, ts); float hr = hs + sun.y * t; w = max(foot.x, foot.y) + 0.009 * t;
+        if (t > 0.0) sunB *= 1.0 - near * veil(rail, tf < ts ? X + sun.x * t : sun.z * t, hr, w) * clamp((${f1(HIGH)} - hr) / w + 0.5, 0.0, 1.0);
+      }
+    }
+    #endif
+  }
   // --- pared lisa, o celda del atlas (planta tipo, portales, garajes, ventanas…)
   const vec2 NC = vec2(${FACADE_STYLES}.0, 2.0);
   vec2 gx = dux * 0.96 / NC, gy = duy * 0.96 / NC, auv = vec2(0.0);
@@ -99,7 +158,7 @@ const FACE_GLSL = /* glsl */`
   vec4 mk = vec4(0.0);
   float hC = 0.5, hX = 0.5, hY = 0.5;
   if (up || cell) {
-    auv = ((up ? vec2(stl, 0.0) + fc * 0.96 : vec2(kind, 1.0) + vec2(fc.x, h / ${f1(FLOOR)}) * 0.96) + 0.02) / NC;
+    auv = ((up ? vec2(stl, 0.0) + vec2(fc.x, cy) * 0.96 : vec2(kind, 1.0) + vec2(fc.x, h / ${f1(FLOOR)}) * 0.96) + 0.02) / NC;
     fac = textureGrad(map, auv, gx, gy).rgb; mk = textureGrad(uMask, auv, gx, gy);
     hC = textureGrad(uHeight, auv, gx, gy).r; hX = hC; hY = hC;
     if (uLow < 0.5) { hX = textureGrad(uHeight, auv + gx, gx, gy).r; hY = textureGrad(uHeight, auv + gy, gx, gy).r; }
@@ -205,7 +264,7 @@ const FACE_GLSL = /* glsl */`
     wtn = mix(vec3(0.0, 0.0, 1.0), (textureGrad(uWallN, tuv, tgx, tgy).xyz * 2.0 - 1.0) * vec3(1.0, -1.0, 1.0), wW);   // la imagen va sin voltear (v hacia abajo): se invierte el verde de la normal OpenGL
   }
   wall *= (1.0 - 0.18 * recess) * (1.0 + 0.07 * ledge);
-  diffuseColor.rgb = mix(wall, face, faceA) * mix(0.58, 1.0, smoothstep(0.0, 1.5, vWalk));               // oclusión ambiental: la base de la fachada, donde se junta con la acera, más oscura
+  diffuseColor.rgb = mix(wall, face, faceA) * mix(0.58, 1.0, smoothstep(0.0, 1.5, vWalk)) * aoB;               // oclusión ambiental: la base de la fachada, donde se junta con la acera, más oscura
   // --- ventanas encendidas de noche: temperatura de color y brillo distintos por ventana y algún televisor parpadeando
   vec2 wc = vec2(bk + mod(b0id, 211.0) * 1.3, floor(cuv.y) + 3.0 + stl * 7.0);
   float hA = h21(wc), hB = h21(wc + 17.3), hK = h21(wc + 41.7);
@@ -213,14 +272,12 @@ const FACE_GLSL = /* glsl */`
   vec3 wcol = hK < 0.62 ? vec3(1.0, 0.72, 0.38) : hK < 0.84 ? vec3(1.0, 0.88, 0.66) : hK < 0.94 ? vec3(0.62, 0.78, 1.0) : vec3(0.75, 1.0, 0.85);
   float tv = (hK >= 0.84 && hK < 0.94) ? 0.78 + 0.22 * sin(uTime * 8.0 + hB * 60.0) : 1.0;
   float bright = (0.32 + 0.62 * hB) * tv * 0.85;
-  // --- interior en perspectiva (mapeo interior): la fachada es vertical, así que bastan su normal y la vertical
-  vec3 ip = -vViewPosition, iN = normalize(cross(dFdx(ip), dFdy(ip)));
-  if (dot(iN, ip) > 0.0) iN = -iN;                                                                      // hacia la cámara
-  vec3 iB = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), iT = cross(iB, iN), id3 = normalize(ip), roomC = vec3(0.0);
+  // --- interior en perspectiva (mapeo interior)
+  vec3 id3 = ip / md, roomC = vec3(0.0);
   vec3 ray = vec3(dot(id3, iT), dot(id3, iB), max(dot(id3, -iN), 0.04));                                  // metros: a lo ancho, a lo alto y hacia dentro
   if (abs(ray.x) < 1e-4) ray.x = 1e-4; if (abs(ray.y) < 1e-4) ray.y = 1e-4;
   if (gp > 0.003) {                                                                                      // vivienda: fondo, paredes, suelo y techo, con muebles, persianas y cortinas distintas en cada ventana
-    vec3 rd = ray / vec3(3.2, 3.1, 4.5), p0 = vec3(fc.x, cell ? h / ${f1(FLOOR)} : fc.y, 0.0);                // celda de 3,2 × 3,1 m y 4,5 m de fondo
+    vec3 rd = ray / vec3(3.2, 3.1, 4.5), p0 = vec3(fc.x, cell ? h / ${f1(FLOOR)} : py, 0.0);                // celda de 3,2 × 3,1 m y 4,5 m de fondo
     float tx = ((rd.x > 0.0 ? 1.0 : 0.0) - p0.x) / rd.x, ty = ((rd.y > 0.0 ? 1.0 : 0.0) - p0.y) / rd.y, tz = 1.0 / rd.z;
     float t = min(tz, min(tx, ty));
     vec3 hp = p0 + rd * t;
@@ -301,6 +358,7 @@ export class WallKit {
     uWallSize: { value: new THREE.Vector4(2.4, 2.0, 2.24, 2.4) },                // metros que abarca cada capa (el ladrillo, por sus hiladas de ~7 cm)
     uWallMean: { value: new THREE.Vector4(0.5249, 0.6647, 0.3343, 0.4901) },     // luminancia lineal media de cada capa: el estuco y el hormigón modulan el color del edificio alrededor de 1
     uShop: { value: null as THREE.Texture | null }, uShopOn: { value: 0 },
+    uBal: { value: new THREE.Vector2() },                                       // hasta dónde hay balcones (WorldScene: según la calidad)
   };
   private map: THREE.Texture | null = null;
   constructor(private lowU: { value: number }) {}
@@ -344,6 +402,7 @@ export class WallKit {
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           normal = reliefNormal(-vViewPosition, normal, dRelief, faceDirection);
           if (wW > 0.001) normal = wallNormal(-vViewPosition, normal, wuv, wtn);`)
+        .replace('#include <lights_fragment_begin>', sunlit(THREE.ShaderChunk.lights_fragment_begin))
         .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
           radiance *= (1.0 + gp * (up && (stl == 1.0 || stl == 6.0) ? 4.5 : 2.2)) * (1.0 - open * gp);            // doble acristalamiento y vidrio con capa: refleja más que un vidrio simple (más aún en los edificios modernos)`);
     };

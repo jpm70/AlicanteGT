@@ -47,8 +47,9 @@ import { lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, ty
 import { FAR_LAYER, FAR_TREES, FarShadow, snapToTexel } from './farshadow';
 import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createMosaicTexture, createPaseoTexture } from './facades';
-import { cleanDetail, moveStands } from './detail';
-import { awningGeometry, bayTexture, coverOf, glowGeometry, layFronts, moveSigns, readSigns, type Fronts } from './fronts';
+import { balconyChunks, balconyMaterials } from './balconymesh';
+import { cleanDetail, moveStands, takeRails } from './detail';
+import { awningGeometry, bayTexture, beyond, coverOf, glowGeometry, layFronts, moveSigns, readSigns, type Fronts, type Lane } from './fronts';
 import { makeAwningMaterial, makeShopGlowMaterial, WallKit } from './walls';
 import { DeckCutter, endSkirts } from './deckcut';
 import { deckKey, fixDecks } from './deckfix';
@@ -190,11 +191,13 @@ const CAM_HELI: Record<CameraPreset, { dist: number; height: number; look: numbe
 
 /** Turno de las paredes entre lo opaco (renderOrder): las últimas. */
 const WALLS_LAST = 1;
+/** Hasta dónde se dibujan los balcones en cada calidad (m). */
+const BALCONY_REACH = [420, 300, 200, 140, 90, 0, 0];
 type Opaque = { groupOrder: number; renderOrder: number; material: THREE.Material; materialVariant: number; z: number; id: number };
 interface TileInfo { tx: number; tz: number; ortho: number; land: boolean; signs?: number }
 interface Manifest { tile: number; tx: [number, number]; tz: [number, number]; tiles: TileInfo[] }
 interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean; cx: number; cz: number; r: number }
-interface Chunk { mesh: THREE.Mesh; cx: number; cz: number; r: number; detail: boolean }
+interface Chunk { mesh: THREE.Mesh; cx: number; cz: number; r: number; detail: boolean; /** Balcones: más lejos de su distancia ya se han encogido del todo. */ hung?: boolean }
 interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lampChunks?: { ims: THREE.InstancedMesh[]; cx: number; cz: number; r: number }[]; lod?: LodSet[]; detail?: THREE.Mesh; chunks?: Chunk[] }
 
 /** Escena Three.js propia: mundo por teselas .glb de Alicante + coche + cámara + colisiones. Sin MapLibre. */
@@ -375,7 +378,7 @@ export class WorldScene {
 
     this.scene.fog = this.fog;                                                                         // siempre asignada (cambiarla recompilaría todos los shaders): con postproceso se neutraliza con rango enorme y la bruma la pone AeroPass
     this.buildSky();
-    this.applyLight(); this.rebuildEnv();
+    this.applyLight(); this.rebuildEnv(); this.applyBalconies();
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(container);
@@ -746,7 +749,7 @@ export class WorldScene {
           extra.push(rampFaces(ramps, kerbs), await pitFaces((col.trees ?? []) as TreeRec[], roadF.image.data as Uint8Array, ramps, sheet(['Sidewalk', 'Mosaic', 'Paseo']), x0, z0, pause));
         }
       }
-      const fronts = await this.layShops(meshes, col.drive as DriveMask | null, key);                                   // plantas bajas: qué hay en cada tramo de fachada
+      const fronts = await this.layShops(meshes, col.drive as DriveMask | null, key, [...((col.roads ?? []) as RoadRec[]).map((r): Lane => [r[3] / 2 + 4, r[4]]), ...((col.streets ?? []) as [string, number[][]][]).map((r): Lane => [6, r[1]])]);                                   // plantas bajas: qué hay en cada tramo de fachada
       const hang = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material) => {                                 // lo que cuelga de los locales: toldos y la luz que sale a la acera
         const h = new THREE.Mesh(geo, mat);
         h.name = name; h.position.set(wx, 0, wz); h.receiveShadow = h.castShadow = name === 'Awning';
@@ -755,6 +758,16 @@ export class WorldScene {
       };
       if (fronts?.awnings.length) hang('Awning', awningGeometry(fronts.awnings, wx, wz), this.awningMat ??= makeAwningMaterial(this.walls.u.uNight));
       if (fronts?.glows.length) { this.glowMat ??= makeShopGlowMaterial(); this.applyShopGlow(); hang('ShopGlow', glowGeometry(fronts.glows, heightAt, wx, wz), this.glowMat); }
+      if (fronts?.balconies.at.length) {                                                                              // balcones: por trozos, la obra y la barandilla
+        const M = this.balconyMats ??= balconyMaterials(this.walls.u.uBal);
+        for (const c of balconyChunks(fronts.balconies, wx, wz, TILE)) for (const [name, geo, mat] of [['Balcony', c.work, M.work], ['BalconyRail', c.rail, M.rail]] as const) {
+          if (!geo) continue;
+          const b = new THREE.Mesh(geo, mat);
+          b.name = name; b.position.set(wx, 0, wz); b.receiveShadow = true; b.updateMatrix(); b.matrixAutoUpdate = false;
+          if (mat === M.rail) b.renderOrder = -1;                                                                       // antes que cristales, humo y demás transparentes, que casi siempre están más cerca
+          gltf.scene.add(b); (lt.chunks ??= []).push({ mesh: b, cx: c.sphere.center.x + wx, cz: c.sphere.center.z + wz, r: c.sphere.radius, detail: false, hung: !c.always });
+        }
+      }
       for (const m of meshes) {                        // la tesela se procesa por mallas y troceada en el tiempo: ningún tramo bloquea el hilo más de unos milisegundos
         const n = m.name;
         if (n === 'Detail') lt.detail = m;
@@ -830,7 +843,7 @@ export class WorldScene {
       const pend: { o: THREE.Object3D; key: string; tris: number; p: number }[] = [];
       lt.group.traverse((o) => {
         const mm = o as THREE.Mesh; if (!mm.isMesh) return;
-        const g = mm.geometry, inst = (mm as THREE.InstancedMesh).isInstancedMesh ? (mm as THREE.InstancedMesh).count : 1;
+        const g = mm.geometry, inst = (mm as THREE.InstancedMesh).isInstancedMesh ? (mm as THREE.InstancedMesh).count : (g as THREE.InstancedBufferGeometry).isInstancedBufferGeometry ? (g as THREE.InstancedBufferGeometry).instanceCount : 1;
         pend.push({ o, key, tris: ((g.index ? g.index.count : g.attributes.position.count) / 3) * inst, p: prio(mm.name) });
       });
       if (!first) { pend.sort((a, b) => a.p - b.p); for (const it of pend) { it.o.visible = false; it.o.userData.pend = true; this.revealQueue.push(it); } }
@@ -869,9 +882,9 @@ export class WorldScene {
   }
 
   /** Reparte las plantas bajas de la tesela (fronts.ts), quita lo que el generador colgaba delante y pone cada rótulo real a la altura de su local. */
-  private async layShops(meshes: THREE.Mesh[], drive: DriveMask | null, key: string): Promise<Fronts | null> {
+  private async layShops(meshes: THREE.Mesh[], drive: DriveMask | null, key: string, lanes: Lane[]): Promise<Fronts | null> {
     const get = (n: string) => meshes.find((m) => m.name === n), wal = get('Walls'), det = get('Detail'), sig = get('Signs'), lm = get('Landmark'), pause = () => this.yieldIfLong();
-    const portals = det ? (await cleanDetail(det.geometry, det.scale, det.position, pause)).portals : [];
+    const portals = det ? (await cleanDetail(det.geometry, det.scale, det.position, pause, this.balconiesOn)).portals : [];
     if (!wal) return null;
     const bits = drive ? Uint8Array.from(atob(drive.bits), (c) => c.charCodeAt(0)) : null;
     const street = (x: number, z: number) => {                                                                       // calzada, acera o plaza; fuera de la tesela no se sabe: se da por calle
@@ -879,8 +892,9 @@ export class WorldScene {
       const a = Math.floor((x - drive.x0) / drive.cell), b = Math.floor((z - drive.z0) / drive.cell), i = b * drive.nx + a;
       return a < 0 || b < 0 || a >= drive.nx || b >= drive.nz || ((bits[i >> 3] >> (7 - (i & 7))) & 1) === 1;
     };
-    const signs = sig ? readSigns(sig.geometry, sig.scale, sig.position, this.shopKinds[key] ?? '') : [];
-    const f = await layFronts(wal.geometry, wal.scale, wal.position, { street, ground: heightAt, portals, signs, covered: lm ? await coverOf(lm.geometry, lm.scale, lm.position, pause) : undefined }, pause);
+    const signs = sig ? readSigns(sig.geometry, sig.scale, sig.position, this.shopKinds[key] ?? '') : [], lane = drive ? beyond(street, lanes, drive.x0, drive.z0, drive.nx * drive.cell, drive.nz * drive.cell) : street;
+    const f = await layFronts(wal.geometry, wal.scale, wal.position, { street, lane, ground: heightAt, portals, signs, covered: lm ? await coverOf(lm.geometry, lm.scale, lm.position, pause) : undefined, balconies: this.balconiesOn }, pause);
+    if (lm && this.balconiesOn) { const r = await takeRails(lm.geometry, lm.scale, lm.position, pause); f.balconies.at = f.balconies.at.concat(r.at); f.balconies.look = f.balconies.look.concat(r.look); }
     if (det) await moveStands(det.geometry, det.scale, det.position, signs, f.moves, heightAt, pause);
     if (sig) moveSigns(sig.geometry, sig.scale, sig.position, signs, f.moves);
     return f;
@@ -900,6 +914,7 @@ export class WorldScene {
       const t1 = Math.min(nT, t0 + 60000);
       for (let t = t0; t < t1; t++) {
         const a = ia[t * 3], b = ia[t * 3 + 1], c = ia[t * 3 + 2];
+        if (a === b && b === c) { cid[t] = 255; continue; }                                         // los que ya no se dibujan (balcones, toldos y paredes tapadas) no pasan a los trozos
         const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3 * sx + ox, cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3 * sz + oz;
         const k = clampC(Math.floor((cz - z0) / SZ)) * NC + clampC(Math.floor((cx - x0) / SZ));
         cid[t] = k; counts[k]++;
@@ -907,7 +922,7 @@ export class WorldScene {
       await this.yieldIfLong();
     }
     const arrs = Array.from(counts, (n) => new (ia.constructor as typeof Uint32Array)(n * 3)), fill = new Uint32Array(NC * NC);
-    for (let t = 0; t < nT; t++) { const k = cid[t], o = fill[k]; const arr = arrs[k]; arr[o] = ia[t * 3]; arr[o + 1] = ia[t * 3 + 1]; arr[o + 2] = ia[t * 3 + 2]; fill[k] += 3; }
+    for (let t = 0; t < nT; t++) { const k = cid[t], o = fill[k]; if (k === 255) continue; const arr = arrs[k]; arr[o] = ia[t * 3]; arr[o + 1] = ia[t * 3 + 1]; arr[o + 2] = ia[t * 3 + 2]; fill[k] += 3; }
     const parent = m.parent;
     for (let k = 0; k < NC * NC; k++) {
       const arr = arrs[k]; if (!arr.length) continue;
@@ -2088,7 +2103,7 @@ export class WorldScene {
     if (this.aero) this.aero.enabled = post;
     if (this.bloom) this.bloom.enabled = post;
     this.applyFogRange();
-    this.lowU.value = q >= 3 ? 1 : 0;
+    this.lowU.value = q >= 3 ? 1 : 0; this.applyBalconies();
     if (this.aero) this.aero.uniforms.uAo.value = this.aoPref === 1 ? (q < 3 ? 1 : 0) : 0;
     const ss = q === 0 && this.hiEnd ? 4096 : 2048;                                                  // mapa de sombras: 4096 solo en calidad 0 con tarjeta dedicada
     if (this.key.shadow.mapSize.x !== ss) { this.key.shadow.mapSize.set(ss, ss); this.key.shadow.map?.dispose(); this.key.shadow.map = null; }
@@ -2110,6 +2125,10 @@ export class WorldScene {
   /** Fachadas: material y texturas comunes (walls.ts). En `shopKinds`, por tesela, de qué es el local de cada rótulo real. */
   private readonly walls: WallKit = new WallKit(this.lowU);
   private awningMat: THREE.MeshStandardMaterial | null = null;
+  private readonly balconiesOn = new URLSearchParams(window.location.search).get('balcones') !== '0';     // (?balcones=0: los de antes)
+  private balconyMats: ReturnType<typeof balconyMaterials> | null = null;
+  /** Hasta dónde hay balcones de verdad según la calidad (m); más lejos, los pintados en la fachada. */
+  private applyBalconies() { const r = this.balconiesOn ? BALCONY_REACH[this.quality] : 0; this.walls.u.uBal.value.set(r * 0.8, r); }
   private glowMat: THREE.MeshBasicMaterial | null = null;
   /** La luz de los escaparates en la acera, según la hora. */
   private applyShopGlow() { const m = this.glowMat, w = this.light.windows; if (m) { m.opacity = 0.42 * w; m.visible = w > 0.02; } }
@@ -2190,8 +2209,8 @@ export class WorldScene {
       const RDs = [650, 500, 350, 250, 150, 0, 0][this.quality];
       if (lt.detail && !lt.detail.userData.pend) lt.detail.visible = RDs > 0 && dEdge < RDs;
       if (lt.chunks) {                                                                                // trozos de malla: se descartan los lejanos (la niebla los disimula) y el mobiliario de calle más cerca aún
-        const R = [1800, 1300, 1000, 850, 700, 550, 420][this.quality], RD = RDs;
-        for (const c of lt.chunks) { const d = Math.hypot(c.cx - px, c.cz - pz) - c.r; c.mesh.visible = !c.mesh.userData.pend && (c.detail ? d < RD : d < R); }
+        const R = [1800, 1300, 1000, 850, 700, 550, 420][this.quality], RD = RDs, RB = this.walls.u.uBal.value.y, bx = this.camera.position.x, bz = this.camera.position.z;
+        for (const c of lt.chunks) { const d = (c.hung ? Math.hypot(c.cx - bx, c.cz - bz) : Math.hypot(c.cx - px, c.cz - pz)) - c.r; c.mesh.visible = !c.mesh.userData.pend && (c.hung ? RB > 0 && d < RB + 8 : c.detail ? d < RD : d < R); }
       }
     }
   }
@@ -2475,6 +2494,7 @@ export class WorldScene {
   private renderPhoto(dt: number) {
     const c = this.photo!, cam = this.camera;
     if (this.manifest) this.streamTiles(this.carX, this.carZ);
+    if ((this.lodTick++ & 7) === 0) this.updateLod(this.carX, this.carZ);                              // los balcones van por la distancia a la cámara, y aquí se separa del coche
     const room = fit(c, this.photoWall);
     this.photoDist = room < this.photoDist ? room : this.photoDist + (room - this.photoDist) * (1 - Math.exp(-12 * dt));      // hacia dentro, en el acto; hacia fuera, suave
     const [lx, , lz] = eye(c, this.photoDist); settle(c, this.photoDist, ...this.photoRoom(lx, lz));
