@@ -26,7 +26,7 @@ uniform sampler2D uWallN;
 uniform float uWallOn;
 uniform vec4 uWallSize;
 uniform vec4 uWallMean;
-flat varying vec3 vBay;      // primera ficha de la fachada · estilo, paño liso y número de tramos · metros por tramo
+varying vec3 vBay;           // primera ficha de la fachada · estilo, paño liso y número de tramos · metros por tramo. Iguales en los tres vértices de cada triángulo; sin «flat», que en Windows mete un paso de geometría (en la gráfica integrada, 2 ms)
 varying float vWalk;         // metros sobre la acera
 const vec3 FRAMES[${FRAME_COLORS.length}] = ${list(FRAME_COLORS)};
 const vec3 FLOORS[${FLOORS.length}] = ${list(FLOORS)};
@@ -74,7 +74,7 @@ vec3 reliefNormal(vec3 pos, vec3 n, vec2 dH, float fd) {
 
 const FACE_GLSL = /* glsl */`
   // --- en qué tramo y planta cae el píxel
-  float bq = vBay.y, nB = floor(bq / 32.0); bq -= nB * 32.0;
+  float b0id = floor(vBay.x + 0.5), bq = floor(vBay.y + 0.5), nB = floor(bq / 32.0); bq -= nB * 32.0;
   float blank = step(15.5, bq), stl = bq - 16.0 * blank, bw = vBay.z;
   vec2 cuv = vMapUv, dux = dFdx(cuv), duy = dFdy(cuv);
   float bk = clamp(floor(cuv.x), 0.0, max(nB - 1.0, 0.0));
@@ -84,7 +84,7 @@ const FACE_GLSL = /* glsl */`
   vec4 b0 = vec4(0.0), b1 = vec4(0.0); ivec2 tc = ivec2(0);
   if (blank > 0.5) kind = ${f1(PLAIN)};
   else if (cuv.y < 1.0) {                                                                        // planta baja: lo que diga la ficha del tramo (fronts.ts)
-    int id = int(vBay.x + 0.5) + int(vBay.x < ${f1(COMMON)} - 0.5 ? mod(bk, ${f1(COMMON_SPAN)}) : bk);
+    int id = int(b0id) + int(b0id < ${f1(COMMON)} - 0.5 ? mod(bk, ${f1(COMMON_SPAN)}) : bk);
     tc = ivec2((id & 255) * 4, id >> 8);
     b0 = floor(texelFetch(uBays, tc, 0) * 255.0 + 0.5); b1 = floor(texelFetch(uBays, tc + ivec2(1, 0), 0) * 255.0 + 0.5);
     float drop = (b1.x * 256.0 + b1.y) / 200.0 - 1.0, roof = ${f1(FLOOR)} * (1.0 - floor(max(drop, 0.0) / ${f1(FLOOR)} + 0.02));   // en mucha cuesta caben plantas enteras entre el local y la planta baja del edificio
@@ -181,7 +181,7 @@ const FACE_GLSL = /* glsl */`
     float aw = step(63.5, b0.y) * cov(h, 0.7, G + 0.12, 0.9);                                      // sombra del toldo
     face *= 1.0 - 0.38 * aw;
     bare *= 1.0 - faceA;
-  } else if (cell && kind < 3.5) { gs = mk.b; sheen = gs; lights = 0.75; off = h21(vec2(vBay.x, bk)) < 0.5 ? 0.0 : 3.2; }   // vestíbulo tras el cristal del portal
+  } else if (cell && kind < 3.5) { gs = mk.b; sheen = gs; lights = 0.75; off = h21(vec2(b0id, bk)) < 0.5 ? 0.0 : 3.2; }   // vestíbulo tras el cristal del portal
   else gp = mk.b * (1.0 - uLow);
   vec3 wall = fac * vColor.rgb;
   vec2 dRelief = vec2(hX - hC, hY - hC) * uRelief + vec2(dFdx(hS), dFdy(hS)) * uRelief * 0.8;
@@ -207,7 +207,7 @@ const FACE_GLSL = /* glsl */`
   wall *= (1.0 - 0.18 * recess) * (1.0 + 0.07 * ledge);
   diffuseColor.rgb = mix(wall, face, faceA) * mix(0.58, 1.0, smoothstep(0.0, 1.5, vWalk));               // oclusión ambiental: la base de la fachada, donde se junta con la acera, más oscura
   // --- ventanas encendidas de noche: temperatura de color y brillo distintos por ventana y algún televisor parpadeando
-  vec2 wc = vec2(bk + mod(vBay.x, 211.0) * 1.3, floor(cuv.y) + 3.0 + stl * 7.0);
+  vec2 wc = vec2(bk + mod(b0id, 211.0) * 1.3, floor(cuv.y) + 3.0 + stl * 7.0);
   float hA = h21(wc), hB = h21(wc + 17.3), hK = h21(wc + 41.7);
   float lit = step(0.55, hA);
   vec3 wcol = hK < 0.62 ? vec3(1.0, 0.72, 0.38) : hK < 0.84 ? vec3(1.0, 0.88, 0.66) : hK < 0.94 ? vec3(0.62, 0.78, 1.0) : vec3(0.75, 1.0, 0.85);
@@ -327,7 +327,7 @@ export class WallKit {
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, u, { uBays: { value: bays }, uLow: this.lowU });
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aBay;\nflat varying vec3 vBay;\nvarying float vWalk;')
+        .replace('#include <common>', '#include <common>\nattribute vec4 aBay;\nvarying vec3 vBay;\nvarying float vWalk;')
         .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBay = vec3(aBay.xy, aBay.z * 0.001); vWalk = aBay.w * 0.01 - 2.0;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>${COMMON_GLSL}`)

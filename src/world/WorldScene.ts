@@ -188,6 +188,9 @@ const CAM_HELI: Record<CameraPreset, { dist: number; height: number; look: numbe
   aerial: { dist: 70, height: 55, look: 10, fov: 55 },
 };
 
+/** Turno de las paredes entre lo opaco (renderOrder): las últimas. */
+const WALLS_LAST = 1;
+type Opaque = { groupOrder: number; renderOrder: number; material: THREE.Material; materialVariant: number; z: number; id: number };
 interface TileInfo { tx: number; tz: number; ortho: number; land: boolean; signs?: number }
 interface Manifest { tile: number; tx: [number, number]; tz: [number, number]; tiles: TileInfo[] }
 interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean; cx: number; cz: number; r: number }
@@ -327,6 +330,8 @@ export class WorldScene {
     this.renderer.shadowMap.enabled = !lowPower;
     this.renderer.shadowMap.autoUpdate = false;                                                       // el mapa de sombras se redibuja a mano (en fotogramas alternos si sobran fps): es la mitad de las llamadas de dibujo
     this.renderer.shadowMap.type = THREE.PCFShadowMap;                                                // (three ya no tiene PCFSoftShadowMap: usaba esta y avisaba en la consola)
+    this.renderer.setOpaqueSort((a: Opaque, b: Opaque) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder                                  // el orden de Three, salvo las paredes: son lo más caro de pintar y van al final, de cerca a lejos aunque cada tesela lleve su material (0,8 ms menos en la gráfica integrada)
+      || (a.renderOrder === WALLS_LAST ? 0 : a.material.id - b.material.id || a.materialVariant - b.materialVariant) || a.z - b.z || a.id - b.id);
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
 
@@ -795,7 +800,7 @@ export class WorldScene {
         } else if (n === 'Walls') {
           const bays = bayTexture(fronts!), wm = this.walls.material(bays);
           lt.textures.push(bays); lt.materials.push(wm);
-          m.material = wm;
+          m.material = wm; m.renderOrder = WALLS_LAST;
         } else if (n === 'Paseo') {
           m.material = this.paseoMat ??= mirrorMaterial(new THREE.MeshStandardMaterial({ map: createPaseoTexture(), roughness: 0.55, metalness: 0.02 }), 0.42, 0);
         } else if (n === 'Mosaic') {
@@ -1135,6 +1140,8 @@ export class WorldScene {
     return name;
   }
 
+  /** Programas de sombreado que ya no se tiran: Three borra el que se queda sin materiales, y al volver a una zona (o saltar desde el mapa) había que compilarlo de golpe: parones de hasta 2 s en Firefox. */
+  private readonly pinned = new WeakSet<object>();
   private unloadTile(key: string) {
     const lt = this.tiles.get(key);
     if (!lt) return;
@@ -1144,6 +1151,7 @@ export class WorldScene {
       if (m.geometry) m.geometry.dispose();
       if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();    // libera también el buffer de matrices de instancias (árboles, farolas): geometry.dispose() no lo hace
     });
+    for (const p of this.renderer.info.programs ?? []) if (!this.pinned.has(p)) { this.pinned.add(p); p.usedTimes++; }
     lt.textures.forEach((t) => t.dispose());
     lt.materials.forEach((m) => m.dispose());
     this.collision?.removeTile(key);
