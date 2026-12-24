@@ -128,7 +128,7 @@ Parámetros de la URL (útiles para depurar o comparar):
 | `?arboles=0` | árboles anteriores, con las hojas grandes |
 | `?balcones=0` | con los balcones anteriores, de losa y panel |
 | `?roofs=0` | tejados de color liso, sin la ortofoto ni el detalle |
-| `?piedra=0` | monumentos de color liso, sin sillares, juntas ni manchas |
+| `?piedra=0` | monumentos, puentes y túneles de color liso, sin sillares, hormigón encofrado, juntas ni manchas |
 | `?road=0` | asfalto anterior, sin rodadas, parches ni tapas |
 | `?suelo=0` | suelo fuera de la calzada como antes: la ortofoto sin limpiar ni detalle de cerca |
 | `?traffic=0` · `?peds=0` | sin tráfico / sin peatones |

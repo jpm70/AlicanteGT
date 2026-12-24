@@ -37,16 +37,19 @@ type Run = { u0: number; u1: number; y0: number; y1: number; x0: number; z0: num
  *  aSk = (acabado, semilla, dónde empieza y dónde acaba ese muro).
  * Los metros a lo largo del muro siguen al doblar la esquina y de un tramo al siguiente: donde dos tramos se solapan, el despiece coincide y no parpadea.
  * Quita esas caras del índice de `geo` (los vértices no cambian). Devuelve null si no hay ninguna. Las posiciones están cuantizadas: mundo = valor × `scale` + `offset`.
+ *
+ * Con `groundAt` = null, obra civil (puentes, túneles y pretiles): todo es hormigón, y el suelo de cada muro es su propio pie, que no coincide con el terreno. En los muretes la altura
+ * se cuenta desde lo alto, así que las juntas suben con la cuesta. Los vértices con alfa 0 son de una cara que cuelga (el muro sigue por debajo): sin suelo, y sin humedad al pie.
  */
 export async function stoneFaces(
-  geo: THREE.BufferGeometry, scale: THREE.Vector3, offset: THREE.Vector3, groundAt: (x: number, z: number) => number, pause: () => Promise<void> = async () => {},
+  geo: THREE.BufferGeometry, scale: THREE.Vector3, offset: THREE.Vector3, groundAt: ((x: number, z: number) => number) | null, pause: () => Promise<void> = async () => {},
 ): Promise<THREE.BufferGeometry | null> {
   const pos = geo.attributes.position, col = geo.attributes.color, idx = geo.index;
   if (!idx || !col) return null;
   const n = pos.count, ia = idx.array, nT = idx.count / 3, STEP = 20000;
   const fin = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    fin[i] = FINISH.get((Math.round(col.getX(i) * 255) << 16) | (Math.round(col.getY(i) * 255) << 8) | Math.round(col.getZ(i) * 255)) ?? 0;
+    fin[i] = !groundAt ? CONCRETE : FINISH.get((Math.round(col.getX(i) * 255) << 16) | (Math.round(col.getY(i) * 255) << 8) | Math.round(col.getZ(i) * 255)) ?? 0;
     if (i % STEP === STEP - 1) await pause();
   }
   const tri: number[] = [];
@@ -163,6 +166,22 @@ export async function stoneFaces(
   // hasta dónde sube el muro encima de cada vértice
   const top = Y.slice();
   for (let i = 0; i < N; i++) if (hx[i] || hz[i]) { const a = V[i * 3], b = V[i * 3 + 1], c = V[i * 3 + 2], m = Math.max(Y[a], Y[b], Y[c]); if (m > top[a]) top[a] = m; if (m > top[b]) top[b] = m; if (m > top[c]) top[c] = m; }
+  const foot = Y.slice(), low = new Uint8Array(runs.length);
+  if (!groundAt) {                                                                           // el pie y lo alto, en vertical: de cada vértice al que tiene justo debajo o encima (los tramos van en cuesta)
+    const under = new Int32Array(n).fill(-1), over = new Int32Array(n).fill(-1), end = (l: Int32Array, v: number) => { while (l[v] >= 0) v = l[v]; return Y[v]; };
+    low.fill(1);
+    for (let i = 0; i < N; i++) if (run[i] >= 0) for (let e = 0; e < 3; e++) {
+      const a = V[i * 3 + e], b = V[i * 3 + (e + 1) % 3], c = V[i * 3 + (e + 2) % 3];
+      foot[a] = Math.min(foot[a], Y[b], Y[c]);
+      if (Math.abs(X[a] - X[b]) + Math.abs(Z[a] - Z[b]) > 0.02 || Y[a] === Y[b]) continue;
+      const lo = Y[a] < Y[b] ? a : b, hi = lo === a ? b : a;
+      if (under[hi] < 0 || Y[lo] < Y[under[hi]]) under[hi] = lo;
+      if (over[lo] < 0 || Y[hi] > Y[over[lo]]) over[lo] = hi;
+      if (Y[hi] - Y[lo] > 1.55) low[run[i]] = 0;
+    }
+    for (let v = 0; v < n; v++) if (under[v] >= 0 || over[v] >= 0) { foot[v] = end(under, v); top[v] = end(over, v); }
+    await pause();
+  }
 
   // salida: los vértices se comparten dentro de cada tramo (caras de arriba, en un tramo aparte)
   const order = new Int32Array(N), at0 = new Int32Array(runs.length + 2);
@@ -185,7 +204,7 @@ export async function stoneFaces(
         C[w] = Math.round(col.getX(src) * 255); C[w + 1] = Math.round(col.getY(src) * 255); C[w + 2] = Math.round(col.getZ(src) * 255); C[w + 3] = Math.round(floodOf((C[w] << 16) | (C[w + 1] << 8) | C[w + 2]) * 255);      // el material es opaco: el cuarto canal lleva la luz de noche
         if (R) {
           const [e0, e1] = ends.get(root(r))!;
-          St[w] = u; St[w + 1] = Y[v]; St[w + 2] = Y[v] - groundAt(X[v], Z[v]); St[w + 3] = top[v] - Y[v];
+          St[w] = u; St[w + 1] = low[r] ? 1.19 - top[v] + Y[v] : Y[v]; St[w + 2] = groundAt ? Y[v] - groundAt(X[v], Z[v]) : col.getW(src) < 0.5 ? 99 : Y[v] - foot[v]; St[w + 3] = top[v] - Y[v];   // 1,19: un encofrado mide 1,20 y el murete no lleva junta a lo largo
           Sk[w] = small && f !== BRICK && f !== RENDER ? CARVED : f; Sk[w + 1] = seed[r]; Sk[w + 2] = e0; Sk[w + 3] = e1;
         } else { St[w] = X[v] - offset.x; St[w + 1] = Z[v] - offset.z; St[w + 2] = St[w + 3] = 99; Sk[w] = f === PAVING ? PAVING : GRAIN; }
       }
