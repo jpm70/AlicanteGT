@@ -15,6 +15,7 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 - **Relieve real** (EU-DEM 25 m): la subida al Benacantil, el barrio de Santa Cruz en ladera. Coche y cámara siguen la pendiente.
 - **Mar, costa, muelles, parques**, 738 árboles (62 palmeras *Phoenix canariensis*), farolas y semáforos de OSM.
 - **Hitos**: Castillo de Santa Bárbara (murallas con almenas, torres y torre del Homenaje), **mosaico ondulado de la Explanada**, Ayuntamiento con torres, Concatedral de San Nicolás, Basílica de Santa María, Mercado Central (cúpula con linterna, torres de esquina y portada), Auditorio La Concha, la **fuente con estatua de la Plaza de los Luceros**, la Fuente de la Aguadora y el barrio de Santa Cruz en blanco y pastel.
+- **Monumentos de piedra**: sillares en iglesias, Ayuntamiento y Diputación, mampostería con esquinas de sillar en los castillos, ladrillo en el Mercado Central y revoco u hormigón en los demás, con juntas, relieve, humedad al pie y chorretones bajo las cornisas.
 - **Túneles y puentes** (OSM `tunnel=yes` / `bridge=*`): las vías bajan con rampas del 10 % a trincheras con muros y tramos cubiertos con techo y luminarias (túneles de la Av. de Dénia), o suben a puentes con tablero, pretiles y pilares (Av. Doctor Jiménez). El coche sube y baja por ellos y puede pasar por debajo de un puente. Dentro de un túnel no entran el sol ni el cielo, salvo cerca de las bocas: alumbran los paneles del techo, que se reflejan en la chapa, y los coches encienden las luces también de día.
 - **Vida en las calles**: tráfico con IA (turismos, taxis, furgonetas, monovolúmenes, pick-ups, furgones de reparto, **motos con piloto**, autobuses rojos con sus líneas reales y policía/ambulancia/bomberos), **TRAM de FGV** con sus paradas, campana y rodar, semáforos, peatones (con perros, parejas, turistas con maleta, gente sentada en las terrazas y **gente esperando en las paradas de autobús y en los andenes**, que sube al llegar el autobús o el tranvía), ciclistas y, en la playa, **bañistas con toalla y sombrilla**.
 - **Imagen**: bruma atmosférica por profundidad, gradación de color por ambiente, ventanas y rótulos de tiendas que se encienden de noche, asfalto mojado con charcos y reflejo, sombras del sol que siguen al coche y follaje que se mueve con el viento. Los efectos se pueden apagar con `?fx=0`.
@@ -120,6 +121,7 @@ Parámetros de la URL (útiles para depurar o comparar):
 | `?ao=1` | oclusión ambiental propia; `?gtao=1` la GTAO de three.js (experimental, rota) |
 | `?walls=0` | sin las texturas fotográficas de fachada |
 | `?roofs=0` | tejados de color liso, sin la ortofoto ni el detalle |
+| `?piedra=0` | monumentos de color liso, sin sillares, juntas ni manchas |
 | `?road=0` | asfalto anterior, sin rodadas, parches ni tapas |
 | `?traffic=0` · `?peds=0` | sin tráfico / sin peatones |
 | `?pedtest=1` · `?cartest=1` · `?cyctest=1` | bancos de pruebas de peatones, coches y ciclistas delante del coche |

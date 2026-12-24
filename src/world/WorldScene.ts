@@ -42,6 +42,7 @@ import { Signals } from './signals';
 import { Rain } from './rain';
 import { Police, type PoliceEvent } from './police';
 import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
+import { makeStoneMaterial, stoneFaces, stoneStub } from './stone';
 import { kerbGeometry, kerbSegments, makeKerbMaterial, WALK_COLOR, WALK_PARS } from './pavement';
 import { lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, type Ramp } from './streetworks';
 import { FAR_LAYER, FAR_TREES, FarShadow, snapToTexel } from './farshadow';
@@ -653,8 +654,9 @@ export class WorldScene {
     onProgress?.('Cargando el barrio…');
     await this.ensureTile(Math.floor(startX / TILE), Math.floor(startZ / TILE));
     this.streamTiles(startX, startZ);
-    await this.warmUp([this.scene], 30000);                                                               // precompila los shaders (evita el tirón al ver algo nuevo)
-    if (this.quality === 0 && !this.renderer.extensions.has('KHR_parallel_shader_compile')) this.mirror?.prepare(this.renderer, true);      // Firefox no sabe compilar en segundo plano: la primera lluvia daría un tirón
+    const solo = !this.renderer.extensions.has('KHR_parallel_shader_compile');                               // Firefox no sabe compilar en segundo plano: el primer monumento o la primera lluvia darían un tirón, y se preparan ya
+    await this.warmUp(solo && this.stoneOn && !this.stoneMat ? [this.scene, this.stoneMesh(stoneStub())] : [this.scene], 30000);             // precompila los shaders (evita el tirón al ver algo nuevo)
+    if (solo && this.quality === 0) this.mirror?.prepare(this.renderer, true);
     this.drawing = true;
     await nextFrame(); await nextFrame();                                                            // el primer dibujo, aún tapado: sube el mundo a la gráfica y compila lo poco que falta (sombras y efectos)
     onProgress?.(`Mundo listo · ${this.loadedCount} teselas`);
@@ -768,6 +770,16 @@ export class WorldScene {
       for (const m of meshes) {                        // la tesela se procesa por mallas y troceada en el tiempo: ningún tramo bloquea el hilo más de unos milisegundos
         const n = m.name;
         if (n === 'Detail') { lt.detail = m; hideShopGlass(m.geometry, m.getWorldScale(new THREE.Vector3()).y); }   // sin el cristal opaco que tapaba los escaparates (teselas generadas antes del arreglo del generador)
+        if (this.stoneOn && (n === 'Landmark' || n === 'Castle') && m.parent) {                                       // la piedra, el ladrillo y el revoco de los monumentos, con su propio material (?piedra=0: color liso)
+          const sg = await stoneFaces(m.geometry, m.scale, m.position, heightAt, () => this.yieldIfLong());
+          if (sg) {
+            const s = this.stoneMesh(sg); s.position.copy(m.position); s.quaternion.copy(m.quaternion); s.scale.copy(m.scale);
+            await this.srgbToLinearColors(sg.getAttribute('color') as THREE.BufferAttribute);
+            m.parent.add(s);
+            await this.chunkMesh(s, lt, info.tx * TILE, info.tz * TILE);
+            if (!m.geometry.index!.count) { m.removeFromParent(); m.geometry.dispose(); continue; }
+          }
+        }
         await this.srgbToLinearColors(m.geometry.getAttribute('color') as THREE.BufferAttribute | undefined);   // los colores del GLB están en sRGB; Three espera lineal en COLOR_0
         if (this.seamsOn && SEAM_MESHES.has(n)) await addSeams(m.geometry, m.scale, m.position, wx, wz, TILE, () => this.yieldIfLong());      // que no se vea el cielo entre dos teselas
         m.receiveShadow = n !== 'Water';
@@ -835,7 +847,7 @@ export class WorldScene {
       await this.pause();
       if (this.tiles.size > 0) { const fresh = this.unwarmed(lt.group); if (fresh.length) await this.warmUp(fresh); }   // lo que esta tesela estrena (arena, mosaico…) se compila antes de enseñarla; lo de la primera, en init
       const first = this.tiles.size === 0 && this.revealQueue.length === 0;                       // la primera tesela se muestra entera (se ve bajo la pantalla de carga); las demás, escalonadas
-      const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' || n === 'Sand' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' ? 1 : 2);
+      const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' || n === 'Sand' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' || n === 'Stone' ? 1 : 2);
       const pend: { o: THREE.Object3D; key: string; tris: number; p: number }[] = [];
       lt.group.traverse((o) => {
         const mm = o as THREE.Mesh; if (!mm.isMesh) return;
@@ -2281,7 +2293,7 @@ export class WorldScene {
     if (this.aero) this.aero.enabled = post;
     if (this.bloom) this.bloom.enabled = post;
     this.applyFogRange();
-    this.lowU.value = q >= 3 ? 1 : 0;
+    this.lowU.value = q >= 3 ? 1 : 0; this.stoneU.value = q < 3 ? 2 : q < 5 ? 1 : 0;
     if (this.aero) this.aero.uniforms.uAo.value = this.aoPref === 1 ? (q < 3 ? 1 : 0) : 0;
     const ss = q === 0 && this.hiEnd ? 4096 : 2048;                                                  // mapa de sombras: 4096 solo en calidad 0 con tarjeta dedicada
     if (this.key.shadow.mapSize.x !== ss) { this.key.shadow.mapSize.set(ss, ss); this.key.shadow.map?.dispose(); this.key.shadow.map = null; }
@@ -2308,6 +2320,14 @@ export class WorldScene {
   private noRamps: { idx: THREE.DataTexture; data: THREE.DataTexture } | null = null;
   private roofLean: RoofLean | null = null;
   private readonly roofsOn = new URLSearchParams(window.location.search).get('roofs') !== '0';
+  private readonly stoneOn = new URLSearchParams(window.location.search).get('piedra') !== '0';
+  private stoneMat: THREE.MeshStandardMaterial | null = null;
+  private readonly stoneU = { value: 2 };
+  private stoneMesh(g: THREE.BufferGeometry): THREE.Mesh {
+    const s = new THREE.Mesh(g, this.stoneMat ??= makeStoneMaterial(this.stoneU, this.wallUniforms));
+    s.name = 'Stone'; s.castShadow = s.receiveShadow = true;
+    return s;
+  }
   /** Activa o desactiva el MSAA ×4 de los buffers del postproceso (sin tocar ningún shader). */
   private msaaOk = true;
   private setMsaa(on: boolean) {

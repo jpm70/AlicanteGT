@@ -1,0 +1,87 @@
+import { describe, expect, test } from 'bun:test';
+import * as THREE from 'three';
+import { ASHLAR, CARVED, GRAIN, RUBBLE, stoneFaces } from './stone';
+
+const TOWN_HALL = 0xe3cfa6, RAMPART = 0xc9b089, GLASS = 0x33383d;
+const one = new THREE.Vector3(1, 1, 1), zero = new THREE.Vector3();
+
+/** Cajas de ocho vértices compartidos, como las del generador: centro, medidas (largo, alto, fondo), giro y color. */
+function boxes(...list: [x: number, y: number, z: number, l: number, h: number, d: number, ang: number, color: number][]) {
+  const v: number[] = [], c: number[] = [], idx: number[] = [];
+  for (const [x, y, z, l, h, d, ang, color] of list) {
+    const b = v.length / 3, ca = Math.cos(ang), sa = Math.sin(ang);
+    for (const [i, j, k] of [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1]]) {
+      const px = i * l / 2, pz = k * d / 2;
+      v.push(x + ca * px + sa * pz, y + j * h / 2, z - sa * px + ca * pz); c.push((color >> 16) & 255, (color >> 8) & 255, color & 255, 255);
+    }
+    for (const q of [[0, 1, 2, 3], [1, 5, 6, 2], [5, 4, 7, 6], [4, 0, 3, 7], [3, 2, 6, 7], [4, 5, 1, 0]]) idx.push(b + q[0], b + q[1], b + q[2], b + q[0], b + q[2], b + q[3]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('color', new THREE.BufferAttribute(Uint8Array.from(c), 4, true)); g.setIndex(idx);
+  return g;
+}
+type V = { x: number; y: number; z: number; u: number; v: number; ground: number; top: number; kind: number; seed: number; e0: number; e1: number };
+/** Vértices de las caras que miran hacia `n` (en planta), con sus datos. */
+function facing(g: THREE.BufferGeometry, nx: number, nz: number): V[][] {
+  const p = g.attributes.position, a = g.attributes.aSt, k = g.attributes.aSk, ia = g.index!.array, out: V[][] = [];
+  for (let t = 0; t < ia.length; t += 3) {
+    const q = [0, 1, 2].map((e) => { const i = ia[t + e]; return { x: p.getX(i), y: p.getY(i), z: p.getZ(i), u: a.getX(i), v: a.getY(i), ground: a.getZ(i), top: a.getW(i), kind: k.getX(i), seed: k.getY(i), e0: k.getZ(i), e1: k.getW(i) }; });
+    const n = new THREE.Vector3().crossVectors(new THREE.Vector3(q[1].x - q[0].x, q[1].y - q[0].y, q[1].z - q[0].z), new THREE.Vector3(q[2].x - q[0].x, q[2].y - q[0].y, q[2].z - q[0].z)).normalize();
+    if (n.x * nx + n.z * nz > 0.99) out.push(q);
+  }
+  return out;
+}
+
+describe('piedra de los monumentos', () => {
+  test('se lleva las paredes de piedra y deja el cristal donde estaba', async () => {
+    const g = boxes([0, 5, 0, 20, 10, 0.4, 0, TOWN_HALL], [0, 4, 0.3, 1, 2, 0.2, 0, GLASS]);
+    const s = (await stoneFaces(g, one, zero, () => 0))!;
+    expect(s.index!.count / 3).toBe(12);
+    expect(g.index!.count / 3).toBe(12);
+    const c = g.attributes.color;
+    for (const i of g.index!.array) expect(Math.round(c.getX(i) * 255)).toBe(0x33);
+  });
+  test('sin piedra no hay malla, y el índice no cambia', async () => {
+    const g = boxes([0, 4, 0, 1, 2, 0.2, 0, GLASS]), n = g.index!.count;
+    expect(await stoneFaces(g, one, zero, () => 0)).toBeNull();
+    expect(g.index!.count).toBe(n);
+  });
+  test('los metros a lo largo del muro van de esquina a esquina, de izquierda a derecha según se mira', async () => {
+    const s = (await stoneFaces(boxes([100, 5, 50, 20, 10, 0.4, 0, TOWN_HALL]), one, zero, () => 0))!, f = facing(s, 0, 1).flat();
+    expect(f.length).toBe(6);
+    for (const q of f) { expect(q.u).toBeCloseTo(q.x - 90 + f[0].e0, 3); expect(q.e1 - q.e0).toBeCloseTo(20, 3); expect(q.kind).toBe(ASHLAR); }
+  });
+  test('altura sobre el suelo y distancia hasta lo alto', async () => {
+    const s = (await stoneFaces(boxes([0, 5, 0, 20, 10, 0.4, 0, TOWN_HALL]), one, zero, (x) => x * 0.1))!;
+    for (const q of facing(s, 0, 1).flat()) { expect(q.v).toBeCloseTo(q.y, 4); expect(q.ground).toBeCloseTo(q.y - q.x * 0.1, 3); expect(q.top).toBeCloseTo(10 - q.y, 4); }
+  });
+  test('dos tramos de la misma fachada que se solapan llevan el mismo despiece', async () => {
+    const s = (await stoneFaces(boxes([0, 5, 0, 20.25, 10, 0.34, 0, TOWN_HALL], [17, 5, 0, 14.25, 10, 0.34, 0, TOWN_HALL]), one, zero, () => 0))!, f = facing(s, 0, 1);
+    expect(f.length).toBe(4);
+    const off = f.flat().map((q) => q.u - q.x);
+    for (const o of off) expect(o).toBeCloseTo(off[0], 3);
+    for (const q of f.flat()) { expect(q.seed).toBe(f[0][0].seed); expect(q.e1 - q.e0).toBeCloseTo(34.25, 2); }
+  });
+  test('en una esquina el despiece sigue, pero cada cara sabe dónde acaba', async () => {
+    const s = (await stoneFaces(boxes([0, 5, 0, 12, 10, 8, 0, RAMPART]), one, zero, () => 0))!, a = facing(s, 0, 1).flat(), b = facing(s, 1, 0).flat();
+    const right = Math.max(...a.map((q) => q.u)), left = Math.min(...b.map((q) => q.u));
+    expect(left).toBeCloseTo(right, 3);
+    expect(a[0].e1 - a[0].e0).toBeCloseTo(12, 3); expect(b[0].e1 - b[0].e0).toBeCloseTo(8, 3); expect(a[0].kind).toBe(RUBBLE);
+  });
+  test('lo pequeño no se despieza y las caras de arriba solo llevan grano', async () => {
+    const s = (await stoneFaces(boxes([0, 8, 0, 2, 0.3, 0.4, 0, TOWN_HALL]), one, zero, () => 0))!, k = s.attributes.aSk, kinds = new Set<number>();
+    for (let i = 0; i < k.count; i++) kinds.add(k.getX(i));
+    expect([...kinds].sort()).toEqual([CARVED, GRAIN].sort());
+    expect(facing(s, 0, 1).flat().every((q) => q.kind === CARVED)).toBe(true);
+  });
+  test('las posiciones cuantizadas del fichero no se mueven ni un paso', async () => {
+    const f = boxes([3, 5, 2, 20, 10, 0.4, 0.3, RAMPART]), P = f.attributes.position, raw = new Int16Array(P.count * 3);
+    for (let i = 0; i < P.count; i++) { raw[i * 3] = Math.round(P.getX(i) / 40 * 32767); raw[i * 3 + 1] = Math.round(P.getY(i) / 40 * 32767); raw[i * 3 + 2] = Math.round(P.getZ(i) / 40 * 32767); }
+    f.setAttribute('position', new THREE.BufferAttribute(raw, 3, true));
+    const s = (await stoneFaces(f, new THREE.Vector3(40, 40, 40), new THREE.Vector3(500, 20, -300), () => 0))!, out = s.attributes.position.array as Int16Array, was = new Set<string>();
+    expect(out).toBeInstanceOf(Int16Array);
+    for (let i = 0; i < P.count; i++) was.add(raw.slice(i * 3, i * 3 + 3).join());
+    for (let i = 0; i < out.length; i += 4) expect(was.has(out.slice(i, i + 3).join())).toBe(true);
+    for (let i = 0; i < s.attributes.aSt.count; i++) for (let c = 0; c < 4; c++) expect(Number.isFinite(s.attributes.aSt.getComponent(i, c))).toBe(true);
+  });
+});
