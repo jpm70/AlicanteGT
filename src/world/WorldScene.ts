@@ -74,6 +74,14 @@ const DEG = Math.PI / 180;
 const srgbToLinear = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 const SRGB8_TO_LINEAR8 = (() => { const t = new Uint8Array(256); for (let i = 0; i < 256; i++) t[i] = Math.round(srgbToLinear(i / 255) * 255); return t; })();
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+/** Un triángulo con los mismos datos que las mallas de las teselas (color con alfa y sin normales; con `tiled`, también uv): el sombreador depende de los datos que haya. */
+const tileStub = (tiled: boolean): THREE.BufferGeometry => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(12), 4, true));
+  if (tiled) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2));
+  return g;
+};
 /** Las luces de constants.ts están pensadas para el coche solo; en un mundo claro saturan. */
 const LK = 0.5;
 /** Semilado (m) del cuadro de sombras del sol: 2048 px / (2·SHADOW_HALF) = resolución del mapa. El cuadro se adelanta hacia donde mira la cámara. */
@@ -681,6 +689,30 @@ export class WorldScene {
     await Promise.race([Promise.allSettled(jobs), new Promise((r) => setTimeout(r, limit))]);           // nunca deja una tesela esperando para siempre
   }
 
+  /**
+   * Prepara con una muestra lo que acabará saliendo por el camino y la salida puede no tener cerca: mar, arena, mosaico, señales de túnel… Solo en Firefox: no sabe compilar en segundo plano
+   * y cada cosa nueva paraba el juego 0,15-0,2 s al aparecer. Lo que ya estaba preparado no cuesta nada.
+   */
+  async prepareRest(): Promise<void> {
+    const info = this.infos.values().next().value;
+    if (!info || this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
+    const sheet = tileStub(false), mosaic = new THREE.Mesh(tileStub(true), this.sharedMat('Mosaic'));
+    const samples = [new THREE.Mesh(sheet, this.makeOrthoMaterial('Water', 0, null, info)), new THREE.Mesh(sheet, this.makeOrthoMaterial('Sand', 0, null, info)), mosaic, new THREE.Mesh(sheet, this.sharedMat('Glow')),
+      new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.tunnelPanel())];
+    samples[1].receiveShadow = mosaic.receiveShadow = samples[3].receiveShadow = true;                    // como en la ciudad: también cuenta para el sombreador
+    for (const m of samples) { if (this.gone) return; await this.warmUp([m]); await nextFrame(); await nextFrame(); }          // de una en una y con aire en medio
+  }
+
+  /** Materiales que comparten todas las zonas, por nombre de malla. */
+  private sharedMat(n: string): THREE.Material {
+    if (n === 'Paseo') return this.paseoMat ??= mirrorMaterial(new THREE.MeshStandardMaterial({ map: createPaseoTexture(), roughness: 0.55, metalness: 0.02 }), 0.42, 0);
+    if (n === 'Mosaic') return this.mosaicMat ??= mirrorMaterial(new THREE.MeshStandardMaterial({ map: createMosaicTexture(), roughness: 0.6, metalness: 0.05 }), 0.44, 0);
+    if (n === 'Marks') return this.plainMats[n] ??= retro(mirrorMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 0.36, 1), 0.5);      // líneas pintadas: se mojan con la calzada
+    return this.plainMats[n] ??= n === 'Glow' ? new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.2, 2.2, 2.2) })
+      : n === 'AO' ? new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 })
+      : new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: n === 'Road' ? 0.92 : n === 'Water' ? 0.12 : 0.85, metalness: n === 'Water' ? 0.25 : 0 });
+  }
+
   /** Materiales ya preparados: por nombre de malla (los de tesela comparten programa entre teselas) o por material si es común. */
   private readonly warmed = new Set<string>();
   /** De unos objetos, los que estrenan material (uno por clase). */
@@ -851,21 +883,7 @@ export class WorldScene {
           const bays = bayTexture(fronts!), wm = this.walls.material(bays);
           lt.textures.push(bays); lt.materials.push(wm);
           m.material = wm; m.renderOrder = WALLS_LAST;
-        } else if (n === 'Paseo') {
-          m.material = this.paseoMat ??= mirrorMaterial(new THREE.MeshStandardMaterial({ map: createPaseoTexture(), roughness: 0.55, metalness: 0.02 }), 0.42, 0);
-        } else if (n === 'Mosaic') {
-          m.material = this.mosaicMat ??= mirrorMaterial(new THREE.MeshStandardMaterial({ map: createMosaicTexture(), roughness: 0.6, metalness: 0.05 }), 0.44, 0);
-        } else if (n === 'Marks') {                                                                             // líneas pintadas: se mojan con la calzada
-          m.material = this.plainMats[n] ??= retro(mirrorMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 0.36, 1), 0.5);
-        } else {
-          m.material = this.plainMats[n] ??= n === 'Glow' ? new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.2, 2.2, 2.2) })
-            : n === 'AO' ? new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }) : new THREE.MeshStandardMaterial({
-            vertexColors: true,
-            flatShading: true,
-            roughness: n === 'Road' ? 0.92 : n === 'Water' ? 0.12 : 0.85,
-            metalness: n === 'Water' ? 0.25 : 0,
-          });
-        }
+        } else m.material = this.sharedMat(n);
         if (ahead) void this.warmUp([m], 30000);
         await this.chunkMesh(m, lt, info.tx * TILE, info.tz * TILE);
         await this.yieldIfLong();
@@ -874,9 +892,28 @@ export class WorldScene {
       await this.pause();                               // el trabajo de una tesela se reparte en varios fotogramas para no dar tirones
       this.addTrees(lt, (col.trees ?? []) as TreeRec[]);
       this.addLamps(lt, (col.lamps ?? []) as [number, number, number, number?][]);
+      const decks = (col.decks ?? []) as DeckLine[];
+      this.addTunnelSigns(lt, decks); this.addTrenchParapets(lt, decks);
       await this.pause();
       for (const t of lt.textures) { this.renderer.initTexture(t); await this.yieldIfLong(); }       // a la gráfica ya, de una en una y entre fotogramas; si no, irían todas en mitad del primero que las usa
-      if (this.tiles.size > 0) { const fresh = this.unwarmed(lt.group); if (fresh.length) await this.warmUp(fresh); }   // lo que esta tesela estrena (arena, mosaico…) se compila antes de enseñarla; lo de la primera, en init
+      if (this.drawing || this.tiles.size > 0) { const fresh = this.unwarmed(lt.group); if (fresh.length) await this.warmUp(fresh); }   // lo que esta tesela estrena (arena, mosaico…) se compila antes de enseñarla; lo de la primera, en init
+      // lo que no se ve, también en varios fotogramas. Las alturas de puentes y rampas van justo antes que sus calles: si no, quien llega de lejos a un puente caería debajo
+      this.decks.register(key, decks, heightAt);
+      const hidden = this.traffic.addTile(key, (col.roads ?? []) as RoadRec[], (col.parked ?? []) as ParkedRec[], (col.special ?? []) as SpecialRec[]);
+      await this.pause();
+      this.collision?.addTile(
+        key,
+        [...(col.buildings as BuildingCollider[]), ...((col.obstacles ?? []) as BuildingCollider[]).filter((o) => {
+          if (!hidden.length || o.p.length > 6) return true;      // coche aparcado no dibujado → sin pared invisible
+          let sx = 0, sz = 0;
+          for (const q of o.p) { sx += q[0]; sz += q[1]; }
+          sx /= o.p.length; sz /= o.p.length;
+          return !hidden.some((r) => (r[0] - sx) ** 2 + (r[1] - sz) ** 2 < 2.5 * 2.5);
+        })],
+        (col.drive ?? null) as DriveMask | null,
+        (col.walk ?? null) as string | null
+      );
+      await this.pause();
       const first = this.tiles.size === 0 && this.revealQueue.length === 0;                       // la primera tesela se muestra entera (se ve bajo la pantalla de carga); las demás, escalonadas
       const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' || n === 'Sand' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' || n === 'Stone' ? 1 : 2);
       const pend: { o: THREE.Object3D; key: string; tris: number; p: number }[] = [];
@@ -893,26 +930,9 @@ export class WorldScene {
       if (!this.shadowsOn) this.applyShadowFlags(lt.group);
       this.updateLod(this.carX, this.carZ);                       // aplica ya el nivel de detalle a la tesela recién cargada
       this.streets.set(key, (col.streets ?? []) as [string, number[][]][]);
-      const hidden = this.traffic.addTile(key, (col.roads ?? []) as RoadRec[], (col.parked ?? []) as ParkedRec[], (col.special ?? []) as SpecialRec[]);
       this.peds.addCrosswalks(key, (col.cross ?? []) as number[][]);
       this.peds.addSeats(key, (col.seats ?? []) as number[][]);
       this.peds.addBeach(key, ((col as { beach?: number[][] }).beach ?? []) as number[][]);
-      const nCh = lt.group.children.length;
-      this.registerDecks(key, (col.decks ?? []) as { w: number; p: [number, number, number][] }[]);
-      const late = lt.group.children.slice(nCh);                                                      // señales y pretiles de túnel: ocultos hasta tener su shader
-      if (late.length && !first) { late.forEach((o) => { o.visible = false; }); void this.warmUp(late).then(() => late.forEach((o) => { o.visible = true; })); }
-      this.collision?.addTile(
-        key,
-        [...(col.buildings as BuildingCollider[]), ...((col.obstacles ?? []) as BuildingCollider[]).filter((o) => {
-          if (!hidden.length || o.p.length > 6) return true;      // coche aparcado no dibujado → sin pared invisible
-          let sx = 0, sz = 0;
-          for (const q of o.p) { sx += q[0]; sz += q[1]; }
-          sx /= o.p.length; sz /= o.p.length;
-          return !hidden.some((r) => (r[0] - sx) ** 2 + (r[1] - sz) ** 2 < 2.5 * 2.5);
-        })],
-        (col.drive ?? null) as DriveMask | null,
-        (col.walk ?? null) as string | null
-      );
       this.loadedCount = this.tiles.size;
       if (this.prof) { const ms = performance.now() - tTile; this.prof.tileMax = Math.max(this.prof.tileMax ?? 0, ms); this.prof.tiles = (this.prof.tiles ?? 0) + 1; }
     } finally {
@@ -1003,6 +1023,10 @@ export class WorldScene {
   private tunnelSignTex: THREE.CanvasTexture | null = null;
 
   /** Señal azul de «TÚNEL» (arco blanco sobre calzada con línea central y rótulo). */
+  private panelMat: THREE.MeshStandardMaterial | null = null;
+  /** El de las señales de túnel, común a todas. */
+  private tunnelPanel(): THREE.MeshStandardMaterial { return this.panelMat ??= new THREE.MeshStandardMaterial({ map: this.tunnelSignTexture(), roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide }); }
+
   private tunnelSignTexture(): THREE.CanvasTexture {
     if (this.tunnelSignTex) return this.tunnelSignTex;
     const cv = document.createElement('canvas');
@@ -1021,13 +1045,10 @@ export class WorldScene {
   }
 
   /** Señales de túnel en las bocas de las vías subterráneas de la tesela: poste con señal azul a la derecha de la calzada, 8 m antes de la boca y mirando al tráfico que llega. */
-  private addTunnelSigns(key: string, decks: { w: number; p: [number, number, number][] }[]) {
-    const lt = this.tiles.get(key);
-    if (!lt) return;
-    const tex = this.tunnelSignTexture();
-    const panelMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide });
+  private addTunnelSigns(lt: LoadedTile, decks: DeckLine[]) {
+    const panelMat = this.tunnelPanel();
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x5b5f66, roughness: 0.6, metalness: 0.4 });
-    lt.materials.push(panelMat, poleMat);
+    lt.materials.push(poleMat);
     type Mouth = { mx: number; mz: number; tx: number; tz: number; rx: number; rz: number; w: number };
     const mouths: Mouth[] = [];
     for (const d of decks) {
@@ -1067,9 +1088,7 @@ export class WorldScene {
    * Pretil de hormigón de las trincheras abiertas de los túneles (de la boca, a MOUTH m de hondo, hasta donde se cubren): murete de 0,9 m a ras de calle sobre
    * cada muro, que baja 0,6 m para tapar la franja de suelo recortada, y otro de lado a lado sobre la boca del tramo cubierto. Su colisión es decks.trenchPush.
    */
-  private addTrenchParapets(key: string, decks: DeckLine[]) {
-    const lt = this.tiles.get(key);
-    if (!lt) return;
+  private addTrenchParapets(lt: LoadedTile, decks: DeckLine[]) {
     const pos: number[] = [];
     const quad = (a: number[], b: number[], c: number[], d: number[]) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
     const H = 0.9, DOWN = 0.6;
@@ -1111,15 +1130,6 @@ export class WorldScene {
     mesh.receiveShadow = true; mesh.castShadow = true;
     lt.group.add(mesh);
   }
-
-  /** Puentes y túneles: segmentos con su altura relativa al terreno, indexados en celdas de 30 m (ver decks.ts). */
-  private registerDecks(key: string, decks: DeckLine[]) {
-    this.addTunnelSigns(key, decks);
-    this.addTrenchParapets(key, decks);
-    this.decks.register(key, decks, heightAt);
-  }
-
-  private unregisterDecks(key: string) { this.decks.unregister(key); }
 
   /** Altura de la superficie transitable: terreno, o el tablero de un puente / la solera de un túnel si el coche va sobre él (continuidad con `ref`). */
   private groundY(x: number, z: number, ref: number, snap = false, px = NaN, pz = NaN, rel?: number): number {
@@ -1204,7 +1214,7 @@ export class WorldScene {
     lt.geos?.forEach((g) => g.dispose());
     lt.lod?.forEach((L) => L.split?.dispose());
     this.collision?.removeTile(key);
-    this.unregisterDecks(key);
+    this.decks.unregister(key);
     this.streets.delete(key);
     this.signals.unregister(key);
     this.peds.removeCrosswalks(key);
@@ -1735,7 +1745,7 @@ export class WorldScene {
       [trunkIM, crownIM, bulbIM, skirtIM].forEach((im) => { if (im) im.instanceMatrix.needsUpdate = true; });
       if (crownIM.instanceColor) crownIM.instanceColor.needsUpdate = true;
     };
-    {
+    if (phoenix.length) {                                                          // sin palmeras no se crea nada: una malla vacía también hace compilar su sombreador
       const tI = mk(assets.phoenix.trunk, assets.phoenix.trunkMat, phoenix.length, true), cI = mk(assets.phoenix.crown, assets.phoenix.crownMat, phoenix.length), bI = mk(assets.bulbGeo, assets.phoenix.trunkMat, phoenix.length);
       (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.phoenix.trunk, assets.phoenix.crown, assets.bulbGeo], lo: [assets.phoenix.trunkLo, assets.phoenix.crownLo, assets.bulbLo], near: true, cx, cz, r });
       planting(phoenix, tI, cI, bI, null, 6.2, 9.8, 1, 1.0);
@@ -1745,7 +1755,7 @@ export class WorldScene {
       (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.phoenix.trunk, assets.phoenix.crown, assets.bulbGeo], lo: [assets.phoenix.trunkLo, assets.phoenix.crownLo, assets.bulbLo], near: true, cx, cz, r });
       planting(datil, tI, cI, bI, null, 11.5, 15.5, 0.8, 0.95);                // tronco alto y esbelto, copa algo menor
     }
-    {
+    if (wash.length) {
       const tI = mk(assets.wash.trunk, assets.wash.trunkMat, wash.length, true), cI = mk(assets.wash.crown, assets.wash.crownMat, wash.length), bI = mk(assets.bulbGeo, assets.wash.trunkMat, wash.length), sI = mk(assets.wash.skirt, assets.wash.skirtMat, wash.length);
       (lt.lod ??= []).push({ ims: [tI, cI, bI, sI], hi: [assets.wash.trunk, assets.wash.crown, assets.bulbGeo, assets.wash.skirt], lo: [assets.wash.trunkLo, assets.wash.crownLo, assets.bulbLo, assets.wash.skirtLo], near: true, cx, cz, r });
       planting(wash, tI, cI, bI, sI, 9.0, 14.5, 1, 1.0);
@@ -2347,6 +2357,7 @@ export class WorldScene {
     if (this.prof) { const nw = performance.now(); if (this.lastRender) this.prof.maxGap = Math.max(this.prof.maxGap ?? 0, nw - this.lastRender); this.lastRender = nw; }
     const t_stream = this.prof ? performance.now() : 0;
     if (this.manifest) this.streamTiles(p.x, p.z);
+    this.slices.calm = this.drawing && !this.covered && this.loading.size > 0 && this.isReady(p.x, p.z, 300);      // lo que se prepara está lejos: poco a poco, que no se note. Si falta algo cerca, lo más deprisa posible
     if (this.prof) this.mark('stream', t_stream);
     this.rig.updateFromState(state, dt);
     this.tickBeacon(dt);

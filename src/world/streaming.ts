@@ -8,6 +8,8 @@ export class Slicer {
   private start = 0;
   private readonly waiting: (() => void)[] = [];
   private channel: MessageChannel | null = null;
+  /** Un solo tramo por fotograma, para cuando se está jugando: Firefox encadenaba varios sin dejar salir ninguno, hasta 40 ms seguidos (Chrome los intercala solo). */
+  calm = false;
   constructor(private readonly max = 5) {}
 
   /** Empieza un tramo. */
@@ -16,7 +18,8 @@ export class Slicer {
   async rest(): Promise<void> {
     if (performance.now() - this.start <= this.max) return;
     const ch = this.channel ??= this.open();
-    await new Promise<void>((r) => { this.waiting.push(r); ch.port2.postMessage(0); });      // cede el hilo sin esperar al siguiente fotograma: el navegador puede pintar entre tramos
+    if (this.calm) await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    await new Promise<void>((r) => { this.waiting.push(r); ch.port2.postMessage(0); });      // cede el hilo: el navegador puede pintar entre tramos (sin `calm`, no espera al siguiente fotograma)
     this.start = performance.now();
   }
 

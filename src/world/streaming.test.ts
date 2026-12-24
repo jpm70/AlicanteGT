@@ -18,6 +18,19 @@ describe('carga del mundo', () => {
     busy(5); await s.rest(); expect(used()).toBe(true);
   });
 
+  test('jugando, un solo tramo por fotograma; si algo hace falta ya, sin esperar', async () => {
+    const real = globalThis.requestAnimationFrame, due: (() => void)[] = [], air = () => new Promise((r) => setTimeout(r, 15));
+    globalThis.requestAnimationFrame = ((f: () => void) => due.push(f)) as unknown as typeof requestAnimationFrame;
+    try {
+      const s = new Slicer(0.2); let done = 0; s.calm = true; s.begin();
+      const job = (async () => { for (let i = 0; i < 5; i++) { busy(0.4); await s.rest(); done++; } })();
+      await air(); expect(done).toBe(0);                                                         // no sigue hasta que sale un fotograma
+      due.shift()!(); await air(); expect(done).toBe(1);
+      due.shift()!(); await air(); expect(done).toBe(2);
+      s.calm = false; due.shift()!(); await job; expect(done).toBe(5); expect(due.length).toBe(0);
+    } finally { globalThis.requestAnimationFrame = real; }
+  });
+
   test('pide primero la zona del coche y después las que tiene más cerca', () => {
     const t = tilesAround(960, -30, 1000);                                                       // a 40 m del borde este y a 30 del sur
     expect(t.length).toBe(9); expect(t[0]).toEqual([0, -1]);
