@@ -828,8 +828,8 @@ export class WorldScene {
       for (const m of meshes) {                        // la tesela se procesa por mallas y troceada en el tiempo: ningún tramo bloquea el hilo más de unos milisegundos
         const n = m.name;
         if (n === 'Detail') lt.detail = m;
-        if (this.stoneOn && (n === 'Landmark' || n === 'Castle') && m.parent) {                                       // la piedra, el ladrillo y el revoco de los monumentos, con su propio material (?piedra=0: color liso)
-          const sg = await stoneFaces(m.geometry, m.scale, m.position, heightAt, () => this.yieldIfLong());
+        if (this.stoneOn && (n === 'Landmark' || n === 'Castle' || n === 'Struct') && m.parent) {                     // la piedra, el ladrillo y el revoco de los monumentos, y el hormigón de puentes y túneles, con su propio material (?piedra=0: color liso)
+          const sg = await stoneFaces(m.geometry, m.scale, m.position, n === 'Struct' ? null : heightAt, () => this.yieldIfLong());
           if (sg) {
             const s = this.stoneMesh(sg); s.position.copy(m.position); s.quaternion.copy(m.quaternion); s.scale.copy(m.scale);
             await this.srgbToLinearColors(sg.getAttribute('color') as THREE.BufferAttribute);
@@ -893,7 +893,7 @@ export class WorldScene {
       this.addTrees(lt, (col.trees ?? []) as TreeRec[]);
       this.addLamps(lt, (col.lamps ?? []) as [number, number, number, number?][]);
       const decks = (col.decks ?? []) as DeckLine[];
-      this.addTunnelSigns(lt, decks); this.addTrenchParapets(lt, decks);
+      this.addTunnelSigns(lt, decks); await this.addTrenchParapets(lt, decks);
       await this.pause();
       for (const t of lt.textures) { this.renderer.initTexture(t); await this.yieldIfLong(); }       // a la gráfica ya, de una en una y entre fotogramas; si no, irían todas en mitad del primero que las usa
       if (this.drawing || this.tiles.size > 0) { const fresh = this.unwarmed(lt.group); if (fresh.length) await this.warmUp(fresh); }   // lo que esta tesela estrena (arena, mosaico…) se compila antes de enseñarla; lo de la primera, en init
@@ -1086,19 +1086,21 @@ export class WorldScene {
 
   /**
    * Pretil de hormigón de las trincheras abiertas de los túneles (de la boca, a MOUTH m de hondo, hasta donde se cubren): murete de 0,9 m a ras de calle sobre
-   * cada muro, que baja 0,6 m para tapar la franja de suelo recortada, y otro de lado a lado sobre la boca del tramo cubierto. Su colisión es decks.trenchPush.
+   * cada muro, que vuela 3 cm sobre él y baja 0,6 m para tapar la franja de suelo recortada, y otro de lado a lado sobre la boca del tramo cubierto. Su colisión es decks.trenchPush.
    */
-  private addTrenchParapets(lt: LoadedTile, decks: DeckLine[]) {
-    const pos: number[] = [];
-    const quad = (a: number[], b: number[], c: number[], d: number[]) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
-    const H = 0.9, DOWN = 0.6;
+  private async addTrenchParapets(lt: LoadedTile, decks: DeckLine[]) {
+    const pos: number[] = [], alpha: number[] = [];
+    const quad = (a: number[], b: number[], c: number[], d: number[], hung = false) => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); for (let i = 0; i < 6; i++) alpha.push(hung ? 0 : 255); };
+    const H = 0.9, DOWN = 0.6, OUT = this.stoneOn ? 0.03 : 0;
     /** murete entre los puntos (x0,z0) y (x1,z1) del eje de su cara interior, grueso `t` hacia (ox, oz) */
-    const wall = (x0: number, z0: number, x1: number, z1: number, ox0: number, oz0: number, ox1: number, oz1: number, t: number) => {
+    const wall = (x0: number, z0: number, x1: number, z1: number, ox0: number, oz0: number, ox1: number, oz1: number, t: number): void => {
+      if ((x1 - x0) * oz0 - (z1 - z0) * ox0 > 0) return wall(x1, z1, x0, z0, ox1, oz1, ox0, oz0, t);                // siempre con las caras hacia fuera
       const g0 = heightAt(x0, z0), g1 = heightAt(x1, z1);
-      const i0 = [x0, g0 - DOWN, z0], i1 = [x1, g1 - DOWN, z1], I0 = [x0, g0 + H, z0], I1 = [x1, g1 + H, z1];
+      const X0 = x0 - ox0 * OUT, Z0 = z0 - oz0 * OUT, X1 = x1 - ox1 * OUT, Z1 = z1 - oz1 * OUT;
+      const i0 = [X0, g0 - DOWN, Z0], i1 = [X1, g1 - DOWN, Z1], I0 = [X0, g0 + H, Z0], I1 = [X1, g1 + H, Z1];
       const o0 = [x0 + ox0 * t, g0 - 0.2, z0 + oz0 * t], o1 = [x1 + ox1 * t, g1 - 0.2, z1 + oz1 * t];
       const O0 = [o0[0], g0 + H, o0[2]], O1 = [o1[0], g1 + H, o1[2]];
-      quad(i0, i1, I1, I0); quad(o1, o0, O0, O1); quad(I0, I1, O1, O0);
+      quad(i0, i1, I1, I0, true); quad(o1, o0, O0, O1); quad(I0, I1, O1, O0);
     };
     for (const d of decks) {
       const P = d.p;
@@ -1123,6 +1125,15 @@ export class WorldScene {
     if (!pos.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    if (this.stoneOn) {
+      const n = pos.length / 3, c = new Uint8Array(n * 4);
+      for (let i = 0; i < n; i++) c.set([0xba, 0xb6, 0xab, alpha[i]], i * 4);
+      g.setAttribute('color', new THREE.BufferAttribute(c, 4, true)); g.setIndex(Array.from({ length: n }, (_, i) => i));
+      const sg = (await stoneFaces(g, new THREE.Vector3(1, 1, 1), new THREE.Vector3(), null, () => this.yieldIfLong()))!;
+      await this.srgbToLinearColors(sg.getAttribute('color') as THREE.BufferAttribute);
+      lt.group.add(this.stoneMesh(sg));
+      return;
+    }
     g.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ color: 0xbab6ab, roughness: 0.9, side: THREE.DoubleSide });
     lt.materials.push(mat);
