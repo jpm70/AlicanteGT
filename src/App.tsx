@@ -778,13 +778,13 @@ export default function App() {
       .then(async () => {
         if (disposed) return;
         const inMenu = phaseRef.current === 'menu';
-        if (!inMenu) { await warmCockpit(); if (disposed) return; }                       // con un enlace directo el juego se ve en cuanto está listo
+        if (!inMenu) { await warmCockpit(); await world.prepareRest(); if (disposed) return; }      // con un enlace directo el juego se ve en cuanto está listo
         // si el punto de salida cae dentro de un edificio, lo saca
         world.collision?.resolve(carStateRef.current);
         tileHealthRef.current = { status: 'ready', text: 'Mundo 3D OK' };
         loadRadars(import.meta.env.BASE_URL).then((rs) => { if (disposed) return; radarRef.current = new RadarWatcher(rs); world.scene.add(buildRadarProps(rs)); });   // con el relieve ya cargado (cota del poste)
         setMapReady(true);
-        if (inMenu) void warmCockpit();                                                    // en el menú no hace falta esperar: queda la cuenta atrás por delante
+        if (inMenu) void warmCockpit().then(() => world.prepareRest());                               // en el menú no hace falta esperar: queda la cuenta atrás por delante
       })
       .catch((err) => {
         console.warn('[Alicante GT] Error cargando el mundo 3D:', err);
