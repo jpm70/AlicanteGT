@@ -61,7 +61,7 @@ export const KINDS: Record<TreeSpecies, TreeKind> = {
   },
   platano: {                                                                        // plátano de sombra: tronco claro a manchas y copa alta
     masses: [[0, -0.2, 0, 1.95, 1.9, 1.95], [0.6, 1.3, 0.35, 1.35, 1.25, 1.35], [-0.75, 0.7, -0.6, 1.35, 1.2, 1.3], [0.5, -0.9, -0.95, 1.2, 1.0, 1.1], [-0.6, -0.8, 1.0, 1.2, 1.0, 1.1]],
-    cells: [4, 5], clumps: 56, size: 1.45, core: 0.62, under: 0.5, limbs: 8, bark: 3, trunk: { h: 4.7, r0: 0.13, r1: 0.22, bend: 0.1, rough: 0.04, color: W }, crownY: 6.2, tint: [1, 1, 1], seed: 44,
+    cells: [4, 5], clumps: 72, size: 1.45, core: 0.62, under: 0.5, limbs: 8, bark: 3, trunk: { h: 4.7, r0: 0.13, r1: 0.22, bend: 0.1, rough: 0.04, color: W }, crownY: 6.2, tint: [1, 1, 1], seed: 44,
   },
 };
 
