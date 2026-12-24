@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { awningGeometry, BAND_H, BAY, CIVIC, COMMON, coverOf, FLOOR, GLASS_DOOR, glassTop, glowGeometry, layFronts, moveSigns, Near, PLAIN, readSigns, roomOf, ROOMS, SHOP, SHUT, TEXELS, VACANT, WALK, type Fronts, type ShopSign, type StreetInfo } from './fronts';
+import { awningGeometry, BALCONY, BAND_H, BAY, CIVIC, COMMON, coverOf, FLOOR, GLASS_DOOR, glassTop, glowGeometry, layFronts, moveSigns, Near, PLAIN, readSigns, roomOf, ROOMS, SHOP, SHUT, TEXELS, VACANT, WALK, type Fronts, type ShopSign, type StreetInfo } from './fronts';
 import names from './shopnames.json';
 
 describe('buscador de puntos', () => {
@@ -50,7 +50,7 @@ describe('plantas bajas', () => {
     const uv = g.attributes.uv, a = g.attributes.aBay.array;
     expect(f.runs).toBe(4); expect([...uv.array].filter((_, i) => i % 2)).toEqual(v0);
     for (let i = 0; i < uv.count; i++) { const n = a[i * 4 + 1] >> 5; expect([0, n]).toContain(uv.getX(i)); expect(a[i * 4 + 1] & 15).toBe(3); }
-    const s = south(g); expect(a[s * 4 + 1] >> 5).toBe(5); expect(a[s * 4 + 2]).toBe(3400);                     // 17 m: cinco tramos de 3,4
+    const s = south(g); expect(a[s * 4 + 1] >> 5).toBe(5); expect(a[s * 4 + 2] & (BALCONY - 1)).toBe(3400);                     // 17 m: cinco tramos de 3,4
     expect(a[s * 4 + 3]).toBe(Math.floor((2 - 0.4 - WALK) * 100));                                               // el pie, 52 cm por debajo de la acera
   });
   test('una fachada partida en dos caras que casi no doblan se reparte como una sola; en una esquina se empieza otra', async () => {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ABOVE, balconyGroups, codes, DEPTHS, EDGE, HIGH, levelOf, lookOf, NEXT_L, NEXT_R, pack5, PLANTS, THICK, type Balconies, type Group, type Look } from './balconies';
 import names from './shopnames.json';
 
 /**
@@ -10,14 +11,16 @@ import names from './shopnames.json';
 
 /** Ancho nominal de un tramo y alto de una planta, en metros (los del generador). */
 export const BAY = 3.2, FLOOR = 3.1;
-/** Fichas por fila de la textura y texeles por ficha. */
-export const PER_ROW = 256, TEXELS = 4;
+/** Fichas por fila de la textura y texeles por ficha: cuatro para la planta baja y uno para los balcones de encima. */
+export const PER_ROW = 256, TEXELS = 5;
 /** Las primeras fichas son comunes: patios y fachadas que no dan a la calle. */
 export const COMMON = 256;
 /** Las fachadas que usan las comunes las repiten cada tantos tramos. */
 export const COMMON_SPAN = 96;
 /** Una fachada da a la calle si hay acera, calzada o plaza a alguna de estas distancias (m): las hay retranqueadas. */
 const REACH = [1.5, 3, 5.5, 8];
+/** Para los balcones basta con tener la calle más lejos y nada en medio: los bloques de playa y los que tienen jardín delante (m). */
+const VISTA = [12, 17, 23, 30];
 /** Un portal por escalera: como poco, a estos tramos del anterior. */
 const STAIR = 7;
 /** Fachadas de menos de esto: paño liso, sin ventanas. */
@@ -79,10 +82,12 @@ export interface Awning extends Front { y: number; colors: [number, number]; lit
 export interface Glow extends Front { power: number; warm: boolean }
 /** Sitio nuevo de un rótulo real: su centro, hacia dónde miraba y mira (la fachada puede no ser recta) y cuánto se encoge para no salirse de su local. */
 export interface SignMove { sign: number; x: number; y: number; z: number; from: [number, number]; to: [number, number]; size: number }
-export interface Fronts { bays: Uint8Array; rows: number; count: number; awnings: Awning[]; glows: Glow[]; moves: SignMove[]; runs: number; /** Triángulos de paredes tapadas por otra, que ya no se dibujan. */ hidden: number }
+export interface Fronts { bays: Uint8Array; rows: number; count: number; awnings: Awning[]; glows: Glow[]; moves: SignMove[]; runs: number; /** Triángulos de paredes tapadas por otra, que ya no se dibujan. */ hidden: number; balconies: Balconies }
 export interface StreetInfo {
   /** ¿Es calle, acera o plaza ese punto? */
   street(x: number, z: number): boolean;
+  /** Lo mismo para los balcones, que sí necesitan saber qué hay más allá del borde de la tesela (`street` da por calle todo lo de fuera). */
+  lane?: (x: number, z: number) => boolean;
   /** Altura del terreno. */
   ground(x: number, z: number): number;
   /** Portales con marco de piedra que ya trae la tesela (x, z seguidos). */
@@ -91,12 +96,33 @@ export interface StreetInfo {
   signs: ShopSign[];
   /** ¿Tapa un edificio singular esta fachada (punto, hacia dónde mira y altura de la planta baja)? */
   covered?: (x: number, z: number, nx: number, nz: number, y: number) => boolean;
+  /** false: sin balcones. */
+  balconies?: boolean;
 }
 
 type Vec = { x: number; y: number; z: number };
 const hash = (x: number, z: number) => { let h = Math.imul(Math.round(x * 8) | 0, 374761393) ^ Math.imul(Math.round(z * 8) | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 0; };
 const mulberry = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const NAMES: number[][] = ROOMS.map((r) => (names as [string, string][]).flatMap(([k], i) => (k === r ? [i] : [])));
+
+/** Una calle por su eje: hasta qué distancia de él cuenta (calzada y acera) y sus puntos. */
+export type Lane = [reach: number, points: number[][]];
+/** `street`, que solo conoce la tesela (esquina x0, z0; lados w, d), completada: lo de fuera es calle si lo dicen las calles de la propia tesela, que siguen más allá del borde. */
+export function beyond(street: (x: number, z: number) => boolean, lanes: Lane[], x0: number, z0: number, w: number, d: number): (x: number, z: number) => boolean {
+  const seg: number[] = [], M = 45, out = (x: number, z: number) => x < x0 || z < z0 || x >= x0 + w || z >= z0 + d;
+  for (const [r, p] of lanes) for (let i = 1; i < p.length; i++) {
+    const [ax, az] = p[i - 1], [bx, bz] = p[i];
+    if ((out(ax, az) || out(bx, bz) || out(ax - r, az - r) || out(ax + r, az + r) || out(bx - r, bz - r) || out(bx + r, bz + r)) && Math.max(ax, bx) > x0 - M && Math.min(ax, bx) < x0 + w + M && Math.max(az, bz) > z0 - M && Math.min(az, bz) < z0 + d + M) seg.push(ax, az, bx - ax, bz - az, r);
+  }
+  return (x, z) => {
+    if (!out(x, z)) return street(x, z);
+    for (let i = 0; i < seg.length; i += 5) {
+      const px = x - seg[i], pz = z - seg[i + 1], dx = seg[i + 2], dz = seg[i + 3], t = Math.max(0, Math.min(1, (px * dx + pz * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(px - dx * t, pz - dz * t) < seg[i + 4]) return true;
+    }
+    return false;
+  };
+}
 
 /** Puntos ordenados por casillas (de 4 m) para buscar los cercanos. */
 export class Near {
@@ -114,18 +140,18 @@ export class Near {
     for (let c = 0, s = 0; c < from.length; c++) from[c] = s += from[c];
     for (let i = n - 1; i >= 0; i--) order[--from[cell[i]]] = i;
   }
-  /** Recorre los puntos a menos de r de (x, z). */
-  each(x: number, z: number, r: number, f: (i: number, px: number, pz: number) => void) {
+  /** Recorre los puntos a menos de r de (x, z); si `f` devuelve true, para. */
+  each(x: number, z: number, r: number, f: (i: number, px: number, pz: number) => boolean | void) {
     const { x0, z0, nx, nz, size, from, order, pts, stride } = this, a0 = Math.max(0, Math.floor((x - r - x0) / size)), a1 = Math.min(nx - 1, Math.floor((x + r - x0) / size)), b1 = Math.min(nz - 1, Math.floor((z + r - z0) / size));
     for (let b = Math.max(0, Math.floor((z - r - z0) / size)); b <= b1; b++) for (let a = a0; a <= a1; a++) for (let k = from[b * nx + a], e = from[b * nx + a + 1]; k < e; k++) {
-      const i = order[k], px = pts[i * stride], pz = pts[i * stride + 1]; if ((px - x) ** 2 + (pz - z) ** 2 <= r * r) f(i, px, pz);
+      const i = order[k], px = pts[i * stride], pz = pts[i * stride + 1]; if ((px - x) ** 2 + (pz - z) ** 2 <= r * r && f(i, px, pz) === true) return;
     }
   }
 }
 
 export interface Bay { kind: number; pos: number; len: number; name: number; room: number; drop: number; door: number; socle: number; band: number; night: number; awning: boolean; clad: number; frame: number; seed: number; /** Índice del comercio real, o -1. */ sign: number }
 
-/** Escribe una ficha: 4 texeles RGBA. Las alturas van con 1 m de margen por arriba y 5 mm de paso. */
+/** Escribe los 4 texeles RGBA de la planta baja de una ficha. Las alturas van con 1 m de margen por arriba y 5 mm de paso. */
 export function writeBay(out: Uint8Array, i: number, b: Bay) {
   const o = i * TEXELS * 4, d = Math.max(0, Math.min(65535, Math.round((b.drop + 1) * 200)));
   out[o] = b.kind; out[o + 1] = b.pos | ((b.len - 1) << 2) | (b.night << 4) | (b.awning ? 64 : 0); out[o + 2] = b.name; out[o + 3] = b.room;
@@ -236,7 +262,8 @@ function commonBays(out: Uint8Array) {
   }
 }
 
-/** Por vértice: primera ficha de su fachada · estilo + 16 si es paño liso + 32 × tramos · ancho del tramo (mm) · altura sobre la acera (cm, con 2 m de margen). */
+/** Por vértice: primera ficha de su fachada · estilo + 16 si es paño liso + 32 × tramos · ancho del tramo (mm, + BALCONY si la fachada lleva balcones) · altura sobre la acera (cm, con 2 m de margen). */
+export const BALCONY = 8192;
 const pack = (style: number, blank: boolean, n: number) => style + (blank ? 16 : 0) + 32 * Math.min(2047, Math.max(1, n));
 
 /** Para una malla que no viene en caras de cuatro esquinas (no debería pasar): se queda con sus coordenadas y con las fichas comunes. */
@@ -245,7 +272,7 @@ function asIs(geo: THREE.BufferGeometry): Fronts {
   commonBays(bays);
   for (let i = 0; i < uv.count; i++) { const st = Math.floor(uv.getX(i) / 1000 + 1e-4); uv.setX(i, uv.getX(i) - st * 1000); a.set([0, pack(st, false, 2047), BAY * 1000, Math.max(0, Math.min(65535, (uv.getY(i) * FLOOR + 2) * 100))], i * 4); }
   uv.needsUpdate = true; geo.setAttribute('aBay', new THREE.BufferAttribute(a, 4));
-  return { bays, rows: bays.length / (PER_ROW * TEXELS * 4), count: COMMON, awnings: [], glows: [], moves: [], runs: 0, hidden: 0 };
+  return { bays, rows: bays.length / (PER_ROW * TEXELS * 4), count: COMMON, awnings: [], glows: [], moves: [], runs: 0, hidden: 0, balconies: { at: [], look: [] } };
 }
 
 /**
@@ -345,6 +372,18 @@ export async function layFronts(geo: THREE.BufferGeometry, scale: Vec, offset: V
     }
     wall.forEach((j, i) => { const q = info.signs[i]; if (j >= 0 && q.y - info.ground(q.x, q.z) > 2.6 && !info.covered?.(q.x - N[j * 2] * 0.2, q.z - N[j * 2 + 1] * 0.2, N[j * 2], N[j * 2 + 1], Y0[j])) { if (q.room === CIVIC) civic.add(root(j)); const l = hung.get(j); if (l) l.push({ i, s: where[i] }); else hung.set(j, [{ i, s: where[i] }]); } });
   }
+  const lane = info.lane ?? info.street, corners = new Near(info.balconies === false ? [] : Float32Array.from({ length: f * 4 }, (_, i) => (i & 1 ? Z : X)[i >> 1]));
+  /** ¿Hay otra pared delante, a menos de `d` metros? Ahí no cabe un balcón: rincones y callejones. */
+  const facing = (x: number, z: number, nx: number, nz: number, d: number, half: number, y: number) => {
+    let hit = false;
+    const test = (j: number, qx: number, qz: number) => { const out = (qx - x) * nx + (qz - z) * nz; return hit = out > 0.12 && out < d && Math.abs((qx - x) * nz - (qz - z) * nx) < half && !dead[j] && head0[j] > y; };
+    skin.each(x + (nx * d) / 2, z + (nz * d) / 2, Math.hypot(d / 2, half), (a, qx, qz) => test(own[a], qx, qz));
+    if (!hit && d < 5) corners.each(x + (nx * d) / 2, z + (nz * d) / 2, Math.hypot(d / 2, half), (a, qx, qz) => test(a >> 1, qx, qz));      // y de cerca las esquinas, por si solo asoma la punta
+    return hit;
+  };
+  const looks = new Map<number, Look | null>(), balconies: Balconies = { at: [], look: [] }, tone = geo.getAttribute('color'), tk = tone && (tone.normalized || tone.array instanceof Float32Array) ? 255 : 1;
+  /** Los balcones de un edificio: los mismos en todas sus fachadas. */
+  const lookFor = (i: number) => { const b = root(i); let l = looks.get(b); if (l === undefined) looks.set(b, l = lookOf(style[i], Math.floor(top[i] + 0.02), mulberry(hash(X[b * 2], Z[b * 2]) ^ 0x5bd1e995))); return l; };
   const aBay = new Uint16Array(nV * 4), awnings: Awning[] = [], glows: Glow[] = [], moves: SignMove[] = [];
   let bays = new Uint8Array(1 << 18), count = COMMON, runs = 0, work = 0;
   commonBays(bays);
@@ -362,14 +401,22 @@ export async function layFronts(geo: THREE.BufferGeometry, scale: Vec, offset: V
       return [ax + (bx - ax) * t + N[j * 2] * e, az + (bz - az) * t + N[j * 2 + 1] * e, N[j * 2], N[j * 2 + 1], j];
     };
     const seed = hash(X[head * 2], Z[head * 2]);
-    let base = seed % (COMMON - COMMON_SPAN);
+    let base = seed % (COMMON - COMMON_SPAN), hangs = 0;
     if (n && top[head] > 0.7) {
       const onStreet: boolean[] = [], shops: { at: number; w: number; room: number; i: number; n: [number, number] }[] = [], entries: number[] = [], hall = civic.has(root(head));
       let from = 0;
       for (const j of chain) { for (const h of hung.get(j) ?? []) if (info.signs[h.i].room < 0) entries.push(Math.min(n - 1, Math.max(0, Math.floor((from + h.s) / bw)))); else shops.push({ at: Math.min(n - 0.01, Math.max(0, (from + h.s) / bw)), w: info.signs[h.i].w / bw, room: info.signs[h.i].room, i: h.i, n: [N[j * 2], N[j * 2 + 1]] }); from += L[j]; }
       for (let b = 0; b < n; b++) { const [px, pz, nx, nz, j] = at((b + 0.5) * bw); onStreet[b] = !dead[j] && REACH.some((e) => info.street(px + nx * e, pz + nz * e)) && !info.covered?.(px, pz, nx, nz, y0) && !behind(j, px, pz, y0 + FLOOR); }
       for (const h of shops) onStreet[Math.floor(h.at)] = true;
-      if (onStreet.includes(true)) {
+      const look = info.balconies === false || hall ? null : lookFor(head);
+      const airy = onStreet.map((s, b) => {                                                                          // tramos en los que cabe pensar en un balcón
+        if (!look) return s;
+        const [px, pz, nx, nz, j] = at((b + 0.5) * bw), free = () => s || (!dead[j] && !info.covered?.(px, pz, nx, nz, y0) && !behind(j, px, pz, y0 + FLOOR));
+        if (REACH.some((e) => lane(px + nx * e, pz + nz * e))) return free();
+        const e = VISTA.find((d) => lane(px + nx * d, pz + nz * d));
+        return e !== undefined && free() && !facing(px, pz, nx, nz, e, 1.5, y0 + FLOOR);
+      });
+      if (onStreet.includes(true) || airy.includes(true)) {
         const walk = new Float32Array(n + 1), doors = new Set<number>();
         for (let b = 0; b <= n; b++) { const [px, pz] = at(b * bw, 0.5); walk[b] = info.ground(px, pz) + WALK - y0; }
         let busy = 0;
@@ -389,6 +436,30 @@ export async function layFronts(geo: THREE.BufferGeometry, scale: Vec, offset: V
           if (b.awning) awnings.push({ ...front, y: y0 - b.drop + glassTop(b.drop) + 0.02, colors: CANVAS[b.seed % CANVAS.length], lit: b.night === 0 });
           if (b.night !== 1) glows.push({ ...front, power: b.night ? 0.35 : 1, warm: WARM.has(ROOMS[b.room]) });
         });
+        const storeys = Math.floor(top[head] + 0.02);
+        if (look) {                                                                                                  // balcones: por columnas, delante de su ventana
+          const out = DEPTHS[look.depth], lv = levelOf(style[head]), edge = Math.max(2, Math.round((bw - look.wide) / 2 / EDGE)) * EDGE, mid = airy.map((_, b) => at((b + 0.5) * bw));
+          const ok = airy.map((s, b) => {
+            const [px, pz, nx, nz, j] = mid[b];
+            if (!s || dead[j]) return false;
+            const p = at(b * bw + 0.05), e = at((b + 1) * bw - 0.05);
+            return p[2] * e[2] + p[3] * e[3] > 0.99 && ![1, 2].some((k) => info.covered?.(px, pz, nx, nz, y0 + k * FLOOR)) && !facing(px, pz, nx, nz, out + 0.5, bw / 2 + 0.2, y0 + FLOOR);
+          });
+          let [first, rest] = balconyGroups(look.plan, n, (b) => ok[b], (b) => mid[b - 1][2] * mid[b][2] + mid[b - 1][3] * mid[b][3] < 0.9995);
+          if (FLOOR + lv - THICK < uv.getY(C[head * 4]) * FLOOR + 0.1) first = [];                                    // los cuerpos volados empiezan más arriba
+          const bits = codes(n, first, rest), [cr, cg, cb] = tone ? [tone.getX(C[head * 4]), tone.getY(C[head * 4]), tone.getZ(C[head * 4])].map((c) => Math.round(c * tk)) : [220, 214, 200], rnd = mulberry(seed ^ 0x9e3779b9);
+          bits.forEach((c, b) => bays.set(pack5(c, storeys, look, edge), ((base + b) * TEXELS + 4) * 4));
+          if (bits.some((c) => c > 0)) hangs = BALCONY;
+          const column = (g: Group, from: number, to: number) => {                                                     // el mismo en todas esas plantas; cambian macetas y toldos
+            const [ax, az] = at(g.b * bw + (g.jl ? 0 : edge)), [bx, bz] = at((g.b + g.m) * bw - (g.jr ? 0 : edge)), w = Math.hypot(bx - ax, bz - az), side = (g.jl ? NEXT_L : 0) | (g.jr ? NEXT_R : 0);
+            for (let k = from; k < to; k++) {
+              const above = k + 1 < storeys && (k > 1 || look.plan !== 'main'), marks = (above ? ABOVE : 0) | (rnd() < look.plants ? PLANTS : 0) | side, cloth = rnd() < look.shaded && above ? look.cloth : 0;
+              balconies.at.push(ax, y0 + k * FLOOR + lv, az, -(bz - az) / w, (bx - ax) / w, w, out, HIGH); balconies.look.push(look.rail, look.iron + 8 * cloth, look.slab, marks, Math.floor(rnd() * 256), cr, cg, cb);
+            }
+          };
+          for (const g of first) column(g, 1, Math.min(2, storeys));
+          for (const g of rest) column(g, 2, storeys);
+        }
       }
       work += n;
     }
@@ -399,7 +470,7 @@ export async function layFronts(geo: THREE.BufferGeometry, scale: Vec, offset: V
       uv.setX(C[o + l], u0); uv.setX(C[o + l + 1], u0); uv.setX(C[o + 2 - l], u1); uv.setX(C[o + 3 - l], u1);
       for (let k = 0; k < 4; k += 2) {
         const lo = C[o + k], hi = C[o + k + 1], v0 = uv.getY(lo), high = (uv.getY(hi) - v0) * FLOOR, foot = v0 > 0.2 ? v0 * FLOOR : -SUNK - WALK;   // los cuerpos volados no tocan la acera
-        for (const v of [lo, hi]) { aBay[v * 4] = base; aBay[v * 4 + 1] = p; aBay[v * 4 + 2] = Math.min(65535, bw * 1000); aBay[v * 4 + 3] = Math.max(0, Math.min(65535, (foot + (v === hi ? high : 0) + 2) * 100)); }
+        for (const v of [lo, hi]) { aBay[v * 4] = base; aBay[v * 4 + 1] = p; aBay[v * 4 + 2] = Math.min(BALCONY - 1, bw * 1000) + hangs; aBay[v * 4 + 3] = Math.max(0, Math.min(65535, (foot + (v === hi ? high : 0) + 2) * 100)); }
       }
       s += L[j];
     }
@@ -408,7 +479,7 @@ export async function layFronts(geo: THREE.BufferGeometry, scale: Vec, offset: V
   uv.needsUpdate = true;
   geo.setAttribute('aBay', new THREE.BufferAttribute(aBay, 4));
   const rows = Math.ceil(count / PER_ROW);
-  return { bays: bays.slice(0, rows * PER_ROW * TEXELS * 4), rows, count, awnings, glows, moves, runs, hidden };
+  return { bays: bays.slice(0, rows * PER_ROW * TEXELS * 4), rows, count, awnings, glows, moves, runs, hidden, balconies };
 }
 
 /** Textura con las fichas de una tesela. */
