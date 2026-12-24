@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 
 /**
+ * Apunta que ese trozo ha cambiado y hay que subirlo a la gráfica. Si se acumulan muchos sin dibujarse se juntan en uno que los abarca a todos: vaciar la lista (que para Three
+ * es «súbelo entero») no vale, porque el siguiente cambio que llegara antes de dibujar sería el único que se subiría.
+ */
+function mark(b: THREE.InstancedBufferAttribute, start: number, count: number) {
+  b.addUpdateRange(start, count); b.needsUpdate = true;
+  if (b.updateRanges.length > 48) { let s = Infinity, e = 0; for (const r of b.updateRanges) { s = Math.min(s, r.start); e = Math.max(e, r.start + r.count); } b.clearUpdateRanges(); b.addUpdateRange(s, e - s); }
+}
+
+/**
  * Detalle árbol por árbol. Los de una especie y trozo de tesela van en mallas instanciadas con la versión ligera, y los que están cerca del coche o de la cámara pasan a otras
  * con la completa. Antes se decidía por trozos de 333 m: con el coche dentro de uno se dibujaban con todo su detalle más de mil árboles que no se distinguían, y en gráficas
  * modestas eso era la cuarta parte del fotograma.
@@ -38,11 +47,10 @@ export class TreeSplit {
     if (!moved.length) return false;
     light.forEach((im, k) => {
       const m = im.instanceMatrix, a = m.array as Float32Array, f = full[k], fm = f.instanceMatrix.array as Float32Array, c = im.instanceColor?.array, fc = f.instanceColor?.array as Float32Array | undefined;
-      for (const i of moved) { if (near[i]) a.fill(0, i * 16, i * 16 + 16); else a.set(mats[k].subarray(i * 16, i * 16 + 16), i * 16); m.addUpdateRange(i * 16, 16); }      // el que pasa a la otra malla se encoge aquí a un punto
+      for (const i of moved) { if (near[i]) a.fill(0, i * 16, i * 16 + 16); else a.set(mats[k].subarray(i * 16, i * 16 + 16), i * 16); mark(m, i * 16, 16); }      // el que pasa a la otra malla se encoge aquí a un punto
       let j = 0; for (let i = 0; i < near.length; i++) if (near[i]) { fm.set(mats[k].subarray(i * 16, i * 16 + 16), j * 16); if (c && fc) for (let q = 0; q < 3; q++) fc[j * 3 + q] = c[i * 3 + q]; j++; }
-      f.count = this.count = j; f.instanceMatrix.addUpdateRange(0, j * 16); f.instanceColor?.addUpdateRange(0, j * 3);
+      f.count = this.count = j; if (j) { mark(f.instanceMatrix, 0, j * 16); if (f.instanceColor) mark(f.instanceColor, 0, j * 3); }
       if (j && !f.parent) { f.castShadow = light[0].castShadow && f.userData.cs; this.group.add(f); } else if (!j && f.parent) this.group.remove(f);      // el tronco siempre da sombra: si no la da, están apagadas
-      for (const b of [m, f.instanceMatrix, f.instanceColor]) if (b) { if (b.updateRanges.length > 48) b.clearUpdateRanges(); b.needsUpdate = true; }      // si se acumulan sin dibujarse, se sube entero
     });
     return true;
   }

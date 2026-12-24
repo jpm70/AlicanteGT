@@ -45,8 +45,16 @@ describe('detalle árbol por árbol', () => {
     split.update(40, 0, 0); expect(split.full.some((f) => f.castShadow)).toBe(false);
   });
 
-  test('los cambios que se suben a la gráfica no se acumulan sin límite si la malla no se dibuja', () => {
-    const { ims, split } = row(); for (let i = 0; i < 200; i++) split.update(40, i % 2 ? 0 : 1000, 0);
-    for (const m of [...ims, ...split.full]) expect(m.instanceMatrix.updateRanges.length).toBeLessThan(50);
+  test('lo que hay en la gráfica acaba siendo lo mismo, aunque lleguen muchos cambios seguidos sin dibujar entre medias', () => {
+    const n = 300, g = new THREE.Group(), m = new THREE.Matrix4(), ims = hi.map((h) => { const im = new THREE.InstancedMesh(h, new THREE.MeshBasicMaterial(), n); for (let i = 0; i < n; i++) im.setMatrixAt(i, m.makeTranslation(i * 5, 0, 0)); return im; });
+    const split = new TreeSplit(g, ims, hi, lo), all = [...ims, ...split.full], gpu = all.map((im) => Float32Array.from(im.instanceMatrix.array));
+    const draw = () => all.forEach((im, k) => {                                           // lo que hace Three al dibujar: sube los trozos apuntados o, si no hay ninguno, todo
+      const b = im.instanceMatrix, a = b.array as Float32Array; if (!b.updateRanges.length) gpu[k].set(a); else for (const r of b.updateRanges) gpu[k].set(a.subarray(r.start, r.start + r.count), r.start); b.clearUpdateRanges();
+    });
+    for (const xs of [[600, 620, 640], [900, 100, 905, 910], [400], [1400, 1395, 1390, 20]]) {
+      for (const x of xs) split.update(200, x, 0);
+      for (const im of all) expect(im.instanceMatrix.updateRanges.length).toBeLessThan(50);
+      draw(); ims.forEach((im, k) => expect(gpu[k]).toEqual(im.instanceMatrix.array as Float32Array)); split.full.forEach((f, k) => expect(gpu[2 + k].subarray(0, f.count * 16)).toEqual((f.instanceMatrix.array as Float32Array).subarray(0, f.count * 16)));
+    }
   });
 });
