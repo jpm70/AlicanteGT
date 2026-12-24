@@ -623,10 +623,10 @@ export class WorldScene {
 
   /** Carga el manifiesto y el relieve global, y deja lista la tesela donde está el coche. */
   async init(base: string, startX: number, startZ: number, onProgress?: (t: string) => void): Promise<void> {
-    this.base = base;
-    this.loadWallTextures(base);
     // lo que ya hay (coche, tráfico, gente, cielo…) se va compilando fuera de este hilo mientras llega el mapa. Un instante después, con el ambiente ya puesto: las luces de las farolas cambian todos los programas
     setTimeout(() => { if (!this.gone) void this.warmUp([this.scene], 30000); });
+    this.base = base;
+    this.loadWallTextures(base);
     onProgress?.('Descargando el mapa de Alicante…');
     const [manifest, dem, lean, allDecks] = await Promise.all([
       fetch(`${base}world/manifest.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<Manifest>),
