@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { createCrown, createTrunk, KINDS, leafFragment, levelRects, lightAt, Mesher, tube, type TreeKind } from './trees';
+import { createCrown, createTrunk, KINDS, leafFragment, leafLevels, levelRects, lightAt, Mesher, tube, type TreeKind } from './trees';
 import { applyFoliageWind } from './wind';
 import type { TreeSpecies } from './foliage';
 
@@ -54,6 +54,15 @@ describe('árboles', () => {
     const r = levelRects(); expect(r.length).toBe(7); expect(r[0]).toEqual([0, 0, 1024]);
     for (const [x, y, s] of r) { expect(x + s).toBeLessThanOrEqual(1536); expect(y + s).toBeLessThanOrEqual(1024); }
     for (let i = 2; i < r.length; i++) expect(r[i][1]).toBe(r[i - 1][1] + r[i - 1][2]);
+  });
+
+  test('cada versión reducida se recorta del fichero y no de otro mapa de bits: en Firefox esas llegan vacías a la gráfica', async () => {
+    const real = globalThis.createImageBitmap, from: unknown[] = [], file = new Blob(['hojas']);
+    globalThis.createImageBitmap = (async (src: unknown, x: number, y: number, w: number) => { from.push(src); return { x, y, width: w }; }) as unknown as typeof createImageBitmap;
+    try {
+      expect((await leafLevels(file)).map((b) => b.width)).toEqual([1024, 512, 256, 128, 64, 32, 16]);
+      expect(from.length).toBe(7); expect(from.every((s) => s === file)).toBe(true);
+    } finally { globalThis.createImageBitmap = real; }
   });
 
   test('el shader de Three y el del viento se reconocen: todos los cambios de las hojas entran', () => {

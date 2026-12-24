@@ -258,6 +258,11 @@ export function levelRects(n = LEVELS, side = 1024): [x: number, y: number, size
   for (let i = 1, y = 0; i < n; i++) { const s = side >> i; out.push([side, y, s]); y += s; }
   return out;
 }
+/**
+ * Las versiones reducidas, cada una recortada del propio fichero. Firefox no sube bien a la gráfica el recorte de otro mapa de bits: cuenta las medidas del original, no caben,
+ * y la textura se queda vacía (árboles sin hojas de cerca y negros de lejos).
+ */
+export const leafLevels = (file: Blob): Promise<ImageBitmap[]> => Promise.all(levelRects().map(([x, y, s]) => createImageBitmap(file, x, y, s, s, RAW)));
 
 /** Materiales, texturas y mallas de los árboles de una escena. */
 export class Trees {
@@ -275,14 +280,12 @@ export class Trees {
 
   /** Cambia las texturas provisionales por las buenas en cuanto llegan. */
   async load(base: string, version: string): Promise<void> {
-    const get = async (name: string) => createImageBitmap(await (await fetch(`${base}world/trees/${name}?v=${version}`)).blob(), RAW);
-    const [leaves, wood] = await Promise.all([get('leaves.webp'), get('bark.webp')]);
-    const lv = await Promise.all(levelRects().map(([x, y, s]) => createImageBitmap(leaves, x, y, s, s, RAW)));
+    const get = async (name: string) => (await fetch(`${base}world/trees/${name}?v=${version}`)).blob();
+    const [lv, wood] = await Promise.all([get('leaves.webp').then(leafLevels), get('bark.webp').then((f) => createImageBitmap(f, RAW))]);
     const t = this.leafMat.map!, b = new THREE.Texture(wood);
     t.dispose(); t.generateMipmaps = false; t.image = lv[0] as unknown as HTMLCanvasElement; t.mipmaps = lv as unknown as THREE.Texture['mipmaps']; t.needsUpdate = true;
     b.colorSpace = THREE.SRGBColorSpace; b.flipY = false; b.wrapT = THREE.RepeatWrapping; b.anisotropy = 4; b.needsUpdate = true;
     this.barkMat.map!.dispose(); this.barkMat.map = b;
-    leaves.close();
   }
 
   private readonly soft = { value: 0 };
