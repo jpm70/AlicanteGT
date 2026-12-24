@@ -1,0 +1,22 @@
+[
+  ["bar", "BAR LA PLAZA"], ["bar", "CERVECERÍA"], ["bar", "BAR EL PUERTO"], ["bar", "TAPAS Y VINOS"], ["bar", "BODEGUITA"],
+  ["restaurante", "RESTAURANTE"], ["restaurante", "ARROCERÍA"], ["restaurante", "PIZZERÍA"], ["restaurante", "ASADOR"],
+  ["cafeteria", "CAFETERÍA"], ["cafeteria", "HELADERÍA"], ["cafeteria", "HORCHATERÍA"], ["cafeteria", "CAFÉ Y TÉ"],
+  ["panaderia", "PANADERÍA"], ["panaderia", "PASTELERÍA"], ["panaderia", "FORN DE PA"], ["panaderia", "HORNO"],
+  ["alimentacion", "ALIMENTACIÓN"], ["alimentacion", "SUPERMERCADO"], ["alimentacion", "ULTRAMARINOS"], ["alimentacion", "CARNICERÍA"],
+  ["fruteria", "FRUTERÍA"], ["fruteria", "FRUTAS Y VERDURAS"],
+  ["farmacia", "FARMACIA"],
+  ["ropa", "MODA"], ["ropa", "BOUTIQUE"], ["ropa", "LENCERÍA"], ["ropa", "MODA INFANTIL"], ["ropa", "NOVIAS"],
+  ["zapateria", "ZAPATERÍA"], ["zapateria", "CALZADOS"], ["zapateria", "BOLSOS Y PIEL"],
+  ["libreria", "LIBRERÍA"], ["libreria", "PAPELERÍA"], ["libreria", "COPISTERÍA"], ["libreria", "PRENSA"], ["libreria", "REGALOS"],
+  ["peluqueria", "PELUQUERÍA"], ["peluqueria", "BARBERÍA"], ["peluqueria", "ESTÉTICA"], ["peluqueria", "UÑAS"],
+  ["oficina", "INMOBILIARIA"], ["oficina", "ASESORÍA"], ["oficina", "SEGUROS"], ["oficina", "AUTOESCUELA"], ["oficina", "VIAJES"], ["oficina", "ACADEMIA"],
+  ["clinica", "CLÍNICA DENTAL"], ["clinica", "ÓPTICA"], ["clinica", "FISIOTERAPIA"], ["clinica", "VETERINARIO"],
+  ["bazar", "BAZAR"], ["bazar", "FERRETERÍA"], ["bazar", "ELECTRICIDAD"], ["bazar", "MENAJE"], ["bazar", "PINTURAS"],
+  ["moviles", "TELEFONÍA"], ["moviles", "INFORMÁTICA"], ["moviles", "REPARACIÓN"],
+  ["muebles", "MUEBLES"], ["muebles", "COLCHONES"], ["muebles", "DECORACIÓN"], ["muebles", "CORTINAS"],
+  ["flores", "FLORISTERÍA"], ["flores", "PLANTAS Y FLORES"],
+  ["lavanderia", "LAVANDERÍA"], ["lavanderia", "TINTORERÍA"],
+  ["taller", "TALLER MECÁNICO"], ["taller", "NEUMÁTICOS"],
+  ["cartel", "SE ALQUILA"], ["cartel", "SE VENDE"], ["cartel", "SE TRASPASA"]
+]

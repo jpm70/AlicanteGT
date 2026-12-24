@@ -51,8 +51,10 @@ import { kerbGeometry, kerbSegments, makeKerbMaterial, WALK_COLOR, WALK_PARS } f
 import { lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, type Ramp } from './streetworks';
 import { FAR_LAYER, FAR_TREES, FarShadow, snapToTexel } from './farshadow';
 import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
-import { createFacadeAtlas, createMosaicTexture, createPaseoTexture, FACADE_STYLES } from './facades';
-import { hideShopGlass } from './shopGlass';
+import { createMosaicTexture, createPaseoTexture } from './facades';
+import { cleanDetail, moveStands } from './detail';
+import { awningGeometry, bayTexture, coverOf, glowGeometry, layFronts, moveSigns, readSigns, type Fronts } from './fronts';
+import { makeAwningMaterial, makeShopGlowMaterial, WallKit } from './walls';
 import { DeckCutter, endSkirts } from './deckcut';
 import { deckKey, fixDecks } from './deckfix';
 import { levelDecks, shiftDecks } from './decklevel';
@@ -192,6 +194,9 @@ const CAM_HELI: Record<CameraPreset, { dist: number; height: number; look: numbe
   aerial: { dist: 70, height: 55, look: 10, fov: 55 },
 };
 
+/** Turno de las paredes entre lo opaco (renderOrder): las últimas. */
+const WALLS_LAST = 1;
+type Opaque = { groupOrder: number; renderOrder: number; material: THREE.Material; materialVariant: number; z: number; id: number };
 interface TileInfo { tx: number; tz: number; ortho: number; land: boolean; signs?: number }
 interface Manifest { tile: number; tx: [number, number]; tz: [number, number]; tiles: TileInfo[] }
 interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean; cx: number; cz: number; r: number; split?: TreeSplit }
@@ -226,7 +231,6 @@ export class WorldScene {
   private tiles = new Map<string, LoadedTile>();
   private loading = new Set<string>();
   private lastTileKey = '';
-  private wallMat: THREE.MeshStandardMaterial | null = null;
   private rain = new Rain();
   private readonly skids: SkidMarks;
   private readonly smoke: TyreSmoke;
@@ -316,28 +320,6 @@ export class WorldScene {
   private gtao: GTAOPass | null = null;
   private grade: ShaderPass | null = null;
   private aero: AeroPass | null = null;
-  private wallUniforms = {
-    uMask: { value: null as THREE.Texture | null }, uHeight: { value: null as THREE.Texture | null }, uNight: { value: 0 }, uTime: { value: 0 }, uRelief: { value: 2.2 },
-    // pared con textura fotográfica (ambientCG, CC0): 4 capas apiladas en vertical en public/world/wall/ — 0 estuco pintado · 1 enlucido rugoso · 2 ladrillo caravista · 3 hormigón
-    uWallA: { value: null as THREE.Texture | null }, uWallN: { value: null as THREE.Texture | null }, uWallOn: { value: 0 },
-    uWallSize: { value: new THREE.Vector4(2.4, 2.0, 2.24, 2.4) },                // metros que abarca cada capa (el ladrillo, por sus hiladas de ~7 cm)
-    uWallMean: { value: new THREE.Vector4(0.5249, 0.6647, 0.3343, 0.4901) },     // luminancia lineal media de cada capa: el estuco y el hormigón modulan el color del edificio alrededor de 1
-  };
-
-  /** Texturas fotográficas de pared (activas por defecto; ?walls=0 las quita). Se activan al terminar de cargar; en calidad baja el sombreador no las usa. */
-  private loadWallTextures(base: string) {
-    if (new URLSearchParams(window.location.search).get('walls') === '0') return;
-    const tl = new THREE.TextureLoader(), v = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
-    const prep = (t: THREE.Texture, srgb: boolean) => {
-      t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; t.flipY = false;   // sin voltear: la capa 0 queda arriba de la imagen (v = 0)
-      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true; return t;
-    };
-    Promise.all([tl.loadAsync(`${base}world/wall/albedo.webp?v=${v}`), tl.loadAsync(`${base}world/wall/normal.webp?v=${v}`)]).then(([a, n]) => {
-      const u = this.wallUniforms;
-      u.uWallA.value = prep(a, true); u.uWallN.value = prep(n, false); u.uWallOn.value = 1;
-    }).catch((err) => console.warn('[Alicante GT] texturas de pared', err));
-  }
-
   constructor(
     private container: HTMLElement,
     paint: CarPaintPreset,
@@ -354,6 +336,8 @@ export class WorldScene {
     this.renderer.shadowMap.enabled = !lowPower;
     this.renderer.shadowMap.autoUpdate = false;                                                       // el mapa de sombras se redibuja a mano (en fotogramas alternos si sobran fps): es la mitad de las llamadas de dibujo
     this.renderer.shadowMap.type = THREE.PCFShadowMap;                                                // (three ya no tiene PCFSoftShadowMap: usaba esta y avisaba en la consola)
+    this.renderer.setOpaqueSort((a: Opaque, b: Opaque) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder                                  // el orden de Three, salvo las paredes: son lo más caro de pintar y van al final, de cerca a lejos aunque cada tesela lleve su material (0,8 ms menos en la gráfica integrada)
+      || (a.renderOrder === WALLS_LAST ? 0 : a.material.id - b.material.id || a.materialVariant - b.materialVariant) || a.z - b.z || a.id - b.id);
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
 
@@ -634,17 +618,18 @@ export class WorldScene {
     setTimeout(() => { if (!this.gone) void this.warmUp([this.scene], 30000); });
     this.base = base;
     void this.trees?.load(base, typeof __BUILD__ === 'string' ? __BUILD__ : 'dev').catch((err) => console.warn('[Alicante GT] texturas de los árboles', err));
-    this.loadWallTextures(base);
+    this.walls.load(base);
     if (this.landOn) loadGroundTextures(base, typeof __BUILD__ === 'string' ? __BUILD__ : 'dev');
     onProgress?.('Descargando el mapa de Alicante…');
-    const [manifest, dem, lean, allDecks] = await Promise.all([
+    const [manifest, dem, lean, allDecks, shops] = await Promise.all([
       fetch(`${base}world/manifest.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<Manifest>),
       fetch(`${base}world/dem.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<DemData>),
       fetch(`${base}world/roof_lean.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<RoofLean>).catch(() => null),   // sin él, los tejados altos salen algo desplazados, nada más
       fetch(`${base}world/decks.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<DeckLine[]>).catch(() => null),   // sin él, solo los de la propia tesela
+      fetch(`${base}world/shops.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<Record<string, string>>).catch(() => null),   // sin él, los rótulos reales no saben de qué es su local
     ]);
     this.manifest = manifest;
-    this.roofLean = lean;
+    this.roofLean = lean; this.shopKinds = shops ?? {};
     setDem(dem);
     this.allDecks = this.cutOn && allDecks ? fixDecks(levelDecks(allDecks, heightAt), heightAt) : allDecks;
     this.lamps?.setTunnels(this.allDecks ?? [], heightAt);
@@ -773,10 +758,19 @@ export class WorldScene {
           extra.push(rampFaces(ramps, kerbs), await pitFaces((col.trees ?? []) as TreeRec[], roadF.image.data as Uint8Array, ramps, sheet(['Sidewalk', 'Mosaic', 'Paseo']), x0, z0, pause));
         }
       }
+      const fronts = await this.layShops(meshes, col.drive as DriveMask | null, key);                                   // plantas bajas: qué hay en cada tramo de fachada
+      const hang = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material) => {                                 // lo que cuelga de los locales: toldos y la luz que sale a la acera
+        const h = new THREE.Mesh(geo, mat);
+        h.name = name; h.position.set(wx, 0, wz); h.receiveShadow = h.castShadow = name === 'Awning';
+        geo.computeBoundingSphere(); const bs = geo.boundingSphere!;
+        gltf.scene.add(h); (lt.chunks ??= []).push({ mesh: h, cx: bs.center.x + wx, cz: bs.center.z + wz, r: bs.radius, detail: false });
+      };
+      if (fronts?.awnings.length) hang('Awning', awningGeometry(fronts.awnings, wx, wz), this.awningMat ??= makeAwningMaterial(this.walls.u.uNight));
+      if (fronts?.glows.length) { this.glowMat ??= makeShopGlowMaterial(); this.applyShopGlow(); hang('ShopGlow', glowGeometry(fronts.glows, heightAt, wx, wz), this.glowMat); }
       const ahead = !this.drawing;                     // la primera, tapada por la carga: cada material se va compilando mientras se prepara el resto
       for (const m of meshes) {                        // la tesela se procesa por mallas y troceada en el tiempo: ningún tramo bloquea el hilo más de unos milisegundos
         const n = m.name;
-        if (n === 'Detail') { lt.detail = m; hideShopGlass(m.geometry, m.getWorldScale(new THREE.Vector3()).y); }   // sin el cristal opaco que tapaba los escaparates (teselas generadas antes del arreglo del generador)
+        if (n === 'Detail') lt.detail = m;
         if (this.stoneOn && (n === 'Landmark' || n === 'Castle') && m.parent) {                                       // la piedra, el ladrillo y el revoco de los monumentos, con su propio material (?piedra=0: color liso)
           const sg = await stoneFaces(m.geometry, m.scale, m.position, heightAt, () => this.yieldIfLong());
           if (sg) {
@@ -829,7 +823,9 @@ export class WorldScene {
           lt.materials.push(rm);
           m.material = rm;
         } else if (n === 'Walls') {
-          m.material = this.wallMat ??= this.makeWallMaterial();
+          const bays = bayTexture(fronts!), wm = this.walls.material(bays);
+          lt.textures.push(bays); lt.materials.push(wm);
+          m.material = wm; m.renderOrder = WALLS_LAST;
         } else if (n === 'Paseo') {
           m.material = this.paseoMat ??= mirrorMaterial(new THREE.MeshStandardMaterial({ map: createPaseoTexture(), roughness: 0.55, metalness: 0.02 }), 0.42, 0);
         } else if (n === 'Mosaic') {
@@ -896,6 +892,24 @@ export class WorldScene {
     } finally {
       this.loading.delete(key);
     }
+  }
+
+  /** Reparte las plantas bajas de la tesela (fronts.ts), quita lo que el generador colgaba delante y pone cada rótulo real a la altura de su local. */
+  private async layShops(meshes: THREE.Mesh[], drive: DriveMask | null, key: string): Promise<Fronts | null> {
+    const get = (n: string) => meshes.find((m) => m.name === n), wal = get('Walls'), det = get('Detail'), sig = get('Signs'), lm = get('Landmark'), pause = () => this.yieldIfLong();
+    const portals = det ? (await cleanDetail(det.geometry, det.scale, det.position, pause)).portals : [];
+    if (!wal) return null;
+    const bits = drive ? Uint8Array.from(atob(drive.bits), (c) => c.charCodeAt(0)) : null;
+    const street = (x: number, z: number) => {                                                                       // calzada, acera o plaza; fuera de la tesela no se sabe: se da por calle
+      if (!drive || !bits) return true;
+      const a = Math.floor((x - drive.x0) / drive.cell), b = Math.floor((z - drive.z0) / drive.cell), i = b * drive.nx + a;
+      return a < 0 || b < 0 || a >= drive.nx || b >= drive.nz || ((bits[i >> 3] >> (7 - (i & 7))) & 1) === 1;
+    };
+    const signs = sig ? readSigns(sig.geometry, sig.scale, sig.position, this.shopKinds[key] ?? '') : [];
+    const f = await layFronts(wal.geometry, wal.scale, wal.position, { street, ground: heightAt, portals, signs, covered: lm ? await coverOf(lm.geometry, lm.scale, lm.position, pause) : undefined }, pause);
+    if (det) await moveStands(det.geometry, det.scale, det.position, signs, f.moves, heightAt, pause);
+    if (sig) moveSigns(sig.geometry, sig.scale, sig.position, signs, f.moves);
+    return f;
   }
 
   /** Parte una malla grande de la tesela en trozos de ~333 m (rejilla 3×3 por posición de cada triángulo) que comparten los vértices y solo cambian el índice:
@@ -1145,6 +1159,8 @@ export class WorldScene {
     return name;
   }
 
+  /** Programas de sombreado que ya no se tiran: Three borra el que se queda sin materiales, y al volver a una zona (o saltar desde el mapa) había que compilarlo de golpe: parones de hasta 2 s en Firefox. */
+  private readonly pinned = new WeakSet<object>();
   private unloadTile(key: string) {
     const lt = this.tiles.get(key);
     if (!lt) return;
@@ -1154,6 +1170,7 @@ export class WorldScene {
       if (m.geometry) m.geometry.dispose();
       if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();    // libera también el buffer de matrices de instancias (árboles, farolas): geometry.dispose() no lo hace
     });
+    for (const p of this.renderer.info.programs ?? []) if (!this.pinned.has(p)) { this.pinned.add(p); p.usedTimes++; }
     lt.textures.forEach((t) => t.dispose());
     lt.materials.forEach((m) => m.dispose());
     lt.geos?.forEach((g) => g.dispose());
@@ -1381,226 +1398,6 @@ export class WorldScene {
               vec3 refl = uSkyRefl * 2.2 + vec3(0.045, 0.028, 0.014);                                 // reflejo del cielo + resplandor anaranjado de la ciudad
               totalEmissiveRadiance += uWet * pud * (0.02 + 0.5 * fr) * refl * 0.3 * (1.0 - uMirror) * ${dayGlsl()}; }`);   // charco: reflejo tenue y azulado del cielo sobre asfalto oscuro (antes saturaba a blanco, como nieve)
       }
-    };
-    return mat;
-  }
-
-  /** Material de muros: atlas de fachadas (estilo en u/1000, plantas en v) + ventanas iluminadas de noche. */
-  private makeWallMaterial(): THREE.MeshStandardMaterial {
-    const { map, mask, height } = createFacadeAtlas();
-    this.wallUniforms.uMask.value = mask;
-    this.wallUniforms.uHeight.value = height;
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, map, roughness: 0.88, metalness: 0 });
-    const u = this.wallUniforms;
-    mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uMask = u.uMask;
-      sh.uniforms.uHeight = u.uHeight;
-      sh.uniforms.uRelief = u.uRelief;
-      sh.uniforms.uLow = this.lowU;
-      sh.uniforms.uNight = u.uNight;
-      sh.uniforms.uTime = u.uTime;
-      sh.uniforms.uWallA = u.uWallA; sh.uniforms.uWallN = u.uWallN; sh.uniforms.uWallOn = u.uWallOn; sh.uniforms.uWallSize = u.uWallSize; sh.uniforms.uWallMean = u.uWallMean;
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>
-          uniform sampler2D uMask;
-          uniform sampler2D uHeight;
-          uniform float uRelief;
-          uniform float uLow;
-          uniform float uNight;
-          uniform float uTime;
-          float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-          uniform sampler2D uWallA;
-          uniform sampler2D uWallN;
-          uniform float uWallOn;
-          uniform vec4 uWallSize;
-          uniform vec4 uWallMean;
-          // capa de pared según el estilo del atlas y el edificio (su color de vértice da un azar estable por edificio)
-          float wallLayer(float st, vec3 bc) {
-            float b = st < 3.5 ? st : (st == 4.0 || st == 8.0) ? 0.0 : st == 6.0 ? 1.0 : (st == 5.0 || st == 7.0) ? 3.0 : 9.0;
-            float h = h21(floor(bc.rg * 251.0) + floor(bc.b * 251.0) * 0.37);
-            if (b < 0.5) return h < 0.25 ? 1.0 : 0.0;          // ensanche: estuco pintado (y algo de enlucido)
-            if (b < 1.5) return h < 0.5 ? 3.0 : 0.0;           // moderno: la mitad, hormigón
-            if (b < 2.5) return 1.0;                           // casco antiguo: enlucido rugoso
-            if (b < 3.5) return h < 0.45 ? 2.0 : 0.0;          // bloque residencial: caravista o estuco
-            return 0.0;                                        // playa: estuco pintado
-          }
-          vec4 pick4(vec4 v, float l) { return l < 0.5 ? vec4(v.x) : l < 1.5 ? vec4(v.y) : l < 2.5 ? vec4(v.z) : vec4(v.w); }
-          // normal de la textura de pared con un marco tangente por derivadas (sin tangentes en la malla)
-          vec3 wallNormal(vec3 pos, vec3 n, vec2 uv, vec3 tn) {
-            vec3 dp1 = dFdx(pos), dp2 = dFdy(pos); vec2 du1 = dFdx(uv), du2 = dFdy(uv);
-            vec3 dp2p = cross(dp2, n), dp1p = cross(n, dp1);
-            vec3 T = dp2p * du1.x + dp1p * du2.x, B = dp2p * du1.y + dp1p * du2.y;
-            float im = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
-            return normalize(mat3(T * im, B * im, n) * tn);
-          }
-          vec3 reliefNormal(vec3 pos, vec3 n, vec2 dH, float fd) {
-            vec3 sx = normalize(dFdx(pos)), sy = normalize(dFdy(pos));
-            vec3 r1 = cross(sy, n), r2 = cross(n, sx);
-            float det = dot(sx, r1) * fd;
-            vec3 grad = sign(det) * (dH.x * r1 + dH.y * r2);
-            return normalize(abs(det) * n - grad);
-          }`)
-        .replace('#include <map_fragment>', `
-          float stl = floor(vMapUv.x / 1000.0 + 0.0001);
-          vec2 cuv = vec2(vMapUv.x - stl * 1000.0, vMapUv.y);
-          float row = floor(cuv.y) < 1.0 ? 0.0 : 1.0;
-          vec2 fc = fract(cuv);
-          // en cuesta, las plantas se cuentan desde el punto más alto de la acera: por debajo de esa planta baja no se repite el local, se ve el zócalo de piedra (la franja inferior de la celda de planta baja) con sus juntas
-          float plinth = cuv.y < 0.0 ? 1.0 : 0.0;
-          if (plinth > 0.5) fc.y = 0.05;
-          const float NS = ${FACADE_STYLES}.0;
-          const float NR = 5.0;                                                          // filas del atlas: planta baja, planta tipo, plantas bajas alternativas y los fondos de los locales de ambas
-          // planta baja variada: en cada tramo de 3,2 m, según el edificio, un portal, un local cerrado, un garaje, otra tienda o una ventana con reja en vez del escaparate del estilo
-          float acol = stl, arow = row;
-          if (row < 0.5 && plinth < 0.5) {
-            float bs = h21(floor(vColor.rg * 97.0) + 0.37) * 53.0;
-            float hv = h21(vec2(floor(cuv.x) + bs, stl + 1.7));
-            if (hv < 0.46) {
-              float hk = h21(vec2(floor(cuv.x) * 1.31 + bs, 9.3));
-              acol = hk < 0.36 ? floor(hk / 0.36 * 4.0) : hk < 0.46 ? 4.0 : hk < 0.52 ? 5.0 : hk < 0.88 ? 6.0 + floor((hk - 0.52) / 0.36 * 4.0) : 10.0;
-              arow = 2.0;
-            }
-          }
-          vec2 auv = vec2((acol + fc.x * 0.96 + 0.02) / NS, (arow + fc.y * 0.96 + 0.02) / NR);
-          vec2 gx = vec2(dFdx(cuv.x) * 0.96 / NS, dFdx(cuv.y) * 0.96 / NR * (1.0 - plinth));
-          vec2 gy = vec2(dFdy(cuv.x) * 0.96 / NS, dFdy(cuv.y) * 0.96 / NR * (1.0 - plinth));
-          vec4 fac = textureGrad(map, auv, gx, gy);
-          float win = textureGrad(uMask, auv, gx, gy).r;
-          diffuseColor *= vec4(fac.rgb, 1.0);
-          if (plinth > 0.5) {                                                            // sillares de ~0,9 × 0,45 m a matajuntas
-            float yy = -cuv.y * 3.1, cr = floor(yy / 0.45);
-            float jn = max(step(fract(yy / 0.45), 0.06), step(fract((cuv.x * 3.2 + cr * 0.45) / 0.9), 0.03));
-            diffuseColor.rgb *= (1.0 - 0.22 * jn) * (0.96 + 0.08 * h21(vec2(floor((cuv.x * 3.2 + cr * 0.45) / 0.9), cr)));
-          }
-          float hC = textureGrad(uHeight, auv, gx, gy).r;
-          float hX = hC, hY = hC;
-          if (uLow < 0.5) { hX = textureGrad(uHeight, auv + gx, gx, gy).r; hY = textureGrad(uHeight, auv + gy, gx, gy).r; }
-          vec2 dRelief = vec2(hX - hC, hY - hC) * uRelief;
-          float recess = 1.0 - smoothstep(0.05, 0.35, hC);                              // dentro del hueco de la ventana: más oscuro
-          float ledge = smoothstep(0.62, 0.9, hC);                                      // molduras y balcones: algo más claros
-          // pared fotográfica (?walls=0 la quita): solo en el paño liso (no en cristal, huecos, rótulos ni toldos)
-          float wW = 0.0; vec2 wuv = vec2(0.0); vec4 wa = vec4(1.0); vec3 wtn = vec3(0.0, 0.0, 1.0);
-          if (uWallOn > 0.5 && uLow < 0.5) {
-            float lay = wallLayer(stl, vColor.rgb);
-            wuv = vec2(cuv.x * 3.2, cuv.y * 3.1) / pick4(uWallSize, lay).x;
-            vec2 wgx = dFdx(wuv), wgy = dFdy(wuv);
-            vec2 tuv = vec2(fract(wuv.x), (lay + 0.004 + fract(wuv.y) * 0.992) * 0.25);
-            vec2 tgx = vec2(wgx.x, wgx.y * 0.248), tgy = vec2(wgy.x, wgy.y * 0.248);
-            wa = textureGrad(uWallA, tuv, tgx, tgy);
-            float lumF = dot(fac.rgb, vec3(0.2126, 0.7152, 0.0722));
-            wW = (1.0 - clamp(textureGrad(uMask, auv, gx, gy).g, 0.0, 1.0)) * smoothstep(0.70, 0.86, lumF);          // el verde de la máscara cubre cristal, rótulos y toldos
-            if (lay > 1.5 && lay < 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, wa.rgb * 0.92, wW);              // caravista: el ladrillo manda sobre el color del edificio
-            else diffuseColor.rgb *= mix(1.0, clamp(1.0 + (dot(wa.rgb, vec3(0.2126, 0.7152, 0.0722)) / pick4(uWallMean, lay).x - 1.0) * 1.8, 0.55, 1.4), wW);   // grano del estuco, algo exagerado para que se lea a distancia
-            // envejecimiento: manchas grandes (~9 m) sacadas del enlucido rugoso, distintas en cada edificio
-            vec2 muv = vec2(cuv.x * 3.2, cuv.y * 3.1) / 9.0 + h21(floor(vColor.rg * 97.0)) * 7.0;
-            vec2 mgx = dFdx(muv), mgy = dFdy(muv);
-            float st = dot(textureGrad(uWallA, vec2(fract(muv.x), (1.004 + fract(muv.y) * 0.992) * 0.25), vec2(mgx.x, mgx.y * 0.248), vec2(mgy.x, mgy.y * 0.248)).rgb, vec3(0.2126, 0.7152, 0.0722)) / uWallMean.y;
-            diffuseColor.rgb *= mix(1.0, clamp(1.0 + (st - 1.0) * 2.2, 0.7, 1.15), wW);
-            wtn = mix(vec3(0.0, 0.0, 1.0), (textureGrad(uWallN, tuv, tgx, tgy).xyz * 2.0 - 1.0) * vec3(1.0, -1.0, 1.0), wW);   // la imagen va sin voltear (v hacia abajo): se invierte el verde de la normal OpenGL
-          }
-          diffuseColor.rgb *= (1.0 - 0.18 * recess) * (1.0 + 0.07 * ledge);
-          diffuseColor.rgb *= mix(0.58, 1.0, smoothstep(0.0, 1.5, cuv.y));              // oclusión ambiental: la base de la fachada, donde se junta con la acera, más oscura
-          // ventanas encendidas de noche: más luz en las plantas bajas (tiendas), temperatura de color y brillo distintos por ventana y algún televisor parpadeando
-          vec2 wc = floor(cuv) + vec2(stl * 7.0, 3.0);
-          float hA = h21(wc), hB = h21(wc + 17.3), hK = h21(wc + 41.7);
-          float shop = row < 0.5 ? 1.0 : 0.0;
-          float lit = step(mix(0.55, 0.22, shop), hA);
-          vec3 wcol = hK < 0.62 ? vec3(1.0, 0.72, 0.38) : hK < 0.84 ? vec3(1.0, 0.88, 0.66) : hK < 0.94 ? vec3(0.62, 0.78, 1.0) : vec3(0.75, 1.0, 0.85);
-          float tv = (hK >= 0.84 && hK < 0.94) ? 0.78 + 0.22 * sin(uTime * 8.0 + hB * 60.0) : 1.0;
-          float bright = (0.32 + 0.62 * hB) * tv * mix(0.85, 0.8, shop);
-          // habitación detrás del cristal limpio (mapeo interior): fondo, paredes, suelo y techo en perspectiva, con muebles, persianas y cortinas distintas en cada ventana
-          vec3 ip = -vViewPosition;
-          vec3 ie1 = dFdx(ip), ie2 = dFdy(ip);
-          vec3 iN0 = normalize(cross(ie1, ie2));
-          vec2 ic1 = dFdx(cuv), ic2 = dFdy(cuv);
-          vec3 iT = cross(ie2, iN0) * ic1.x + cross(iN0, ie1) * ic2.x, iB = cross(ie2, iN0) * ic1.y + cross(iN0, ie1) * ic2.y;
-          float gp = textureGrad(uMask, auv, gx, gy).b * (1.0 - shop) * (1.0 - uLow);
-          vec3 roomC = vec3(0.0);
-          if (gp > 0.003) {
-            vec3 iN = dot(iN0, vViewPosition) < 0.0 ? -iN0 : iN0;                                   // hacia la cámara
-            iT = normalize(iT); iB = normalize(iB);
-            vec3 d = normalize(ip);
-            vec3 rd = vec3(dot(d, iT) / 3.2, dot(d, iB) / 3.1, max(dot(d, -iN), 0.03) / 4.5);         // celda de 3,2 × 3,1 m y 4,5 m de fondo
-            rd.x = abs(rd.x) < 1e-4 ? 1e-4 : rd.x; rd.y = abs(rd.y) < 1e-4 ? 1e-4 : rd.y;
-            vec3 p0 = vec3(fc, 0.0);
-            float tx = ((rd.x > 0.0 ? 1.0 : 0.0) - p0.x) / rd.x, ty = ((rd.y > 0.0 ? 1.0 : 0.0) - p0.y) / rd.y, tz = 1.0 / rd.z;
-            float t = min(tz, min(tx, ty));
-            vec3 hp = p0 + rd * t;
-            float hW = h21(wc + 3.3), hF = h21(wc + 8.7), hU = h21(wc + 12.9), hP = h21(wc + 27.1);
-            vec3 wallC = hW < 0.3 ? vec3(0.93, 0.91, 0.86) : hW < 0.5 ? vec3(0.84, 0.83, 0.80) : hW < 0.64 ? vec3(0.78, 0.85, 0.88) : hW < 0.8 ? vec3(0.92, 0.84, 0.70) : hW < 0.9 ? vec3(0.80, 0.87, 0.76) : vec3(0.95, 0.78, 0.70);
-            vec3 floorC = hF < 0.5 ? vec3(0.46, 0.30, 0.18) : hF < 0.8 ? vec3(0.76, 0.72, 0.64) : vec3(0.56, 0.54, 0.52);
-            if (t == tz) {                                                                               // pared del fondo: mueble bajo, cuadro y puerta
-              roomC = wallC * 0.8;
-              if (hU < 0.55 && hp.y < 0.3 && abs(hp.x - (0.3 + 0.4 * hP)) < 0.22 + 0.12 * hU) roomC = hU < 0.25 ? vec3(0.32, 0.22, 0.15) : hU < 0.4 ? vec3(0.55, 0.57, 0.6) : vec3(0.25, 0.3, 0.42);
-              else if (hP < 0.6 && abs(hp.y - 0.58) < 0.1 && abs(hp.x - (0.25 + 0.5 * hU)) < 0.12) roomC = hP < 0.2 ? vec3(0.75, 0.35, 0.2) : hP < 0.4 ? vec3(0.25, 0.45, 0.6) : vec3(0.85, 0.8, 0.55);
-              else if (hP > 0.75 && hp.y < 0.68 && abs(hp.x - (hU < 0.5 ? 0.12 : 0.88)) < 0.1) roomC = vec3(0.42, 0.3, 0.2);
-            } else if (t == tx) {                                                                        // paredes laterales, una más en sombra que la otra
-              roomC = wallC * (rd.x > 0.0 ? 0.62 : 0.72);
-              if (hU > 0.6 && hp.y < 0.36 && hp.z > 0.25 && hp.z < 0.7) roomC = vec3(0.3, 0.26, 0.24);   // sofá o cama contra la pared
-            } else if (rd.y < 0.0) {                                                                     // suelo con algo de veta
-              roomC = floorC * (0.55 + 0.08 * sin(hp.x * 40.0 + hF * 9.0));
-            } else {                                                                                     // techo, con la lámpara en el centro
-              roomC = vec3(0.92, 0.91, 0.88) * 0.78;
-              if (length(vec2(hp.x - 0.5, hp.z - 0.5)) < 0.06) roomC = vec3(1.0, 0.96, 0.86);
-            }
-            roomC *= mix(1.0, 0.3, clamp(hp.z, 0.0, 1.0));                                              // la luz del día entra por la ventana y se pierde hacia el fondo
-            vec2 gq = textureGrad(uHeight, auv, gx, gy).gb;                                              // posición dentro del hueco: v hacia arriba, u a lo ancho
-            float hBl = h21(wc + 31.7);
-            if (hBl < 0.32) {                                                                            // persiana veneciana bajada a medias
-              float cov = 0.15 + 0.7 * h21(wc + 33.3);
-              if (gq.x > 1.0 - cov) roomC = vec3(0.86, 0.83, 0.76) * (0.82 + 0.18 * step(0.3, fract(gq.x * 38.0)));
-            } else if (hBl < 0.58) {                                                                     // cortinas recogidas a los lados, algo translúcidas
-              float cw = 0.14 + 0.2 * h21(wc + 35.1);
-              vec3 cc = h21(wc + 36.6) < 0.6 ? vec3(0.94, 0.92, 0.86) : h21(wc + 36.6) < 0.8 ? vec3(0.78, 0.66, 0.5) : vec3(0.55, 0.62, 0.7);
-              float side = min(gq.y, 1.0 - gq.y);
-              if (side < cw) roomC = mix(roomC, cc * (0.8 + 0.2 * sin(gq.y * 90.0)), 0.85);
-              else if (h21(wc + 38.2) < 0.5) roomC = mix(roomC, vec3(0.95, 0.94, 0.9), 0.45);             // visillo
-            }
-          }
-          // local detrás del escaparate (y vestíbulo tras el cristal de los portales): la pared del fondo es la mercancía de esa planta baja, en perspectiva, con suelo, techo con focos y paredes laterales
-          float gs = textureGrad(uMask, auv, gx, gy).b * shop * (1.0 - uLow);
-          if (gs > 0.003) {
-            vec3 iN = dot(iN0, vViewPosition) < 0.0 ? -iN0 : iN0;
-            iT = normalize(iT); iB = normalize(iB);
-            vec3 d = normalize(ip);
-            vec3 rd = vec3(dot(d, iT) / 2.6, dot(d, iB) / 2.3, max(dot(d, -iN), 0.03) / 4.0);           // hueco de ~2,6 × 2,3 m y 4 m de fondo
-            rd.x = abs(rd.x) < 1e-4 ? 1e-4 : rd.x; rd.y = abs(rd.y) < 1e-4 ? 1e-4 : rd.y;
-            vec2 gq2 = textureGrad(uHeight, auv, gx, gy).gb;
-            vec3 p0 = vec3(gq2.y, gq2.x, 0.0);
-            float tx = ((rd.x > 0.0 ? 1.0 : 0.0) - p0.x) / rd.x, ty = ((rd.y > 0.0 ? 1.0 : 0.0) - p0.y) / rd.y, tz = 1.0 / rd.z;
-            float t = min(tz, min(tx, ty));
-            vec3 hp = clamp(p0 + rd * t, 0.0, 1.0);
-            float bRow = arow < 0.5 ? 3.0 : 4.0;
-            vec2 bg = vec2(gx.x, gx.y) * 0.6, bh = vec2(gy.x, gy.y) * 0.6;
-            if (t == tz) roomC = textureGrad(map, vec2((acol + hp.x * 0.96 + 0.02) / NS, (bRow + hp.y * 0.96 + 0.02) / NR), bg, bh).rgb;
-            else if (t == tx) roomC = textureGrad(map, vec2((acol + (rd.x > 0.0 ? 0.95 : 0.05) * 0.96 + 0.02) / NS, (bRow + (0.45 + hp.y * 0.5) * 0.96 + 0.02) / NR), bg, bh).rgb * (rd.x > 0.0 ? 0.62 : 0.74);
-            else if (rd.y < 0.0) roomC = textureGrad(map, vec2((acol + hp.x * 0.96 + 0.02) / NS, (bRow + 0.05) / NR), bg, bh).rgb * 0.72;
-            else { roomC = vec3(0.9, 0.89, 0.86) * 0.8; if (length(vec2(fract(hp.x * 3.0) - 0.5, fract(hp.z * 3.0) - 0.5)) < 0.12) roomC = vec3(1.0, 0.97, 0.88) * 1.6; }
-            roomC *= mix(1.0, 0.6, hp.z);
-          }
-          gp += gs;
-          vec3 nightW = win * lit * uNight * wcol * bright * mix(1.0, 0.3 + 0.55 * dot(fac.rgb, vec3(0.3, 0.59, 0.11)), shop);   // en los escaparates, la luz de noche respeta los colores de la mercancía
-          totalEmissiveRadiance += mix(nightW, lit * uNight * wcol * bright * roomC * 2.4, gp);              // de noche solo se ve por dentro lo que tiene la luz encendida
-          totalEmissiveRadiance += gp * roomC * vec3(0.92, 0.97, 0.98) * (1.0 - uNight) * mix(0.12, 0.34, shop);   // los locales tienen la luz encendida también de día                                      // de día, la habitación iluminada por la luz que entra
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.014, 0.016), gp);                          // el vidrio no tiene color propio: solo deja ver y refleja   // en los escaparates, la luz de noche respeta los colores de la mercancía
-          // rótulos y toldos de tiendas (canal verde de la máscara): colores de marca por local y alguno apagado
-          float sgn = clamp(textureGrad(uMask, auv, gx, gy).g - win, 0.0, 1.0);
-          float sk = h21(wc + 5.5), son = step(0.18, h21(wc + 9.1));
-          vec3 scol = sk < 0.30 ? vec3(1.0, 0.94, 0.82) : sk < 0.50 ? vec3(1.0, 0.22, 0.14) : sk < 0.68 ? vec3(0.28, 0.52, 1.0) : sk < 0.84 ? vec3(0.22, 1.0, 0.5) : vec3(1.0, 0.70, 0.16);
-          totalEmissiveRadiance += sgn * son * uNight * scol * 1.7;
-        `)
-        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = mix(roughnessFactor, mix(0.55, 0.98, wa.a), wW);
-          roughnessFactor = mix(roughnessFactor, 0.07 + 0.06 * hB, win * 0.92);
-          roughnessFactor = mix(roughnessFactor, 0.035, gp);                                    // cristal: pulido, refleja el cielo (entorno) y el brillo del sol`)
-        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-          metalnessFactor = mix(metalnessFactor, 0.62, win * 0.85 * (0.75 + 0.25 * shop));
-          metalnessFactor = mix(metalnessFactor, 0.0, gp);                                                   // vidrio dieléctrico: casi transparente de frente, espejo de lado (Fresnel)                         // la reflexión del cristal se tiñe con el color del vidrio`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          normal = reliefNormal(-vViewPosition, normal, dRelief, faceDirection);
-          if (wW > 0.001) normal = wallNormal(-vViewPosition, normal, wuv, wtn);`)
-        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-          radiance *= 1.0 + gp * ((stl == 1.0 || stl == 6.0) ? 4.5 : 2.2);                                   // doble acristalamiento y vidrio con capa: refleja más que un vidrio simple (más aún en los edificios modernos)`);
     };
     return mat;
   }
@@ -2068,9 +1865,10 @@ export class WorldScene {
       const m = this.sunSprite.material as THREE.SpriteMaterial;
       setRgb(m.color, d.disc); m.opacity = d.discA; this.sunSprite.visible = d.discA > 0; this.sunSprite.scale.set(d.discSize, d.discSize, 1);
     }
-    this.wallUniforms.uNight.value = d.windows; this.wetU.value = d.wet;
+    this.walls.u.uNight.value = d.windows; this.wetU.value = d.wet;
     for (const m of this.lampMats) m.emissiveIntensity = 0.6 + 3.4 * d.lamp;
     if (this.poolMat) { this.poolMat.opacity = 0.6 * d.lamp; this.poolMat.visible = d.lamp > 0; }
+    this.applyShopGlow();
     if (d.lamp <= 0) for (const l of this.lampLights) l.intensity = 0;
     this.applyCarLights(); this.lamps?.moon(d.dark);
     if (this.mirror) setRgb(this.mirror.sky, d.horizon);
@@ -2361,6 +2159,13 @@ export class WorldScene {
   private aoPref = -1;
   /** 1 en los niveles de calidad bajos (≥3): los shaders omiten detalle fino (grietas del asfalto, relieve de fachadas). Es un uniform: no recompila nada. 0 = calidad completa, idéntica a la de siempre. */
   private lowU = { value: 0 };
+  /** Fachadas: material y texturas comunes (walls.ts). En `shopKinds`, por tesela, de qué es el local de cada rótulo real. */
+  private readonly walls: WallKit = new WallKit(this.lowU);
+  private awningMat: THREE.MeshStandardMaterial | null = null;
+  private glowMat: THREE.MeshBasicMaterial | null = null;
+  /** La luz de los escaparates en la acera, según la hora. */
+  private applyShopGlow() { const m = this.glowMat, w = this.light.windows; if (m) { m.opacity = 0.42 * w; m.visible = w > 0.02; } }
+  private shopKinds: Record<string, string> = {};
   private readonly roadOn = new URLSearchParams(window.location.search).get('road') !== '0';
   private noRoadTex: THREE.DataTexture | null = null;
   private readonly walkOn = new URLSearchParams(window.location.search).get('walk') !== '0';
@@ -2374,7 +2179,7 @@ export class WorldScene {
   private stoneMat: THREE.MeshStandardMaterial | null = null;
   private readonly stoneU = { value: 2 };
   private stoneMesh(g: THREE.BufferGeometry): THREE.Mesh {
-    const s = new THREE.Mesh(g, this.stoneMat ??= makeStoneMaterial(this.stoneU, this.wallUniforms));
+    const s = new THREE.Mesh(g, this.stoneMat ??= makeStoneMaterial(this.stoneU, this.walls.u));
     s.name = 'Stone'; s.castShadow = s.receiveShadow = true;
     return s;
   }
@@ -2491,7 +2296,7 @@ export class WorldScene {
     const relPrev = this.carY - heightAt(px0, pz0);                                // altura del coche sobre el terreno en el fotograma anterior (¿iba por la calle o por la rampa?)
     this.carX = p.x; this.carZ = p.z;
     if ((this.lodTick++ & 7) === 0) this.updateLod(p.x, p.z);
-    this.wallUniforms.uTime.value += dt;
+    this.walls.u.uTime.value += dt;
     WIND.uTime.value += dt;
     if (this.prof) { const nw = performance.now(); if (this.lastRender) this.prof.maxGap = Math.max(this.prof.maxGap ?? 0, nw - this.lastRender); this.lastRender = nw; }
     const t_stream = this.prof ? performance.now() : 0;

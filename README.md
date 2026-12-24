@@ -13,6 +13,7 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 - **Asfalto gastado**: rodadas donde circula el tráfico, parches y tapas de registro alineados con cada calle, grietas finas y polvo junto al bordillo.
 - **Solares, parques y laderas con su material**: el color es el de la ortofoto, a la que se le quitan al vuelo los coches aparcados, las copas y las sombras que lleva pegados, y según ese color el suelo es césped, tierra, grava, pavimento, pinocha o roca caliza.
 - **Edificios con su altura real**: plantas por volumen del **Catastro** (INSPIRE) sobre las huellas de OSM, con retranqueos, cuerpos bajos y patios interiores. El **año de construcción** y el uso eligen el estilo de fachada (ensanche, casco antiguo, bloque de los 60-70 o moderno), con planta baja distinta, balcones, persianas, toldos y **ventanas que se encienden de noche**.
+- **Plantas bajas con vida**: cada fachada que da a la calle se reparte en locales, portales, garajes y ventanas con rejas, a la altura de su acera también en cuesta. Donde OSM tiene un comercio (unos 2.200) el local es de su tipo (bar, farmacia, frutería, peluquería…) y su rótulo queda encima. Los interiores tienen profundidad, y de noche unos siguen abiertos, otros bajan la persiana y la luz de los escaparates sale a la acera. Colegios, hospitales e iglesias van sin tiendas.
 - **Relieve real** (EU-DEM 25 m): la subida al Benacantil, el barrio de Santa Cruz en ladera. Coche y cámara siguen la pendiente.
 - **Mar, costa, muelles, parques**, farolas, semáforos y más de **85.000 árboles**: palmeras, pinos carrascos, ficus, plátanos, naranjos, olivos y jacarandas, con hojas a su tamaño, ramas y corteza. Los **54 monumentales del catálogo municipal** (los ficus centenarios de Canalejas, Gabriel Miró y Benalúa, olmos, olivos…) llevan su copa, su altura y su grosor de tronco reales, con raíces en contrafuerte y ramas maestras.
 - **Hitos**: Castillo de Santa Bárbara (murallas con almenas, torres y torre del Homenaje), **mosaico ondulado de la Explanada**, Ayuntamiento con torres, Concatedral de San Nicolás, Basílica de Santa María, Mercado Central (cúpula con linterna, torres de esquina y portada), Auditorio La Concha, la **fuente con estatua de la Plaza de los Luceros**, la Fuente de la Aguadora y el barrio de Santa Cruz en blanco y pastel.
@@ -142,7 +143,7 @@ Parámetros de la URL (útiles para depurar o comparar):
 
 ```text
 .
-├── tools/                      # Generación del mundo (Python); world_decks.py = túneles y puentes
+├── tools/                      # Generación del mundo (Python); world_decks.py = túneles y puentes; make_shops.py y make_shop_textures.py = comercios
 ├── public/world/               # manifest.json, dem.json y tiles/ (glb + json + jpg)
 └── src/
     ├── App.tsx                 # Bucle de juego, entrada y HUD
@@ -155,6 +156,7 @@ Parámetros de la URL (útiles para depurar o comparar):
     │   ├── WorldScene.ts       # Escena Three.js: teselas, coche, cámara, luces, árboles
     │   ├── trees.ts · bigtrees.ts · treelod.ts   # árboles, monumentales y detalle árbol por árbol
     │   ├── facades.ts          # Atlas procedimental de fachadas y mosaico de la Explanada
+    │   ├── fronts.ts · walls.ts · detail.ts   # Plantas bajas: qué hay en cada tramo, cómo se dibuja y qué sacan las tiendas a la acera
     │   ├── collision.ts        # Colisión con edificios/mar y límite de calzada, por teselas
     │   ├── traffic.ts · vehicles.ts · pedestrians.ts · pedlook.ts · trams.ts   # tráfico, vehículos, peatones y TRAM
     │   └── geo.ts              # lat/lng ↔ metros locales y altura del terreno
