@@ -11,11 +11,13 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 - **Calles, aceras y plazas reales** de OpenStreetMap, con ancho según el tipo de vía y la ortofoto aérea del **PNOA** (IGN, 0,5 m/px) sobre el suelo, la calzada y el mar: se ven carriles, pasos de cebra y el puerto con sus barcos.
 - **Tejados con su color real**: el de la ortofoto del PNOA, corregido porque los edificios altos salen inclinados en ella, y de cerca baldosín, grava o tela asfáltica con sus juntas.
 - **Asfalto gastado**: rodadas donde circula el tráfico, parches y tapas de registro alineados con cada calle, grietas finas y polvo junto al bordillo.
+- **Solares, parques y laderas con su material**: el color es el de la ortofoto, a la que se le quitan al vuelo los coches aparcados, las copas y las sombras que lleva pegados, y según ese color el suelo es césped, tierra, grava, pavimento, pinocha o roca caliza.
 - **Edificios con su altura real**: plantas por volumen del **Catastro** (INSPIRE) sobre las huellas de OSM, con retranqueos, cuerpos bajos y patios interiores. El **año de construcción** y el uso eligen el estilo de fachada (ensanche, casco antiguo, bloque de los 60-70 o moderno), con planta baja distinta, balcones, persianas, toldos y **ventanas que se encienden de noche**.
 - **Plantas bajas con vida**: cada fachada que da a la calle se reparte en locales, portales, garajes y ventanas con rejas, a la altura de su acera también en cuesta. Donde OSM tiene un comercio (unos 2.200) el local es de su tipo (bar, farmacia, frutería, peluquería…) y su rótulo queda encima. Los interiores tienen profundidad, y de noche unos siguen abiertos, otros bajan la persiana y la luz de los escaparates sale a la acera. Colegios, hospitales e iglesias van sin tiendas.
 - **Relieve real** (EU-DEM 25 m): la subida al Benacantil, el barrio de Santa Cruz en ladera. Coche y cámara siguen la pendiente.
-- **Mar, costa, muelles, parques**, 738 árboles (62 palmeras *Phoenix canariensis*), farolas y semáforos de OSM.
+- **Mar, costa, muelles, parques**, farolas, semáforos y más de **85.000 árboles**: palmeras, pinos carrascos, ficus, plátanos, naranjos, olivos y jacarandas, con hojas a su tamaño, ramas y corteza. Los **54 monumentales del catálogo municipal** (los ficus centenarios de Canalejas, Gabriel Miró y Benalúa, olmos, olivos…) llevan su copa, su altura y su grosor de tronco reales, con raíces en contrafuerte y ramas maestras.
 - **Hitos**: Castillo de Santa Bárbara (murallas con almenas, torres y torre del Homenaje), **mosaico ondulado de la Explanada**, Ayuntamiento con torres, Concatedral de San Nicolás, Basílica de Santa María, Mercado Central (cúpula con linterna, torres de esquina y portada), Auditorio La Concha, la **fuente con estatua de la Plaza de los Luceros**, la Fuente de la Aguadora y el barrio de Santa Cruz en blanco y pastel.
+- **Monumentos de piedra**: sillares en iglesias, Ayuntamiento y Diputación, mampostería con esquinas de sillar en los castillos, ladrillo en el Mercado Central y revoco u hormigón en los demás, con juntas, relieve, humedad al pie y chorretones bajo las cornisas.
 - **Túneles y puentes** (OSM `tunnel=yes` / `bridge=*`): las vías bajan con rampas del 10 % a trincheras con muros y tramos cubiertos con techo y luminarias (túneles de la Av. de Dénia), o suben a puentes con tablero, pretiles y pilares (Av. Doctor Jiménez). El coche sube y baja por ellos y puede pasar por debajo de un puente. Dentro de un túnel no entran el sol ni el cielo, salvo cerca de las bocas: alumbran los paneles del techo, que se reflejan en la chapa, y los coches encienden las luces también de día.
 - **Vida en las calles**: tráfico con IA (turismos, taxis, furgonetas, monovolúmenes, pick-ups, furgones de reparto, **motos con piloto**, autobuses rojos con sus líneas reales y policía/ambulancia/bomberos), **TRAM de FGV** con sus paradas, campana y rodar, semáforos, peatones (con perros, parejas, turistas con maleta, gente sentada en las terrazas y **gente esperando en las paradas de autobús y en los andenes**, que sube al llegar el autobús o el tranvía), ciclistas y, en la playa, **bañistas con toalla y sombrilla**.
 - **Imagen**: bruma atmosférica por profundidad, gradación de color por ambiente, ventanas y rótulos de tiendas que se encienden de noche, asfalto mojado con charcos y reflejo, sombras del sol que siguen al coche y follaje que se mueve con el viento. Los efectos se pueden apagar con `?fx=0`.
@@ -103,7 +105,9 @@ python tools/build_tiles.py          # genera public/world/tiles/*, manifest.jso
 python tools/build_tiles.py 0,-1     # (opcional) reconstruye solo una tesela
 python tools/roof_lean.py            # desplazamiento de los tejados en la ortofoto -> public/world/roof_lean.json (≈ 15 s; tras cambiar huellas u ortofotos)
 python tools/compress_tiles.py       # meshopt; con el servidor de desarrollo PARADO, y repetirlo una segunda vez
+python tools/make_leaf_textures.py  # hojas y cortezas de los árboles -> public/world/trees/ (≈ 15 s; solo si se cambia el propio script)
 python tools/make_map.py             # fondo del minimapa (public/world/map.json) con la extensión actual
+python tools/make_ground_textures.py # detalle del suelo de cerca (césped, tierra, grava…) -> public/world/ground/ (≈ 15 s; solo si se cambia el propio script)
 ```
 
 Parámetros de la URL (útiles para depurar o comparar):
@@ -120,8 +124,11 @@ Parámetros de la URL (útiles para depurar o comparar):
 | `?tm=agx\|neutral\|aces` | curva de tono, para comparar |
 | `?ao=1` | oclusión ambiental propia; `?gtao=1` la GTAO de three.js (experimental, rota) |
 | `?walls=0` | sin las texturas fotográficas de fachada |
+| `?arboles=0` | árboles anteriores, con las hojas grandes |
 | `?roofs=0` | tejados de color liso, sin la ortofoto ni el detalle |
+| `?piedra=0` | monumentos de color liso, sin sillares, juntas ni manchas |
 | `?road=0` | asfalto anterior, sin rodadas, parches ni tapas |
+| `?suelo=0` | suelo fuera de la calzada como antes: la ortofoto sin limpiar ni detalle de cerca |
 | `?traffic=0` · `?peds=0` | sin tráfico / sin peatones |
 | `?pedtest=1` · `?cartest=1` · `?cyctest=1` | bancos de pruebas de peatones, coches y ciclistas delante del coche |
 
@@ -147,6 +154,7 @@ Parámetros de la URL (útiles para depurar o comparar):
     ├── components/             # HUD, cockpit, mapa y mandos táctiles (TouchControls)
     ├── world/
     │   ├── WorldScene.ts       # Escena Three.js: teselas, coche, cámara, luces, árboles
+    │   ├── trees.ts · bigtrees.ts · treelod.ts   # árboles, monumentales y detalle árbol por árbol
     │   ├── facades.ts          # Atlas procedimental de fachadas y mosaico de la Explanada
     │   ├── fronts.ts · walls.ts · detail.ts   # Plantas bajas: qué hay en cada tramo, cómo se dibuja y qué sacan las tiendas a la acera
     │   ├── collision.ts        # Colisión con edificios/mar y límite de calzada, por teselas
