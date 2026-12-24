@@ -318,10 +318,11 @@ export default function App() {
     setPhase(quick ? (cfg.dest ? 'racing' : 'free') : 'countdown');
     if (quick) { raceRef.current.tStart = performance.now(); snapToRoadSoon(cfg.start.la, cfg.start.lo, ++snapToken.current); return; }
     setCountdown(null);
-    // espera a que el mundo de la salida esté dibujado (como mucho 15 s)
+    // espera a que esté dibujado lo que se ve desde la salida (como mucho 15 s)
     await sleep(500);
+    const from = toLocal(cfg.start.la, cfg.start.lo);
     let calm = 0;
-    for (let i = 0; i < 100 && calm < 3; i++) { await sleep(150); calm = w.isStreaming() ? 0 : calm + 1; }
+    for (let i = 0; i < 100 && calm < 3; i++) { await sleep(150); calm = w.isReady(from.x, from.z, 500) ? calm + 1 : 0; }
     snapToken.current++;                                                                 // anula un ajuste pendiente de una salida anterior
     {                                                                                     // siempre al carril más cercano, a lo largo de la vía (también en los puntos preparados: el del Postiguet caía en la arena)
       const t0 = toLocal(cfg.start.la, cfg.start.lo);
@@ -339,6 +340,11 @@ export default function App() {
     await sleep(700);
     if (token === raceRef.current.token) setCountdown(null);
   }, [applyAtmosphereMode, handlePaintChange, handleToggleAudio, setPhase, snapToRoadSoon]);
+
+  // en el menú la ciudad se va cargando ya en la salida elegida; con una partida en pausa no, que el coche sigue donde estaba
+  useEffect(() => {
+    if (phase === 'menu' && !canResume) carStateRef.current = createInitialCarState(config.start.la, config.start.lo, resolveBearing(config));
+  }, [phase, canResume, config.start.la, config.start.lo]);
 
   /** Reparar (F): con el coche casi parado, durante 2,5 s las abolladuras se van deshaciendo; si arrancas, se cancela. */
   const starsRef = useRef(0);
@@ -913,6 +919,7 @@ export default function App() {
         audioRef.current.update(state.rpm, state.speedKmh, state.driftIntensity, input.throttle, { latAccel: state.latAccel, braking: state.brakeIntensity, damage: state.damage, gear: state.gear });
       }
 
+      world.covered = ph === 'menu';
       world.render(state, dt);
       perf.frame(now, rawMs, world.perfInfo());
       // calidad adaptativa: si los fotogramas van lentos de forma sostenida y sin cargar teselas, baja un nivel (y sube si hay margen)

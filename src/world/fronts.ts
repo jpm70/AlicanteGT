@@ -116,9 +116,20 @@ export function beyond(street: (x: number, z: number) => boolean, lanes: Lane[],
     const [ax, az] = p[i - 1], [bx, bz] = p[i];
     if ((out(ax, az) || out(bx, bz) || out(ax - r, az - r) || out(ax + r, az + r) || out(bx - r, bz - r) || out(bx + r, bz + r)) && Math.max(ax, bx) > x0 - M && Math.min(ax, bx) < x0 + w + M && Math.max(az, bz) > z0 - M && Math.min(az, bz) < z0 + d + M) seg.push(ax, az, bx - ax, bz - az, r);
   }
+  const S = 16, cells = new Map<number, number[]>(), cell = (a: number, b: number) => (a + 16384) * 32768 + b + 16384;      // por qué casillas de 16 m pasa cada calle: se pregunta miles de veces por zona
+  for (let i = 0; i < seg.length; i += 5) {
+    const [x, z, dx, dz, r] = seg.slice(i, i + 5), n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 32));
+    for (let k = 0; k < n; k++) {
+      const ax = x + (dx * k) / n, az = z + (dz * k) / n, bx = x + (dx * (k + 1)) / n, bz = z + (dz * (k + 1)) / n, b0 = Math.floor((Math.min(az, bz) - r) / S), b1 = Math.floor((Math.max(az, bz) + r) / S);
+      for (let a = Math.floor((Math.min(ax, bx) - r) / S), a1 = Math.floor((Math.max(ax, bx) + r) / S); a <= a1; a++) for (let b = b0; b <= b1; b++) {
+        const c = cell(a, b), l = cells.get(c);
+        if (!l) cells.set(c, [i]); else if (l[l.length - 1] !== i) l.push(i);
+      }
+    }
+  }
   return (x, z) => {
     if (!out(x, z)) return street(x, z);
-    for (let i = 0; i < seg.length; i += 5) {
+    for (const i of cells.get(cell(Math.floor(x / S), Math.floor(z / S))) ?? []) {
       const px = x - seg[i], pz = z - seg[i + 1], dx = seg[i + 2], dz = seg[i + 3], t = Math.max(0, Math.min(1, (px * dx + pz * dz) / (dx * dx + dz * dz || 1)));
       if (Math.hypot(px - dx * t, pz - dz * t) < seg[i + 4]) return true;
     }

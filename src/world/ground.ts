@@ -65,7 +65,7 @@ export const GROUND_PARS = /* glsl */`
   vec2 gdSlope(vec2 uv){ return texture2D(uSlope, (clamp(uv, 0.0, 1.0) * ${(SLOPE_N - 1).toFixed(1)} + 0.5) / ${SLOPE_N.toFixed(1)}).rg; }   // pendiente suave del terreno
   float gdL(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
   // color medio de la foto en un cuadro de m metros
-  vec3 gdPhoto(vec2 p, float m){ vec2 q = (p - uOB.xy) / uOB.zw; return textureLod(uOrtho, vec2(q.x, 1.0 - q.y), log2(m * float(textureSize(uOrtho, 0).x) / uOB.z)).rgb; }
+  vec3 gdPhoto(vec2 p, float m){ vec2 q = (p - uOB.xy) / uOB.zw; return textureLod(uOrtho, q, log2(m * float(textureSize(uOrtho, 0).x) / uOB.z)).rgb; }
   #define GD_NOISE(cell) textureLod(uGndN, P / ((cell) * 64.0), gl + log2(4.0 / (cell)))
   #define GD_SORT(a, b) if (a.w > b.w) { vec4 t = a; a = b; b = t; }
   // de cinco sitios, los tres del medio por luminosidad: quita lo que ocupa menos de la mitad (coches, farolas, una copa suelta) sin emborronar los bordes
@@ -82,7 +82,7 @@ export const GROUND_COLOR = /* glsl */`{
     vec2 P = vOXZ, gx = wx.xz, gy = wy.xz;
     float gl = 0.5 * log2(max(max(dot(gx, gx), dot(gy, gy)), 1e-9));                             // lo que ocupa en el suelo un punto de la pantalla (log2 de metros)
     float dd = length(vViewPosition), nearK = 1.0 - smoothstep(70.0, 260.0, dd);
-    vec3 photo = texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb;
+    vec3 photo = texture2D(uOrtho, ouv).rgb;
     vec3 col = photo;
     vec3 gn = seam ? vec3(0.0, 1.0, 0.0) : normalize(cross(wx, wy));
     vec2 sl = gdSlope(ouv);

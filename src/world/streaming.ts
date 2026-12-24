@@ -1,4 +1,4 @@
-/** Carga del mundo por zonas (teselas): reparto del trabajo en tramos cortos y orden en que se piden. */
+/** Carga del mundo por zonas (teselas): reparto del trabajo en tramos cortos, orden en que se piden y descarga por adelantado. */
 
 /**
  * Reparte un trabajo largo en tramos: `rest()` cede el hilo al navegador si se llevan más de `max` ms seguidos. La usan varias cargas a la vez y cada una espera su propio aviso:
@@ -25,12 +25,34 @@ export class Slicer {
 
 export type TileAt = [tx: number, tz: number];
 
-/** La tesela del punto (x, z) y las ocho de alrededor, de la más cercana a la más lejana: primero la que se va a pisar antes. */
-export function tilesAround(x: number, z: number, size: number): TileAt[] {
+/** La tesela del punto (x, z) y las ocho de alrededor, de la más cercana a la más lejana: primero la que se va a pisar antes. Con `reach`, solo las que tienen algo a menos de esos metros. */
+export function tilesAround(x: number, z: number, size: number, reach = Infinity): TileAt[] {
   const tx = Math.floor(x / size), tz = Math.floor(z / size), out: { t: TileAt; d: number }[] = [];
   const gap = (v: number, i: number) => Math.max(0, i * size - v, v - (i + 1) * size);
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) out.push({ t: [tx + dx, tz + dz], d: Math.hypot(gap(x, tx + dx), gap(z, tz + dz)) });
-  return out.sort((a, b) => a.d - b.d).map((o) => o.t);
+  return out.filter((o) => o.d < reach).sort((a, b) => a.d - b.d).map((o) => o.t);
+}
+
+/**
+ * Descargas por adelantado: mientras se prepara una zona se baja la siguiente, en vez de empezar cuando la primera está lista. `start` la empieza, `take` la entrega (la adelantada o, si no
+ * la hay, una nueva; la que falló se vuelve a pedir) y `keep` suelta las que ya no hacen falta porque el coche se ha ido hacia otro lado.
+ */
+export class Ahead<T> {
+  private readonly jobs = new Map<string, Promise<T>>();
+  constructor(private readonly get: (key: string) => Promise<T>, private readonly free: (got: T) => void) {}
+
+  start(key: string): void {
+    if (this.jobs.has(key)) return;
+    const p = this.get(key);
+    p.catch(() => undefined);                                                                  // si falla lo sabrá quien la recoja; mientras, que no salte como error suelto
+    this.jobs.set(key, p);
+  }
+
+  take(key: string): Promise<T> { const p = this.jobs.get(key) ?? this.get(key); this.jobs.delete(key); return p; }
+
+  keep(keys: ReadonlySet<string>): void {
+    for (const [k, p] of [...this.jobs]) if (!keys.has(k)) { this.jobs.delete(k); void p.then(this.free, () => undefined); }
+  }
 }
 
 /**

@@ -84,8 +84,8 @@ export function makeRoofMaterial(ortho: THREE.Texture | null, dummy: THREE.Textu
           vec2 ouv = (vRXZ + vRoof.xy - uOB.xy) / uOB.zw;
           vec2 e2 = smoothstep(vec2(0.0), vec2(0.004), ouv) * smoothstep(vec2(0.0), vec2(0.004), 1.0 - ouv);
           float dd = length(vViewPosition), close = (1.0 - smoothstep(18.0, 75.0, dd)) * (1.0 - uLow);
-          vec3 oc = texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb;
-          if (close > 0.0) oc = mix(oc, textureLod(uOrtho, vec2(ouv.x, 1.0 - ouv.y), 3.2).rgb, 0.72 * close);   // de cerca la foto (0,5 m por píxel) es un borrón: queda su color medio y manda el detalle
+          vec3 oc = texture2D(uOrtho, ouv).rgb;
+          if (close > 0.0) oc = mix(oc, textureLod(uOrtho, ouv, 3.2).rgb, 0.72 * close);   // de cerca la foto (0,5 m por píxel) es un borrón: queda su color medio y manda el detalle
           float ol = dot(oc, vec3(0.299, 0.587, 0.114));
           oc *= mix(2.2, 1.0, smoothstep(0.01, 0.12, ol));                                   // las sombras de la foto son de otra hora: se aclaran para que no manden sobre las del juego
           vec3 base = mix(diffuseColor.rgb * (0.88 + 0.24 * vnR(vRXZ / 5.0)), oc, 0.92 * uHasO * e2.x * e2.y);

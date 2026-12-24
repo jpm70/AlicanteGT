@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -62,8 +62,9 @@ import { levelDecks, shiftDecks } from './decklevel';
 import { moveWalks, walkShifts } from './deckwalk';
 import { MARK_LIFT, SkidMarks, TyreSmoke } from './tyrefx';
 import { addSeams, SEAM_MESHES } from './seams';
-import { loadTiles, Slicer, tilesAround } from './streaming';
+import { Ahead, loadTiles, Slicer, tilesAround, type TileAt } from './streaming';
 import { DofPass } from './dof';
+import { loadPhoto, unpackPhoto } from './photo';
 import { ADD, mirrorAlpha, mirrorMaterial, ReflectPass, WET } from './wet';
 import { DayClock, daylight, HOUR, keyOffset, nearestMode, type Daylight, type RGB } from './daytime';
 import { drive, eye, FILTERS, fit, pan, settle, startCam, type PhotoCam, type PhotoFilter, type PhotoMove } from '../game/photo';
@@ -206,6 +207,9 @@ interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: T
 interface Chunk { mesh: THREE.Mesh; cx: number; cz: number; r: number; detail: boolean; /** Balcones: más lejos de su distancia ya se han encogido del todo. */ hung?: boolean }
 interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lampChunks?: { ims: THREE.InstancedMesh[]; cx: number; cz: number; r: number }[]; lod?: LodSet[]; geos?: THREE.BufferGeometry[]; detail?: THREE.Mesh; chunks?: Chunk[] }
 
+/** Los ficheros de una tesela, ya leídos: malla, datos, ortofoto y rótulos. */
+type TileFiles = [gltf: GLTF, data: Awaited<ReturnType<Response['json']>>, ortho: THREE.Texture | null, signs: THREE.Texture | null];
+
 /** Escena Three.js propia: mundo por teselas .glb de Alicante + coche + cámara + colisiones. Sin MapLibre. */
 export class WorldScene {
   readonly renderer: THREE.WebGLRenderer;
@@ -234,6 +238,11 @@ export class WorldScene {
   private tiles = new Map<string, LoadedTile>();
   private loading = new Set<string>();
   private lastTileKey = '';
+  private readonly photos = new Set<THREE.Texture>();  // las fotos aéreas que hay en la gráfica
+  /** La gráfica se ha reiniciado y ha perdido lo que tenía. Three vuelve a subir lo suyo, pero los reflejos del cielo hay que calcularlos y las fotos descomprimirlas otra vez. */
+  private readonly restored = () => { this.rebuildEnv(); for (const t of this.photos) void unpackPhoto(t); };
+  private wanted: TileAt[] = [];                      // las zonas de alrededor del coche, en el orden en que se cargan
+  private readonly ahead = new Ahead<TileFiles>((k) => this.fetchTile(k), ([, , ortho, signs]) => { ortho?.dispose(); signs?.dispose(); });
   private rain = new Rain();
   private readonly skids: SkidMarks;
   private readonly smoke: TyreSmoke;
@@ -331,6 +340,7 @@ export class WorldScene {
   ) {
     this.mode = mode; this.clock = new DayClock(mode); this.light = daylight(this.clock.hour);
     this.renderer = new THREE.WebGLRenderer({ antialias: !lowPower, powerPreference: 'high-performance' });
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.restored);
     this.renderer.setPixelRatio(lowPower ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     const tm = new URLSearchParams(window.location.search).get('tm');                                // ?tm=agx|neutral|aces: curva de tono (para comparar)
@@ -647,6 +657,7 @@ export class WorldScene {
     this.traffic.setBounds(manifest.tx[0] * TILE, manifest.tz[0] * TILE, (manifest.tx[1] + 1) * TILE, (manifest.tz[1] + 1) * TILE);
     this.carX = startX; this.carZ = startZ;
     onProgress?.('Cargando el barrio…');
+    this.wanted = tilesAround(startX, startZ, TILE);
     await this.ensureTile(Math.floor(startX / TILE), Math.floor(startZ / TILE));
     this.streamTiles(startX, startZ);
     const solo = !this.renderer.extensions.has('KHR_parallel_shader_compile');                               // Firefox no sabe compilar en segundo plano: el primer monumento o la primera lluvia darían un tirón, y se preparan ya
@@ -683,6 +694,23 @@ export class WorldScene {
     return out;
   }
 
+  /** Descarga y lee los ficheros de una zona. Sin su foto o sus rótulos sale igual, sin ellos. */
+  private fetchTile(key: string): Promise<TileFiles> {
+    const info = this.infos.get(key)!, file = `${this.base}world/tiles/${key}`, v = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
+    return Promise.all([
+      this.loader.loadAsync(`${file}.glb?v=${v}`),
+      fetch(`${file}.json?v=${v}`).then((r) => r.json()),
+      info.ortho > 0 ? loadPhoto(`${file}.jpg`).catch(() => null) : null,
+      (info.signs ?? 0) > 0 ? new THREE.TextureLoader().loadAsync(`${file}_signs.jpg`).catch(() => null) : null,
+    ]);
+  }
+
+  /** Mientras se prepara una zona, se va bajando la siguiente de la lista: con una conexión normal es lo que más tarda. */
+  private fetchNext() {
+    const next = this.wanted.map(([a, b]) => `${a}_${b}`).find((k) => this.infos.has(k) && !this.tiles.has(k) && !this.loading.has(k));
+    if (next && !this.gone) this.ahead.start(next);
+  }
+
   private async ensureTile(tx: number, tz: number): Promise<void> {
     const key = `${tx}_${tz}`;
     const info = this.infos.get(key);
@@ -693,12 +721,8 @@ export class WorldScene {
     }
     this.loading.add(key);
     try {
-      const [gltf, col, ortho, signTex] = await Promise.all([
-        this.loader.loadAsync(`${this.base}world/tiles/${key}.glb?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`),
-        fetch(`${this.base}world/tiles/${key}.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json()),
-        info.ortho > 0 ? new THREE.TextureLoader().loadAsync(`${this.base}world/tiles/${key}.jpg`).catch(() => null) : Promise.resolve(null),
-        (info.signs ?? 0) > 0 ? new THREE.TextureLoader().loadAsync(`${this.base}world/tiles/${key}_signs.jpg`).catch(() => null) : Promise.resolve(null),
-      ]);
+      const [gltf, col, ortho, signTex] = await this.ahead.take(key);
+      this.fetchNext();
       if (this.tiles.has(key)) { ortho?.dispose(); signTex?.dispose(); return; }                 // otra carga ganó la carrera: no dejes las texturas sin liberar
       const tTile = this.prof ? performance.now() : 0;
       const lt: LoadedTile = { key, group: new THREE.Group(), textures: [], materials: [] };
@@ -709,22 +733,10 @@ export class WorldScene {
       }
       let orthoTex: THREE.Texture | null = null;
       if (ortho) {
-        const maxTex = this.renderer.capabilities.maxTextureSize;
-        const img = ortho.image as HTMLImageElement;
-        if (img.width > maxTex) {   // GPU con límite de textura bajo: se reduce al cargar
-          const k = maxTex / img.width;
-          const cv = document.createElement('canvas');
-          cv.width = Math.floor(img.width * k);
-          cv.height = Math.floor(img.height * k);
-          cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height);
-          ortho.image = cv as unknown as HTMLImageElement;
-          ortho.needsUpdate = true;
-        }
-        ortho.colorSpace = THREE.SRGBColorSpace;
         ortho.anisotropy = Math.min(this.hiEnd ? 16 : 8, this.renderer.capabilities.getMaxAnisotropy());
-        ortho.wrapS = ortho.wrapT = THREE.ClampToEdgeWrapping;
         orthoTex = ortho;
         lt.textures.push(ortho);
+        this.photos.add(ortho); ortho.addEventListener('dispose', () => this.photos.delete(ortho));
       }
       const orthoMix: Record<string, number> = { Ground: 0.92, Road: 0, Sidewalk: 0, Park: 0.8, Water: 0, Sand: 0 };   // agua y arena: color propio; la ortofoto solo aporta detalle (en su sombreado)
       let roadF: THREE.DataTexture | null = null, slopeT: THREE.DataTexture | null = null;
@@ -863,6 +875,7 @@ export class WorldScene {
       this.addTrees(lt, (col.trees ?? []) as TreeRec[]);
       this.addLamps(lt, (col.lamps ?? []) as [number, number, number, number?][]);
       await this.pause();
+      for (const t of lt.textures) { this.renderer.initTexture(t); await this.yieldIfLong(); }       // a la gráfica ya, de una en una y entre fotogramas; si no, irían todas en mitad del primero que las usa
       if (this.tiles.size > 0) { const fresh = this.unwarmed(lt.group); if (fresh.length) await this.warmUp(fresh); }   // lo que esta tesela estrena (arena, mosaico…) se compila antes de enseñarla; lo de la primera, en init
       const first = this.tiles.size === 0 && this.revealQueue.length === 0;                       // la primera tesela se muestra entera (se ve bajo la pantalla de carga); las demás, escalonadas
       const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' || n === 'Sand' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' || n === 'Stone' ? 1 : 2);
@@ -1208,7 +1221,9 @@ export class WorldScene {
     const key = `${tx}_${tz}`;
     if (key === this.lastTileKey) return;
     this.lastTileKey = key;
-    void loadTiles(tilesAround(x, z, TILE), (a, b) => this.ensureTile(a, b), () => key === this.lastTileKey && !this.gone, (a, b, err) => console.warn('[Alicante GT] tesela', a, b, err));
+    this.wanted = tilesAround(x, z, TILE);
+    this.ahead.keep(new Set(this.wanted.map(([a, b]) => `${a}_${b}`)));
+    void loadTiles(this.wanted, (a, b) => this.ensureTile(a, b), () => key === this.lastTileKey && !this.gone, (a, b, err) => console.warn('[Alicante GT] tesela', a, b, err));
     for (const k of [...this.tiles.keys()]) {
       const [a, b] = k.split('_').map(Number);
       if (Math.abs(a - tx) > 2 || Math.abs(b - tz) > 2) this.unloadTile(k);
@@ -1274,7 +1289,7 @@ export class WorldScene {
           vec2 ouv = (vOXZ - uOB.xy) / uOB.zw;
           bool seam = max(abs(ouv.x - 0.5), abs(ouv.y - 0.5)) > 0.499965;                                 // el faldón de las uniones (seams.ts): se pinta como el suelo del que cuelga
           if (uOMix > 0.0 && ouv.x > -0.0002 && ouv.x < 1.0002 && ouv.y > -0.0002 && ouv.y < 1.0002) ${land ? GROUND_COLOR : `{
-            vec3 oc = texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb;
+            vec3 oc = texture2D(uOrtho, ouv).rgb;
             ${name === 'Ground' ? `oc = mix(oc, oc * vec3(0.88, 0.8, 0.68), smoothstep(0.4, 0.8, dot(oc, vec3(0.299, 0.587, 0.114))));   // caliza y tierra desnuda (laderas del Benacantil y del Tossal, solares): con sol y bruma salían blanco azulado, como nieve` : ''}
             diffuseColor.rgb = mix(diffuseColor.rgb, oc, uOMix);
           }`}
@@ -1288,7 +1303,7 @@ export class WorldScene {
             float dS = vtxA * 60.0;
             vec3 base = vColor.rgb;
             if (uHasO > 0.5 && ouv.x > 0.0 && ouv.x < 1.0 && ouv.y > 0.0 && ouv.y < 1.0) {               // de la ortofoto solo las manchas del fondo (praderas de posidonia), no sus olas congeladas
-              float ol = dot(texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb, vec3(0.299, 0.587, 0.114));
+              float ol = dot(texture2D(uOrtho, ouv).rgb, vec3(0.299, 0.587, 0.114));
               base *= mix(1.0, clamp(0.45 + ol * 2.6, 0.62, 1.2), 0.4);
             }
             float n1 = vn(vOXZ * 0.3 + vec2(uTime * 0.04, 0.0)), n2 = vn(vOXZ * 1.6 - vec2(0.0, uTime * 0.11));
@@ -1304,7 +1319,7 @@ export class WorldScene {
             float dW = vtxA * 25.0;
             vec3 sand = vColor.rgb;
             if (uHasO > 0.5 && ouv.x > 0.0 && ouv.x < 1.0 && ouv.y > 0.0 && ouv.y < 1.0) {               // la ortofoto aporta pisadas y manchas, pero sin las sombrillas negras
-              float ol = dot(texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb, vec3(0.299, 0.587, 0.114));
+              float ol = dot(texture2D(uOrtho, ouv).rgb, vec3(0.299, 0.587, 0.114));
               sand *= mix(1.0, clamp(ol / 0.42, 0.86, 1.1), 0.55);
             }
             float dd = length(vViewPosition), nf = 1.0 - smoothstep(25.0, 90.0, dd);
@@ -1966,8 +1981,13 @@ export class WorldScene {
     this.camSnap = true;
   }
 
-  /** True mientras se cargan teselas (la salida espera a que el mundo esté dibujado). */
+  /** True mientras se cargan teselas. */
   isStreaming(): boolean { return this.loading.size > 0; }
+
+  /** ¿Está ya la ciudad a menos de `reach` metros de ese punto? La salida espera a eso, que es lo que se ve desde ella; las zonas de más allá siguen llegando mientras tanto. */
+  isReady(x: number, z: number, reach: number): boolean {
+    return tilesAround(x, z, TILE, reach).every(([a, b]) => !this.infos.has(`${a}_${b}`) || this.tiles.has(`${a}_${b}`));
+  }
 
   /** Nombre de la tarjeta gráfica que usa el navegador (WEBGL_debug_renderer_info) y versión de WebGL, para saber si es la integrada, la dedicada o por software. */
   gpuName(): string {
@@ -2224,7 +2244,7 @@ export class WorldScene {
   // Subida escalonada de las teselas nuevas a la GPU: sus mallas se muestran de pocas en pocas por fotograma (la primera vez que se dibuja cada una, el navegador sube sus vértices y texturas).
   private revealQueue: { o: THREE.Object3D; key: string; tris: number }[] = [];
   private revealStep() {
-    let budget = this.quality >= 3 ? 70000 : 180000;                                             // en equipos justos (calidad baja) se sube menos por fotograma: menos picos al cargar teselas
+    let budget = this.covered ? 900000 : this.quality >= 3 ? 70000 : 180000;                     // tras el menú los picos no se ven; en equipos justos (calidad baja) se sube menos por fotograma: menos picos al cargar teselas
     const q = this.revealQueue;
     // lo de las teselas que rodean al coche va primero: con la cola en orden de llegada, un atasco de teselas lejanas dejaba el suelo y los edificios de donde estás ocultos (todo el cielo azul)
     const ctx = Math.floor(this.carX / TILE), ctz = Math.floor(this.carZ / TILE);
@@ -2305,7 +2325,14 @@ export class WorldScene {
     this.smoke.update(dt, this.smokeLight);
   }
 
+  /** El menú tapa la ciudad entera: detrás se dibuja unas pocas veces por segundo, lo justo para ir subiendo a la gráfica lo que llega, y el resto del tiempo queda para cargar. */
+  covered = false;
+  private shownAt = 0;
+
   render(state: CarState, dt: number) {
+    const now = performance.now();
+    if (this.covered && this.drawnOnce && now - this.shownAt < 100) return;
+    this.shownAt = now;
     this.renderer.info.reset();
     this.revealStep();
     this.tickDay(dt);
@@ -2614,9 +2641,11 @@ export class WorldScene {
   private gone = false;
   dispose() {
     this.gone = true;
+    this.ahead.keep(new Set());
     for (const k of [...this.tiles.keys()]) this.unloadTile(k);                          // libera geometrías, texturas y buffers de todas las teselas
     this.setDestination(null);
     this.ro.disconnect();
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.restored);
     this.rig.dispose();
     this.skids.dispose(); this.smoke.dispose(); this.trees?.dispose();
     this.envTarget?.dispose();

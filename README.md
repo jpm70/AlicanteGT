@@ -85,7 +85,7 @@ En el móvil se pide girar el teléfono a horizontal y, si el navegador lo permi
 
 ## Cómo se genera el mundo
 
-El mundo no se descarga en tiempo de juego: se construye una vez con scripts de Python y se guarda en `public/world/`, dividido en **teselas de 1 km** (11 × 9, ~99 km² entre el Puerto, el Hospital, la Playa de San Juan y Muchavista; la parte de mar no genera tesela). El juego carga las 9 teselas cercanas al coche y descarga las lejanas.
+El mundo no se descarga en tiempo de juego: se construye una vez con scripts de Python y se guarda en `public/world/`, dividido en **teselas de 1 km** (11 × 9, ~99 km² entre el Puerto, el Hospital, la Playa de San Juan y Muchavista; la parte de mar no genera tesela). El juego carga las 9 teselas cercanas al coche, de la más próxima a la más lejana y bajando ya la siguiente mientras prepara una, y suelta las que quedan atrás. La salida solo espera a lo que se ve desde ella (500 m).
 
 ```bash
 pip install requests numpy shapely trimesh mapbox_earcut pyproj pygltflib pillow osmium
@@ -156,6 +156,7 @@ Parámetros de la URL (útiles para depurar o comparar):
     ├── components/             # HUD, cockpit, mapa y mandos táctiles (TouchControls)
     ├── world/
     │   ├── WorldScene.ts       # Escena Three.js: teselas, coche, cámara, luces, árboles
+    │   ├── streaming.ts · photo.ts   # carga de teselas: orden, descarga por adelantado y ortofotos descomprimidas en otro hilo
     │   ├── trees.ts · bigtrees.ts · treelod.ts   # árboles, monumentales y detalle árbol por árbol
     │   ├── facades.ts          # Atlas procedimental de fachadas y mosaico de la Explanada
     │   ├── fronts.ts · walls.ts · detail.ts   # Plantas bajas: qué hay en cada tramo, cómo se dibuja y qué sacan las tiendas a la acera
