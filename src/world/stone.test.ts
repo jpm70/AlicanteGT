@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { ASHLAR, CARVED, GRAIN, RUBBLE, stoneFaces } from './stone';
+import { ASHLAR, CARVED, floodOf, GRAIN, RUBBLE, stoneFaces } from './stone';
 
 const TOWN_HALL = 0xe3cfa6, RAMPART = 0xc9b089, GLASS = 0x33383d;
 const one = new THREE.Vector3(1, 1, 1), zero = new THREE.Vector3();
@@ -73,6 +73,13 @@ describe('piedra de los monumentos', () => {
     for (let i = 0; i < k.count; i++) kinds.add(k.getX(i));
     expect([...kinds].sort()).toEqual([CARVED, GRAIN].sort());
     expect(facing(s, 0, 1).flat().every((q) => q.kind === CARVED)).toBe(true);
+  });
+  test('de noche se iluminan los edificios emblemáticos, no los estadios ni la estación', async () => {
+    const STADIUM = 0xbab8b2;
+    expect([TOWN_HALL, RAMPART, 0xf3efe4 /* Casa Carbonell */, 0xc49a72 /* Mercado Central */].map(floodOf)).toEqual([1, 1, 1, 1]);
+    expect([STADIUM, 0xb3b0aa /* estación */, 0x4b3c33 /* El Corte Inglés */, GLASS].map(floodOf)).toEqual([0, 0, 0, 0]);
+    const s = (await stoneFaces(boxes([0, 5, 0, 20, 10, 8, 0, TOWN_HALL], [40, 5, 0, 20, 10, 8, 0, STADIUM]), one, zero, () => 0))!, c = s.attributes.color, p = s.attributes.position;
+    for (let i = 0; i < c.count; i++) expect(c.getW(i)).toBe(p.getX(i) < 20 ? 1 : 0);
   });
   test('las posiciones cuantizadas del fichero no se mueven ni un paso', async () => {
     const f = boxes([3, 5, 2, 20, 10, 0.4, 0.3, RAMPART]), P = f.attributes.position, raw = new Int16Array(P.count * 3);
