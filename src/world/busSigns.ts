@@ -56,6 +56,20 @@ export function buildSignCells(routes: BusRoute[]): { cells: CellSpec[]; cellOf:
   return { cells, cellOf };
 }
 
+const BACK = '#0a0703';
+let panels: Uint32Array[] | null = null;
+/** Panel de puntos entero, apagado y encendido. Se dibujan una vez y cada rótulo copia de uno u otro: punto a punto eran más de 300.000 círculos y la carga se paraba un cuarto de segundo. */
+function ledPanels(): Uint32Array[] {
+  return panels ??= ['#2a1b05', '#ffb21a'].map((color) => {
+    const cv = document.createElement('canvas'), c = cv.getContext('2d')!, px = CELL_W / DOT_W, py = CELL_H / DOT_H;
+    cv.width = CELL_W; cv.height = CELL_H;
+    c.fillStyle = BACK; c.fillRect(0, 0, CELL_W, CELL_H);
+    c.fillStyle = color;
+    for (let y = 0; y < DOT_H; y++) for (let x = 0; x < DOT_W; x++) { c.beginPath(); c.arc((x + 0.5) * px, (y + 0.5) * py, Math.min(px, py) * 0.38, 0, Math.PI * 2); c.fill(); }
+    return new Uint32Array(c.getImageData(0, 0, CELL_W, CELL_H).data.buffer);
+  });
+}
+
 /** Atlas: rótulos LED ámbar (matriz de puntos), matrículas, logotipo SubÚs, símbolo de accesibilidad y estrella; COLS columnas.
  *  Lo que no es LED se dibuja en la franja central de la celda (u de 0,25 a 0,75 o, los cuadrados, de 0,4375 a 0,5625). */
 export function createSignAtlas(cells: CellSpec[]): { texture: THREE.CanvasTexture; rows: number } {
@@ -63,11 +77,11 @@ export function createSignAtlas(cells: CellSpec[]): { texture: THREE.CanvasTextu
   const cv = document.createElement('canvas');
   cv.width = CELL_W * COLS; cv.height = CELL_H * rows;
   const c = cv.getContext('2d')!;
-  c.fillStyle = '#0a0703'; c.fillRect(0, 0, cv.width, cv.height);
+  c.fillStyle = BACK; c.fillRect(0, 0, cv.width, cv.height);
   const mini = document.createElement('canvas');
   mini.width = DOT_W; mini.height = DOT_H;
   const m = mini.getContext('2d', { willReadFrequently: true })!;
-  const px = CELL_W / DOT_W, py = CELL_H / DOT_H;
+  const img = c.createImageData(CELL_W, CELL_H), out = new Uint32Array(img.data.buffer);
 
   const led = (txt: string, ox: number, oy: number) => {
     m.clearRect(0, 0, DOT_W, DOT_H);
@@ -80,13 +94,12 @@ export function createSignAtlas(cells: CellSpec[]): { texture: THREE.CanvasTextu
     m.fillText(txt, 0, 0);
     m.restore();
     const data = m.getImageData(0, 0, DOT_W, DOT_H).data;
-    for (let y = 0; y < DOT_H; y++) for (let x = 0; x < DOT_W; x++) {
-      const a = data[(y * DOT_W + x) * 4 + 3] / 255;
-      c.fillStyle = a > 0.45 ? '#ffb21a' : '#2a1b05';                   // punto encendido / apagado
-      c.beginPath();
-      c.arc(ox + (x + 0.5) * px, oy + (y + 0.5) * py, Math.min(px, py) * 0.38, 0, Math.PI * 2);
-      c.fill();
+    const [off, on] = ledPanels();
+    for (let y = 0, k = 0; y < CELL_H; y++) for (let x = 0; x < CELL_W; x++, k++) {
+      const dot = Math.floor(((y + 0.5) * DOT_H) / CELL_H) * DOT_W + Math.floor(((x + 0.5) * DOT_W) / CELL_W);
+      out[k] = (data[dot * 4 + 3] > 0.45 * 255 ? on : off)[k];           // punto encendido / apagado
     }
+    c.putImageData(img, ox, oy);
   };
   const roundRect = (x: number, y: number, w: number, h: number, r: number) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
 
