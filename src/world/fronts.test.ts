@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { awningGeometry, bayTexture, BALCONY, BAND_H, BAY, CIVIC, COMMON, coverOf, FLOOR, GLASS_DOOR, glassTop, glowGeometry, layFronts, moveSigns, Near, PER_ROW, PLAIN, readSigns, roomOf, ROOMS, SHOP, SHUT, TEXELS, VACANT, WALK, type Fronts, type ShopSign, type StreetInfo } from './fronts';
+import { awningGeometry, bayTexture, BALCONY, BAND_H, BAY, CIVIC, COMMON, coverOf, FLOOR, GLASS_DOOR, glassTop, glowGeometry, layFronts, moveSigns, Near, PER_ROW, PLAIN, readSigns, roomOf, ROOMS, SHOP, SHUT, SINK, TEXELS, VACANT, WALK, type Fronts, type ShopSign, type StreetInfo } from './fronts';
 import names from './shopnames.json';
 
 describe('buscador de puntos', () => {
@@ -43,6 +43,10 @@ const facade = (g: THREE.BufferGeometry, f: Fronts, v: number) => { const a = g.
 /** Primer vértice de la cara que mira hacia +z en z = 0. */
 const south = (g: THREE.BufferGeometry) => { const p = g.attributes.position; for (let i = 0; i < p.count; i += 4) if (Math.abs(p.getZ(i)) < 1e-3 && Math.abs(p.getZ(i + 1)) < 1e-3) return i; return -1; };
 const isShop = (b: Tramo) => b.kind >= SHOP && b.kind <= VACANT;
+
+/** Paredes sueltas que miran hacia +z: de x0 a x1, a la altura y1, con su estilo y su primer vértice. */
+const wall = (x0: number, x1: number, z: number, y1: number, u: number, o: number) => ({ p: [x0, -0.4, z, x1, -0.4, z, x1, y1, z, x0, y1, z], t: [u, -0.4 / FLOOR, u + (x1 - x0) / BAY, -0.4 / FLOOR, u + (x1 - x0) / BAY, y1 / FLOOR, u, y1 / FLOOR], i: [o, o + 1, o + 2, o, o + 2, o + 3] });
+const build = (l: ReturnType<typeof wall>[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(l.flatMap((w) => w.p)), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(l.flatMap((w) => w.t)), 2)); g.setIndex(l.flatMap((w) => w.i)); return g; };
 
 describe('plantas bajas', () => {
   test('cada fachada queda en tramos enteros de esquina a esquina, y la altura de las plantas no cambia', async () => {
@@ -150,8 +154,6 @@ describe('comercios reales', () => {
     expect(f.count).toBe(COMMON); expect(f.moves.length + f.awnings.length + f.glows.length).toBe(0);
   });
   test('una pared casi pegada detrás de otra no se dibuja, y el local y el rótulo van en la que se ve', async () => {
-    const wall = (x0: number, x1: number, z: number, y1: number, u: number, o: number) => ({ p: [x0, -0.4, z, x1, -0.4, z, x1, y1, z, x0, y1, z], t: [u, -0.4 / FLOOR, u + (x1 - x0) / BAY, -0.4 / FLOOR, u + (x1 - x0) / BAY, y1 / FLOOR, u, y1 / FLOOR], i: [o, o + 1, o + 2, o, o + 2, o + 3] });
-    const build = (l: ReturnType<typeof wall>[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(l.flatMap((w) => w.p)), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(l.flatMap((w) => w.t)), 2)); g.setIndex(l.flatMap((w) => w.i)); return g; };
     const list = [sign(10, 0.14, 'oficina')], g = build([wall(6, 22, -0.08, 15.5, 1000, 0), wall(0, 48, 0, 15.5, 3000, 4), wall(30, 40, -0.1, 18.6, 5000, 8), wall(0, 30, -3, 15.5, 7000, 12)]);
     const f = await layFronts(g, unit, zero, info({ signs: list })), i = [...g.index!.array];
     expect(f.hidden).toBe(2); expect(new Set(i.slice(0, 6)).size).toBe(1); expect(i.slice(6)).toEqual([4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15]);      // la más alta asoma por arriba y la que está a 3 m se ve: se quedan
@@ -160,6 +162,18 @@ describe('comercios reales', () => {
     const cross = build([wall(4, 26, 0, 12, 1000, 0), wall(0, 40, 0, 12, 2000, 4)]), P = cross.attributes.position; for (const v of [0, 3]) P.setZ(v, -0.04); for (const v of [1, 2]) P.setZ(v, 0.03);
     expect((await layFronts(cross, unit, zero, info())).hidden).toBe(2); expect(new Set([...cross.index!.array].slice(0, 6)).size).toBe(1);      // en aspa: se queda la larga
     const twin = await layFronts(build([wall(0, 20, 0, 12, 1000, 0), wall(0, 20, 0, 12, 2000, 4)]), unit, zero, info()); expect(twin.hidden).toBe(2);      // dos iguales: queda una
+  });
+  test('dos paredes que se pisan no compiten: una se da por hundida, siempre la misma, y ninguna se mueve de su sitio', async () => {
+    const sink = (g: THREE.BufferGeometry, face: number) => Math.hypot(g.attributes.aSink.getX(face * 4), g.attributes.aSink.getY(face * 4)) * SINK;
+    const lay = async (l: ReturnType<typeof wall>[], bend: [number, number][] = []) => { const g = build(l), p = g.attributes.position; for (const [v, z] of bend) p.setZ(v, z); const at = [...p.array], f = await layFronts(g, unit, zero, info()); expect([...p.array]).toEqual(at); expect(f.hidden).toBe(0); return { g, f }; };
+    const tower = await lay([wall(0, 30, 0, 3.1, 1000, 0), wall(5, 20, 0, 24.8, 2000, 4)]);                          // torre y zócalo en el mismo plano: manda el largo, que es el que tiene los locales
+    expect(tower.f.sunk).toBe(1); expect(sink(tower.g, 0)).toBe(0); expect(sink(tower.g, 1)).toBeCloseTo(0.04, 3); expect(tower.g.attributes.aSink.getY(4)).toBeGreaterThan(0);
+    const cross = await lay([wall(0, 20, 0, 12, 1000, 0), wall(5, 40, 0, 9, 2000, 4)], [[0, -0.05], [3, -0.05], [1, 0.02], [2, 0.02]]);      // en aspa: se hunde la que iba detrás en casi todo, hasta quedar 4 cm por detrás también donde asomaba
+    expect(cross.f.sunk).toBe(1); expect(sink(cross.g, 0)).toBeCloseTo(0.06, 3);
+    const pile = await lay([wall(0, 30, 0, 3.1, 1000, 0), wall(4, 24, 0.005, 6.2, 2000, 4), wall(6, 18, 0, 24.8, 3000, 8)]);      // tres capas: cada una detrás de la que ya tenía delante
+    expect(sink(pile.g, 1)).toBe(0); expect(sink(pile.g, 0)).toBeCloseTo(0.035, 3); expect(sink(pile.g, 2)).toBeCloseTo(sink(pile.g, 0) + 0.04, 3);
+    const far = await lay([wall(0, 30, 0, 3.1, 1000, 0), wall(5, 20, -0.03, 24.8, 2000, 4)]); expect(far.f.sunk).toBe(0);      // a tres centímetros ya no parpadean
+    const wide = await lay([wall(0, 20, 0, 12, 1000, 0), wall(5, 40, 0, 9, 2000, 4)], [[0, -1], [3, -1], [1, 0.6], [2, 0.6]]); expect(wide.f.sunk).toBe(0);      // dos que se cruzan de verdad se quedan como están
   });
   test('el vinilo de la cristalera sigue a su rótulo', () => {
     const g = signs([{ x: 10, z: 0.14, cell: 1, w: 4, y: 4 }, { x: 10, z: 0.05, cell: 2, w: 3, y: 1.6 }], 2), list = readSigns(g, unit, zero, 'll');

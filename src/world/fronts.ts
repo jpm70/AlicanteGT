@@ -30,6 +30,9 @@ const MIN_RUN = 1.9;
 /** Lo que levanta la acera sobre el terreno, y lo que baja la fachada por debajo del terreno. */
 export const WALK = 0.12;
 const SUNK = 0.4;
+/** Paredes que se pisan: con menos de TIE metros entre ellas parpadean; la que pierde se da por hundida hasta quedar GAP metros detrás, y nunca más de SINK. */
+const TIE = 0.02, GAP = 0.04;
+export const SINK = 0.25;
 /** Alto del rótulo de un local. (Los reales llevan además un marco de 11 cm.) */
 export const BAND_H = 0.56;
 /** Alto del cristal de un local cuya acera queda `drop` metros por debajo de la planta baja del edificio: en cuesta sobra pared y el escaparate crece algo. Lo mismo calcula walls.ts. */
@@ -84,7 +87,7 @@ export interface Awning extends Front { y: number; colors: [number, number]; lit
 export interface Glow extends Front { power: number; warm: boolean }
 /** Sitio nuevo de un rótulo real: su centro, hacia dónde miraba y mira (la fachada puede no ser recta) y cuánto se encoge para no salirse de su local. */
 export interface SignMove { sign: number; x: number; y: number; z: number; from: [number, number]; to: [number, number]; size: number }
-export interface Fronts { bays: Uint8Array; rows: number; count: number; awnings: Awning[]; glows: Glow[]; moves: SignMove[]; runs: number; /** Triángulos de paredes tapadas por otra, que ya no se dibujan. */ hidden: number; balconies: Balconies }
+export interface Fronts { bays: Uint8Array; rows: number; count: number; awnings: Awning[]; glows: Glow[]; moves: SignMove[]; runs: number; /** Triángulos de paredes tapadas por otra, que ya no se dibujan. */ hidden: number; /** Caras hundidas para que no parpadeen con otra (atributo aSink). */ sunk: number; balconies: Balconies }
 export interface StreetInfo {
   /** ¿Es calle, acera o plaza ese punto? */
   street(x: number, z: number): boolean;
@@ -285,7 +288,7 @@ function asIs(geo: THREE.BufferGeometry): Fronts {
   commonBays(bays);
   for (let i = 0; i < uv.count; i++) { const st = Math.floor(uv.getX(i) / 1000 + 1e-4); uv.setX(i, uv.getX(i) - st * 1000); a.set([0, pack(st, false, 2047), BAY * 1000, Math.max(0, Math.min(65535, (uv.getY(i) * FLOOR + 2) * 100))], i * 4); }
   uv.needsUpdate = true; geo.setAttribute('aBay', new THREE.BufferAttribute(a, 4));
-  return { bays, rows: bays.length / ROW_BYTES, count: COMMON, awnings: [], glows: [], moves: [], runs: 0, hidden: 0, balconies: { at: [], look: [] } };
+  return { bays, rows: bays.length / ROW_BYTES, count: COMMON, awnings: [], glows: [], moves: [], runs: 0, hidden: 0, sunk: 0, balconies: { at: [], look: [] } };
 }
 
 /**
@@ -336,14 +339,14 @@ export async function layFronts(geo: THREE.BufferGeometry, scale: Vec, offset: V
     if (i % 4096 === 4095) await pause();
     for (let k = 0, n = Math.ceil(L[i] / 2); k < n; k++) { const t = (k + 0.5) / n; skins.push(X[i * 2] + (X[i * 2 + 1] - X[i * 2]) * t, Z[i * 2] + (Z[i * 2 + 1] - Z[i * 2]) * t); own.push(i); }
   }
-  const skin = new Near(skins);
+  const skin = new Near(skins), sink = new Float32Array(f);                                                         // sink: metros que se da por hundida cada cara
   /** ¿Tiene la cara i, en ese punto, otra casi pegada delante que mira al mismo lado y la tapa hasta la altura `hi`? Hay edificios del catastro que se pisan. */
   const behind = (i: number, x: number, z: number, hi: number, same = 0.004) => {
     let hit = false;
     skin.each(x, z, 1.4, (a) => {
       const j = own[a];
       if (hit || j === i || dead[j] || N[i * 2] * N[j * 2] + N[i * 2 + 1] * N[j * 2 + 1] < 0.985 || head0[j] < hi) return;
-      const ax = X[j * 2], az = Z[j * 2], out = (ax - x) * N[j * 2] + (az - z) * N[j * 2 + 1];
+      const ax = X[j * 2], az = Z[j * 2], out = (ax - x) * N[j * 2] + (az - z) * N[j * 2 + 1] + sink[i] - sink[j];
       if (out < -same || out > 0.3 || (out <= same && (L[j] < L[i] - 0.01 || (L[j] <= L[i] + 0.01 && j > i)))) return;      // en el mismo plano manda la más larga
       const t = ((x - ax) * (X[j * 2 + 1] - ax) + (z - az) * (Z[j * 2 + 1] - az)) / (L[j] * L[j]);
       hit = t >= 0 && t <= 1 && (base0[j] <= base0[i] + 0.05 || base0[j] <= info.ground(x, z) + 0.1);
@@ -360,6 +363,33 @@ export async function layFronts(geo: THREE.BufferGeometry, scale: Vec, offset: V
   let hidden = 0;
   for (let t = 0; t < ia.length; t += 3) if (dead[face[ia[t]]]) { ia[t + 1] = ia[t + 2] = ia[t]; hidden++; }
   if (hidden) idx.needsUpdate = true;
+  const pairs: number[] = [], gaps: number[] = [], seen = new Int32Array(f).fill(-1);                               // parejas que se pisan sin taparse del todo (torre y zócalo, medianeras mal cortadas, dos en aspa): cuánto sobresale la primera de la segunda en cada extremo de lo que comparten
+  for (let i = 0; i < f; i++) {
+    if (i % 1024 === 1023) await pause();
+    if (dead[i] || L[i] < 0.3) continue;
+    const ax = X[i * 2], az = Z[i * 2], ux = (X[i * 2 + 1] - ax) / L[i], uz = (Z[i * 2 + 1] - az) / L[i];
+    for (let k = 0, n = Math.ceil(L[i] / 2); k < n; k++) skin.each(ax + (ux * L[i] * (k + 0.5)) / n, az + (uz * L[i] * (k + 0.5)) / n, 2.1, (a) => {
+      const j = own[a];
+      if (j <= i || seen[j] === i) return;
+      seen[j] = i;
+      const nx = N[j * 2], nz = N[j * 2 + 1], bx = X[j * 2], bz = Z[j * 2];
+      if (dead[j] || L[j] < 0.3 || N[i * 2] * nx + N[i * 2 + 1] * nz < 0.985 || Math.min(head0[i], head0[j]) - Math.max(base0[i], base0[j]) < 0.1) return;
+      const s = (bx - ax) * ux + (bz - az) * uz, e = (X[j * 2 + 1] - ax) * ux + (Z[j * 2 + 1] - az) * uz, from = Math.max(0, Math.min(s, e)), to = Math.min(L[i], Math.max(s, e));
+      const g = (ax + ux * from - bx) * nx + (az + uz * from - bz) * nz, h = (ax + ux * to - bx) * nx + (az + uz * to - bz) * nz;
+      if (to - from > 0.1 && (g * h < 0 || Math.min(Math.abs(g), Math.abs(h)) < SINK)) { pairs.push(i, j); gaps.push(g, h); }
+    });
+  }
+  for (let again = true, n = 0; again && n < 12; n++) {                                                             // gana la que ya estaba delante o, en el mismo plano, la más larga; hundir una puede hacerla chocar con la siguiente: se repasa hasta que todas quedan en su sitio
+    again = false;
+    for (let k = 0; k < pairs.length; k += 2) {
+      const i = pairs[k], j = pairs[k + 1], mid = (gaps[k] + gaps[k + 1]) / 2, d = sink[j] - sink[i], g = gaps[k] + d, h = gaps[k + 1] + d;
+      if ((g > TIE && h > TIE) || (g < -TIE && h < -TIE)) continue;
+      const first = Math.abs(mid) > 0.004 ? mid > 0 : L[i] >= L[j], loser = first ? j : i, to = sink[loser] + GAP + (first ? -Math.min(g, h) : Math.max(g, h));
+      if (to <= SINK) { sink[loser] = to; again = true; }                                                             // si haría falta más, son dos paredes que se cruzan de verdad
+    }
+  }
+  const aSink = new Int16Array(nV * 2); let sunk = 0;
+  for (let i = 0; i < f; i++) if (sink[i] > 0) { sunk++; for (let k = 0; k < 4; k++) { const v = C[i * 4 + k]; aSink[v * 2] = Math.round((N[i * 2] * sink[i] * 32767) / SINK); aSink[v * 2 + 1] = Math.round((N[i * 2 + 1] * sink[i] * 32767) / SINK); } }
   const block = Int32Array.from({ length: f }, (_, i) => i), root = (i: number) => { while (block[i] !== i) i = block[i] = block[block[i]]; return i; };      // edificios: caras unidas por las esquinas
   const next = new Int32Array(f).fill(-1), prev = new Int32Array(f).fill(-1);                                       // fachadas: caras seguidas que no llegan a doblar una esquina
   for (let i = 0; i < f; i++) {
@@ -491,8 +521,9 @@ export async function layFronts(geo: THREE.BufferGeometry, scale: Vec, offset: V
   }
   uv.needsUpdate = true;
   geo.setAttribute('aBay', new THREE.BufferAttribute(aBay, 4));
+  geo.setAttribute('aSink', new THREE.BufferAttribute(aSink, 2, true));                                             // siempre, aunque no haya ninguna: sin el atributo, la gráfica usaría el último valor suelto que le dieran
   const rows = Math.ceil(count / PER_ROW);
-  return { bays: bays.slice(0, rows * ROW_BYTES), rows, count, awnings, glows, moves, runs, hidden, balconies };
+  return { bays: bays.slice(0, rows * ROW_BYTES), rows, count, awnings, glows, moves, runs, hidden, sunk, balconies };
 }
 
 /** Textura con las fichas de una tesela. */
