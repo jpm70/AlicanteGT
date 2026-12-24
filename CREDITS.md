@@ -40,3 +40,6 @@ Se han reducido a 512 px y apilado en `public/world/wall/albedo.webp` (color + r
 | 1 | [Plaster 001](https://ambientcg.com/view?id=Plaster001) | enlucido rugoso (casco antiguo) y manchas de envejecimiento |
 | 2 | [Bricks 105](https://ambientcg.com/view?id=Bricks105) | ladrillo caravista (bloques de los años 60-70) |
 | 3 | [Concrete 034](https://ambientcg.com/view?id=Concrete034) | hormigón (edificios modernos) |
+
+## Hojas y cortezas (activas por defecto; `?arboles=0` las quita)
+Propias: las dibuja por programa `tools/make_leaf_textures.py`, sin fotos ni material de terceros. Las medidas de los árboles monumentales son las del Catálogo de Árboles Monumentales recogidas en OpenStreetMap (ODbL).
