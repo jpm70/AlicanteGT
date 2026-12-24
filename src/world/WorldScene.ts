@@ -624,6 +624,8 @@ export class WorldScene {
 
   /** Carga el manifiesto y el relieve global, y deja lista la tesela donde está el coche. */
   async init(base: string, startX: number, startZ: number, onProgress?: (t: string) => void): Promise<void> {
+    // lo que ya hay (coche, tráfico, gente, cielo…) se va compilando fuera de este hilo mientras llega el mapa. Un instante después, con el ambiente ya puesto: las luces de las farolas cambian todos los programas
+    setTimeout(() => { if (!this.gone) void this.warmUp([this.scene], 30000); });
     this.base = base;
     this.loadWallTextures(base);
     onProgress?.('Descargando el mapa de Alicante…');
@@ -762,6 +764,7 @@ export class WorldScene {
           extra.push(rampFaces(ramps, kerbs), await pitFaces((col.trees ?? []) as TreeRec[], roadF.image.data as Uint8Array, ramps, sheet(['Sidewalk', 'Mosaic', 'Paseo']), x0, z0, pause));
         }
       }
+      const ahead = !this.drawing;                     // la primera, tapada por la carga: cada material se va compilando mientras se prepara el resto
       for (const m of meshes) {                        // la tesela se procesa por mallas y troceada en el tiempo: ningún tramo bloquea el hilo más de unos milisegundos
         const n = m.name;
         if (n === 'Detail') { lt.detail = m; hideShopGlass(m.geometry, m.getWorldScale(new THREE.Vector3()).y); }   // sin el cristal opaco que tapaba los escaparates (teselas generadas antes del arreglo del generador)
@@ -821,6 +824,7 @@ export class WorldScene {
             metalness: n === 'Water' ? 0.25 : 0,
           });
         }
+        if (ahead) void this.warmUp([m], 30000);
         await this.chunkMesh(m, lt, info.tx * TILE, info.tz * TILE);
         await this.yieldIfLong();
       }
