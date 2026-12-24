@@ -1,0 +1,51 @@
+/** Carga del mundo por zonas (teselas): reparto del trabajo en tramos cortos y orden en que se piden. */
+
+/**
+ * Reparte un trabajo largo en tramos: `rest()` cede el hilo al navegador si se llevan más de `max` ms seguidos. La usan varias cargas a la vez y cada una espera su propio aviso:
+ * con uno común, la segunda le quitaba el suyo a la primera, que se quedaba esperando para siempre (una zona de la ciudad que no aparecía, y las siguientes detrás de ella).
+ */
+export class Slicer {
+  private start = 0;
+  private readonly waiting: (() => void)[] = [];
+  private channel: MessageChannel | null = null;
+  constructor(private readonly max = 5) {}
+
+  /** Empieza un tramo. */
+  begin() { this.start = performance.now(); }
+
+  async rest(): Promise<void> {
+    if (performance.now() - this.start <= this.max) return;
+    const ch = this.channel ??= this.open();
+    await new Promise<void>((r) => { this.waiting.push(r); ch.port2.postMessage(0); });      // cede el hilo sin esperar al siguiente fotograma: el navegador puede pintar entre tramos
+    this.start = performance.now();
+  }
+
+  private open(): MessageChannel { const c = new MessageChannel(); c.port1.onmessage = () => this.waiting.shift()?.(); return c; }
+}
+
+export type TileAt = [tx: number, tz: number];
+
+/** La tesela del punto (x, z) y las ocho de alrededor, de la más cercana a la más lejana: primero la que se va a pisar antes. */
+export function tilesAround(x: number, z: number, size: number): TileAt[] {
+  const tx = Math.floor(x / size), tz = Math.floor(z / size), out: { t: TileAt; d: number }[] = [];
+  const gap = (v: number, i: number) => Math.max(0, i * size - v, v - (i + 1) * size);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) out.push({ t: [tx + dx, tz + dz], d: Math.hypot(gap(x, tx + dx), gap(z, tz + dz)) });
+  return out.sort((a, b) => a.d - b.d).map((o) => o.t);
+}
+
+/**
+ * Carga esas teselas en orden. Lo deja en cuanto `current()` dice que ya manda otra lista (el coche ha cambiado de zona), y las que fallan, por un corte de red, se vuelven a pedir
+ * con esperas cada vez más largas; antes quedaba el hueco hasta salir de allí y volver.
+ */
+export async function loadTiles(want: TileAt[], load: (tx: number, tz: number) => Promise<void>, current: () => boolean, failed: (tx: number, tz: number, err: unknown) => void,
+  wait: (ms: number) => Promise<unknown> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<void> {
+  for (let left = want, ms = 2000; left.length; ms = Math.min(30000, ms * 2)) {
+    const again: TileAt[] = [];
+    for (const [tx, tz] of left) {
+      if (!current()) return;
+      try { await load(tx, tz); } catch (err) { failed(tx, tz, err); again.push([tx, tz]); }
+    }
+    left = again;
+    if (left.length) await wait(ms);
+  }
+}
