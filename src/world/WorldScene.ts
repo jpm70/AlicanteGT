@@ -54,6 +54,7 @@ import { levelDecks, shiftDecks } from './decklevel';
 import { moveWalks, walkShifts } from './deckwalk';
 import { MARK_LIFT, SkidMarks, TyreSmoke } from './tyrefx';
 import { addSeams, SEAM_MESHES } from './seams';
+import { loadTiles, Slicer, tilesAround } from './streaming';
 import { DofPass } from './dof';
 import { ADD, mirrorAlpha, mirrorMaterial, ReflectPass, WET } from './wet';
 import { DayClock, daylight, HOUR, keyOffset, nearestMode, type Daylight, type RGB } from './daytime';
@@ -730,7 +731,7 @@ export class WorldScene {
       let roadF: THREE.DataTexture | null = null;
       const meshes: THREE.Mesh[] = [];
       gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
-      this.sliceStart = performance.now();
+      this.slices.begin();
       if (this.cutOn && this.allDecks) {                // las alturas igualadas de los puentes de doble calzada y los arreglos de deckfix.ts
         const lev = new Map(this.allDecks.filter((d) => d.o0).map((d) => [deckKey(d), d]));
         col.decks = ((col.decks ?? []) as DeckLine[]).map((d) => lev.get(deckKey(d)) ?? d);
@@ -916,16 +917,9 @@ export class WorldScene {
     await this.yieldIfLong();
   }
 
-  private sliceStart = 0;
+  private readonly slices = new Slicer();
   /** Cede el hilo al navegador si llevamos más de ~5 ms seguidos trabajando (evita tirones al cargar teselas). */
-  private yieldCh: MessageChannel | null = null;
-  private async yieldIfLong() {
-    if (performance.now() - this.sliceStart <= 5) return;
-    this.yieldCh ??= new MessageChannel();
-    const ch = this.yieldCh;
-    await new Promise<void>((r) => { ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });   // cede el hilo sin esperar al siguiente fotograma: el navegador puede pintar entre tramos
-    this.sliceStart = performance.now();
-  }
+  private yieldIfLong(): Promise<void> { return this.slices.rest(); }
 
   /** sRGB -> lineal sobre el array de colores (con tabla para bytes), en trozos con cesión de hilo. */
   private async srgbToLinearColors(ca: THREE.BufferAttribute | undefined) {
@@ -1155,14 +1149,7 @@ export class WorldScene {
     const key = `${tx}_${tz}`;
     if (key === this.lastTileKey) return;
     this.lastTileKey = key;
-    const want: [number, number][] = [];
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) want.push([tx + dx, tz + dz]);
-    want.sort((a, b) => Math.hypot(a[0] - tx, a[1] - tz) - Math.hypot(b[0] - tx, b[1] - tz));
-    (async () => {
-      for (const [a, b] of want) {
-        try { await this.ensureTile(a, b); } catch (err) { console.warn('[Alicante GT] tesela', a, b, err); }
-      }
-    })();
+    void loadTiles(tilesAround(x, z, TILE), (a, b) => this.ensureTile(a, b), () => key === this.lastTileKey && !this.gone, (a, b, err) => console.warn('[Alicante GT] tesela', a, b, err));
     for (const k of [...this.tiles.keys()]) {
       const [a, b] = k.split('_').map(Number);
       if (Math.abs(a - tx) > 2 || Math.abs(b - tz) > 2) this.unloadTile(k);
