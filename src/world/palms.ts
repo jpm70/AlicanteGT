@@ -198,21 +198,23 @@ function makeCrown(n: number, len: number, pairs: number, leafLen: number, riseB
 }
 
 /** Falda de hojas secas de la Washingtonia: tiras pajizas y pardas que cuelgan pegadas al tronco, en dos capas, con largos y colores irregulares. */
-function makeSkirt(): THREE.BufferGeometry {
+/** `far`: menos hojas y más anchas, de un solo triángulo. */
+function makeSkirt(far = false): THREE.BufferGeometry {
   const pos: number[] = [], col: number[] = [];
   const c1 = new THREE.Color(0x9a8450), c2 = new THREE.Color(0x6e5a34), c = new THREE.Color();
-  const N = 22;
+  const N = far ? 8 : 22;
   for (let layer = 0; layer < 2; layer++) {
     for (let k = 0; k < N; k++) {
       const a = (k / N) * Math.PI * 2 + layer * 0.14 + ((k * 37) % 7) * 0.012;
       const r0 = 0.4 + layer * 0.06, r1 = 0.62 + layer * 0.2 + ((k * 13) % 5) * 0.03;
       const top = 0.78, bot = -0.75 + (((k * 29) % 9) / 9) * 0.45 - layer * 0.12;
-      const w = 0.2 + 0.05 * ((k * 17) % 3);
+      const w = (far ? 0.32 : 0.2) + 0.05 * ((k * 17) % 3);
       const ux = -Math.sin(a), uz = Math.cos(a);
       const P = (r: number, y: number, side: number) => [Math.cos(a) * r + ux * side, y, Math.sin(a) * r + uz * side];
       const mid = P((r0 + r1) / 2, (top + bot) / 2, 0);
       const A = P(r0, top, -w), B = P(r0, top, w), T = P(r1, bot, 0);
       c.copy(c1).lerp(c2, ((k * 11 + layer * 5) % 10) / 10);
+      if (far) { pos.push(...A, ...B, ...T); col.push(c.r, c.g, c.b, c.r, c.g, c.b, c.r * 0.7, c.g * 0.7, c.b * 0.7); continue; }
       pos.push(...A, ...B, ...mid, ...A, ...mid, ...T, ...mid, ...B, ...T);
       const dark = c.clone().multiplyScalar(0.7);
       col.push(c.r, c.g, c.b, c.r, c.g, c.b, c.r * 0.9, c.g * 0.9, c.b * 0.9, c.r, c.g, c.b, c.r * 0.9, c.g * 0.9, c.b * 0.9, dark.r, dark.g, dark.b, c.r * 0.9, c.g * 0.9, c.b * 0.9, c.r, c.g, c.b, dark.r, dark.g, dark.b);
@@ -260,7 +262,7 @@ function trunkTexture(kind: 'phoenix' | 'wash'): THREE.CanvasTexture {
 
 export interface PalmAssets {
   phoenix: { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; trunkMat: THREE.Material; crownMat: THREE.Material; trunkLo: THREE.BufferGeometry; crownLo: THREE.BufferGeometry };
-  wash: { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; skirt: THREE.BufferGeometry; trunkMat: THREE.Material; crownMat: THREE.Material; skirtMat: THREE.Material; trunkLo: THREE.BufferGeometry; crownLo: THREE.BufferGeometry };
+  wash: { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; skirt: THREE.BufferGeometry; trunkMat: THREE.Material; crownMat: THREE.Material; skirtMat: THREE.Material; trunkLo: THREE.BufferGeometry; crownLo: THREE.BufferGeometry; skirtLo: THREE.BufferGeometry };
   bulbGeo: THREE.BufferGeometry;
   bulbLo: THREE.BufferGeometry;
 }
@@ -283,7 +285,7 @@ export function createPalmAssets(): PalmAssets {
       trunkMat: new THREE.MeshStandardMaterial({ map: mapP, roughness: 0.95 }), crownMat: leafMat(),
     },
     wash: {
-      trunk: trunkW, crown: makeFanCrown(24, 1.05, 1.15, 11, 6), skirt, trunkLo: new THREE.CylinderGeometry(0.14, 0.21, 1, 4, 1), crownLo: makeFanCrown(14, 1.05, 1.15, 6, 2, false),
+      trunk: trunkW, crown: makeFanCrown(24, 1.05, 1.15, 11, 6), skirt, trunkLo: new THREE.CylinderGeometry(0.14, 0.21, 1, 4, 1), crownLo: makeFanCrown(14, 1.05, 1.15, 6, 2, false), skirtLo: makeSkirt(true),
       trunkMat: new THREE.MeshStandardMaterial({ map: mapW, roughness: 0.95 }), crownMat: leafMat(),
       skirtMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
     },

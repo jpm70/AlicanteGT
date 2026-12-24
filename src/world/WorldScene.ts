@@ -24,6 +24,9 @@ import { Pedestrians } from './pedestrians';
 import { Cyclists } from './cyclists';
 import { Trams, type TramData } from './trams';
 import { createFoliageGeometry, createFoliageMaterial, createTrunkGeometry, SPECIES, type TreeSpecies } from './foliage';
+import { KEY, KINDS, Mesher, mulberry, Trees } from './trees';
+import { BIG, puffs, unitOf, wood, type Unit } from './bigtrees';
+import { TreeSplit } from './treelod';
 import { WIND } from './wind';
 
 /** Árbol de la tesela: [x, z, 0 hoja ancha | 1 palmera, y si es monumental: copa m, altura m, diámetro del tronco m, especie (MON_SPECIES)]. */
@@ -188,9 +191,9 @@ const CAM_HELI: Record<CameraPreset, { dist: number; height: number; look: numbe
 
 interface TileInfo { tx: number; tz: number; ortho: number; land: boolean; signs?: number }
 interface Manifest { tile: number; tx: [number, number]; tz: [number, number]; tiles: TileInfo[] }
-interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean; cx: number; cz: number; r: number }
+interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean; cx: number; cz: number; r: number; split?: TreeSplit }
 interface Chunk { mesh: THREE.Mesh; cx: number; cz: number; r: number; detail: boolean }
-interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lampChunks?: { ims: THREE.InstancedMesh[]; cx: number; cz: number; r: number }[]; lod?: LodSet[]; detail?: THREE.Mesh; chunks?: Chunk[] }
+interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lampChunks?: { ims: THREE.InstancedMesh[]; cx: number; cz: number; r: number }[]; lod?: LodSet[]; geos?: THREE.BufferGeometry[]; detail?: THREE.Mesh; chunks?: Chunk[] }
 
 /** Escena Three.js propia: mundo por teselas .glb de Alicante + coche + cámara + colisiones. Sin MapLibre. */
 export class WorldScene {
@@ -552,6 +555,7 @@ export class WorldScene {
     c.addPass(grade);
     c.addPass(new OutputPass());
     if (!msaa) c.addPass(new SMAAPass());
+    this.trees?.setSoft(msaa);
     aero.uniforms.uAo.value = this.aoPref === 1 ? 1 : 0;
     this.composer = c; this.gtao = gtao; this.bloom = bloom; this.grade = grade; this.aero = aero;
     this.applyFx();
@@ -624,6 +628,7 @@ export class WorldScene {
   /** Carga el manifiesto y el relieve global, y deja lista la tesela donde está el coche. */
   async init(base: string, startX: number, startZ: number, onProgress?: (t: string) => void): Promise<void> {
     this.base = base;
+    void this.trees?.load(base, typeof __BUILD__ === 'string' ? __BUILD__ : 'dev').catch((err) => console.warn('[Alicante GT] texturas de los árboles', err));
     this.loadWallTextures(base);
     onProgress?.('Descargando el mapa de Alicante…');
     const [manifest, dem, lean, allDecks] = await Promise.all([
@@ -1137,6 +1142,8 @@ export class WorldScene {
     });
     lt.textures.forEach((t) => t.dispose());
     lt.materials.forEach((m) => m.dispose());
+    lt.geos?.forEach((g) => g.dispose());
+    lt.lod?.forEach((L) => L.split?.dispose());
     this.collision?.removeTile(key);
     this.unregisterDecks(key);
     this.streets.delete(key);
@@ -1656,11 +1663,13 @@ export class WorldScene {
   }
 
   /** Árboles y palmeras instanciados (posiciones reales de OSM + arbolado de calle). */
+  private readonly trees = new URLSearchParams(window.location.search).get('arboles') !== '0' ? new Trees() : null;
   private leafMat: THREE.MeshStandardMaterial | null = null;
 
   private treeGeos = new Map<TreeSpecies, { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; trunkLo: THREE.BufferGeometry; crownLo: THREE.BufferGeometry }>();
   /** Geometrías (cerca y lejos) del tronco y la copa de cada especie: se crean una vez y se comparten entre teselas. */
   private treeGeo(sp: TreeSpecies) {
+    if (this.trees) return this.trees.geo(sp);
     let g = this.treeGeos.get(sp);
     if (!g) {
       const d = SPECIES[sp];
@@ -1669,7 +1678,8 @@ export class WorldScene {
     }
     return g;
   }
-  private leafMaterial(): THREE.MeshStandardMaterial { return (this.leafMat ??= createFoliageMaterial()); }
+  private leafMaterial(): THREE.MeshStandardMaterial { return this.trees?.leafMat ?? (this.leafMat ??= createFoliageMaterial()); }
+  private treeDef(sp: TreeSpecies) { return this.trees ? KINDS[sp] : SPECIES[sp]; }
 
   /** Reparte los árboles de la tesela en una rejilla 3×3 (~333 m) y crea mallas instanciadas por trozo: así se descartan por cámara y por distancia y cada trozo elige su nivel de detalle. */
   private addTrees(lt: LoadedTile, trees: TreeRec[]) {
@@ -1679,6 +1689,10 @@ export class WorldScene {
     const cl = (v: number) => (v < 0 ? 0 : v >= NC ? NC - 1 : v);
     for (const t of trees) groups[cl(Math.floor((t[1] - z0) / SZ)) * NC + cl(Math.floor((t[0] - x0) / SZ))].push(t);
     groups.forEach((g, k) => { if (g.length) this.addTreesGroup(lt, g, x0 + ((k % NC) + 0.5) * SZ, z0 + (Math.floor(k / NC) + 0.5) * SZ, SZ * 0.72); });
+    for (const L of lt.lod ?? []) if (L.ims[0].count && !L.ims[0].userData.whole) {
+      L.split = new TreeSplit(lt.group, L.ims, L.hi, L.lo);
+      if (L.ims.length > 2) L.split.full[1].userData.cs = true;                         // hojas de las palmeras: dan sombra las cercanas (antes, solo el tronco)
+    }
     this.cullInstances(lt.group);
   }
 
@@ -1703,7 +1717,7 @@ export class WorldScene {
    */
   private addMonumental(lt: LoadedTile, list: TreeRec[], ms: MonSpecies, mk: (g: THREE.BufferGeometry, m: THREE.Material, n: number, sh?: boolean) => THREE.InstancedMesh,
     trunkMat: THREE.Material, leafMat: THREE.Material, cx: number, cz: number, r: number) {
-    const def = SPECIES[ms.sp], geo = this.treeGeo(ms.sp);
+    const def = this.treeDef(ms.sp), geo = this.treeGeo(ms.sp);
     let cb = this.crownBox.get(ms.sp);
     if (!cb) {
       geo.crown.computeBoundingBox();
@@ -1761,12 +1775,38 @@ export class WorldScene {
         ctint.push(0.9 + ((j * 0.41 + seed) % 1) * 0.2);
       });
     }
-    const bt = mk(geo.trunk, trunkMat, trunks.length, true), bc = mk(geo.crown, leafMat, crowns.length, true);
+    const bt = mk(geo.trunk, trunkMat, trunks.length, true); bt.receiveShadow = !!this.trees;
+    const bc = mk(geo.crown, leafMat, crowns.length, true);
     (lt.lod ??= []).push({ ims: [bt, bc], hi: [geo.trunk, geo.crown], lo: [geo.trunkLo, geo.crownLo], near: true, cx, cz, r });
     const tc = new THREE.Color();
     trunks.forEach((mt, i) => { bt.setMatrixAt(i, mt); bt.setColorAt(i, tc.setHex(def.trunk.color).multiplyScalar(0.95)); });
     crowns.forEach((mc, i) => { bc.setMatrixAt(i, mc); const t = ctint[i]; bc.setColorAt(i, tc.setRGB(ms.tint[0] * t, ms.tint[1] * t, ms.tint[2] * t)); });
     [bt, bc].forEach((im) => { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; });
+  }
+
+  private crownUnit = new Map<TreeSpecies, Unit>();
+  /** Los monumentales con los árboles nuevos (bigtrees.ts): una malla con los troncos, raíces y ramas de todos los de este trozo y las copas por especie. */
+  private addBigTrees(lt: LoadedTile, mons: Map<number, TreeRec[]>, mk: (g: THREE.BufferGeometry, m: THREE.Material, n: number, sh?: boolean) => THREE.InstancedMesh,
+    trunkMat: THREE.Material, leafMat: THREE.Material, cx: number, cz: number, r: number) {
+    const hi = new Mesher(), lo = new Mesher(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+    for (const [code, list] of mons) {
+      const k = BIG[code] ?? BIG[0], geo = this.treeGeo(k.sp);
+      let u = this.crownUnit.get(k.sp); if (!u) this.crownUnit.set(k.sp, u = unitOf(geo.crown));
+      const all: { x: number; y: number; z: number; p: ReturnType<typeof puffs>['list'][number] }[] = [];
+      for (const [x, z, , crown = 20, h = crown * 0.6, trunk = crown * 0.06] of list) {
+        const seed = Math.abs(Math.round(x * 31 + z * 17)), t = { x, y: heightAt(x, z), z, crown, h, trunk }, { list: ps, ring } = puffs(k, u, t, mulberry(seed));
+        for (const far of [false, true]) wood(far ? lo : hi, k, t, ps, ring, seed, far, heightAt);
+        for (const p of ps) all.push({ x, y: t.y, z, p });
+      }
+      const bc = mk(geo.crown, leafMat, all.length, true); (lt.lod ??= []).push({ ims: [bc], hi: [geo.crown], lo: [geo.crownLo], near: true, cx, cz, r });
+      all.forEach(({ x, y, z, p }, i) => {
+        bc.setMatrixAt(i, m.compose(new THREE.Vector3(x + p.c[0], y + p.c[1], z + p.c[2]), q.setFromAxisAngle(up, p.turn), new THREE.Vector3(...p.s)));
+        bc.setColorAt(i, c.setRGB(k.tint[0] * p.tone, k.tint[1] * p.tone, k.tint[2] * p.tone));
+      });
+    }
+    const wh = hi.build(false), wl = lo.build(false), bt = mk(wh, trunkMat, 1, true); (lt.geos ??= []).push(wh, wl);
+    bt.receiveShadow = true; bt.setMatrixAt(0, m.identity()); bt.setColorAt(0, c.setRGB(1, 1, 1)); bt.userData.whole = true;
+    (lt.lod ??= []).push({ ims: [bt], hi: [wh], lo: [wl], near: true, cx, cz, r });
   }
 
   private addTreesGroup(lt: LoadedTile, trees: TreeRec[], cx: number, cz: number, r: number) {
@@ -1785,9 +1825,9 @@ export class WorldScene {
     };
     // árboles de hoja ancha: una malla de tronco y otra de copa por especie (pino carrasco, ficus, naranjo, olivo, jacaranda, plátano y el común);
     // cada tramo de calle de ~45 m tiene su especie dominante (como las alineaciones reales) y uno de cada cuatro árboles es de otra
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+    const trunkMat = this.trees?.barkMat ?? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
     const leafMat = this.leafMaterial();
-    lt.materials.push(trunkMat);
+    if (!this.trees) lt.materials.push(trunkMat);
     const h01 = (x: number, z: number, k: number) => { const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
     const W_SP: [TreeSpecies, number][] = [['comun', 0.2], ['platano', 0.14], ['ficus', 0.16], ['naranjo', 0.14], ['jacaranda', 0.12], ['olivo', 0.1], ['pino', 0.14]];
     const pickSp = (u: number): TreeSpecies => { for (const [k, w] of W_SP) { if (u < w) return k; u -= w; } return 'comun'; };
@@ -1801,10 +1841,11 @@ export class WorldScene {
       bySp.get(sp)!.push(t);
     }
     const tc = new THREE.Color();
-    for (const [code, list] of mons) this.addMonumental(lt, list, MON_SPECIES[code] ?? MON_SPECIES[0], mk, trunkMat, leafMat, cx, cz, r);
+    if (this.trees && mons.size) this.addBigTrees(lt, mons, mk, trunkMat, leafMat, cx, cz, r);
+    else for (const [code, list] of mons) this.addMonumental(lt, list, MON_SPECIES[code] ?? MON_SPECIES[0], mk, trunkMat, leafMat, cx, cz, r);
     for (const [sp, list] of bySp) {
-      const def = SPECIES[sp], geo = this.treeGeo(sp);
-      const bt = mk(geo.trunk, trunkMat, list.length, true);
+      const def = this.treeDef(sp), geo = this.treeGeo(sp);
+      const bt = mk(geo.trunk, trunkMat, list.length, true); bt.receiveShadow = !!this.trees;
       const bc = mk(geo.crown, leafMat, list.length, true);
       (lt.lod ??= []).push({ ims: [bt, bc], hi: [geo.trunk, geo.crown], lo: [geo.trunkLo, geo.crownLo], near: true, cx, cz, r });
       list.forEach(([x, z], i) => {
@@ -1869,7 +1910,7 @@ export class WorldScene {
     }
     {
       const tI = mk(assets.wash.trunk, assets.wash.trunkMat, wash.length, true), cI = mk(assets.wash.crown, assets.wash.crownMat, wash.length), bI = mk(assets.bulbGeo, assets.wash.trunkMat, wash.length), sI = mk(assets.wash.skirt, assets.wash.skirtMat, wash.length);
-      (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.wash.trunk, assets.wash.crown, assets.bulbGeo], lo: [assets.wash.trunkLo, assets.wash.crownLo, assets.bulbLo], near: true, cx, cz, r });
+      (lt.lod ??= []).push({ ims: [tI, cI, bI, sI], hi: [assets.wash.trunk, assets.wash.crown, assets.bulbGeo, assets.wash.skirt], lo: [assets.wash.trunkLo, assets.wash.crownLo, assets.bulbLo, assets.wash.skirtLo], near: true, cx, cz, r });
       planting(wash, tI, cI, bI, sI, 9.0, 14.5, 1, 1.0);
     }
   }
@@ -2323,6 +2364,7 @@ export class WorldScene {
     if (!this.composer) return;
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
       const s = on && this.msaaOk ? 4 : 0;                                                            // en Firefox nunca (ver initComposer): el ajuste de calidad lo volvía a encender y el fotograma quedaba solo con cielo
+      this.trees?.setSoft(s > 0);
       if (rt.samples !== s) { rt.samples = s; rt.dispose(); }                                          // se recrea con las nuevas muestras en el siguiente fotograma
     }
   }
@@ -2370,13 +2412,15 @@ export class WorldScene {
       const dEdge = Math.hypot(dxc, dzc);                                                           // distancia del coche al borde de la tesela (0 si está dentro)
       const ctx = Math.floor(px / TILE), ctz = Math.floor(pz / TILE);
       lt.group.visible = Math.abs(a - ctx) <= 1 && Math.abs(b - ctz) <= 1;                          // solo se dibuja el bloque de 3×3 teselas alrededor del coche (las demás siguen cargadas, ocultas)
+      const rTree = [220, 170, 130, 100, 70, 50, 40][this.quality];                                   // radio del detalle completo de árboles y palmeras, uno a uno (los grandes, desde más lejos)
       const rNear = [420, 300, 220, 160, 110, 60, 60][this.quality];                                  // radio del detalle completo de árboles y palmeras (por trozo de 333 m)
       const Rv = [1800, 1300, 1000, 850, 700, 550, 420][this.quality];
       if (lt.lod) for (const L of lt.lod) {
         const dL = Math.hypot(L.cx - px, L.cz - pz) - L.r;                                              // distancia del coche a este trozo de árboles
+        if (L.split) { if (dL < rTree * 2.4 || L.split.count) L.split.update(rTree, px, pz, this.camera.position.x, this.camera.position.z); }
         const near = L.near ? dL < rNear : dL < rNear * 0.72;                                           // histéresis
-        if (near !== L.near || !('init' in L)) { L.near = near; (L as LodSet & { init?: boolean }).init = true; L.ims.forEach((im, i) => { im.geometry = near ? L.hi[i] : L.lo[i]; }); }
-        const vis = dL < Rv, far = dL < FAR_TREES; L.ims.forEach((im) => { im.visible = !im.userData.pend && vis; if (far && im.castShadow) im.layers.enable(FAR_LAYER); else im.layers.disable(FAR_LAYER); });         // lejos del todo: ni se dibujan
+        if (!L.split && (near !== L.near || !('init' in L))) { L.near = near; (L as LodSet & { init?: boolean }).init = true; L.ims.forEach((im, i) => { im.geometry = near ? L.hi[i] : L.lo[i]; }); }
+        const vis = dL < Rv, far = dL < FAR_TREES; const show = (im: THREE.InstancedMesh) => { im.visible = !im.userData.pend && vis && im.count > 0; if (far && im.castShadow) im.layers.enable(FAR_LAYER); else im.layers.disable(FAR_LAYER); }; L.ims.forEach(show); L.split?.full.forEach(show);         // lejos del todo: ni se dibujan
       }
       if (lt.lampChunks) {                                                                            // farolas: en calidad 0–2 se ven todas; en las bajas, solo las cercanas (la niebla/distancia las hace invisibles de todos modos)
         const Rl = [1600, 1600, 1400, 900, 650, 450, 350][this.quality];
@@ -2561,6 +2605,7 @@ export class WorldScene {
   /** Coloca el sol para que su cuadro de sombras quede centrado en (x, z), ajustado a la rejilla de texels. */
   private aimSun(x: number, y: number, z: number) {
     const kp = this.keyOff, ld = this.tmpLight.set(...kp).normalize();
+    KEY.uKeyW.value.copy(ld);
     const [sx, sz] = snapToTexel(x, z, ld.x, ld.y, ld.z, (2 * SHADOW_HALF) / this.key.shadow.mapSize.x);
     this.key.position.set(sx + kp[0], y + kp[1], sz + kp[2]);
     this.key.target.position.set(sx, y, sz);
@@ -2728,7 +2773,7 @@ export class WorldScene {
     this.setDestination(null);
     this.ro.disconnect();
     this.rig.dispose();
-    this.skids.dispose(); this.smoke.dispose();
+    this.skids.dispose(); this.smoke.dispose(); this.trees?.dispose();
     this.envTarget?.dispose();
     this.pmrem?.dispose();
     this.composer?.dispose();
