@@ -13,7 +13,7 @@ import names from './shopnames.json';
 export const BAY = 3.2, FLOOR = 3.1;
 /** Fichas por fila de la textura y texeles por ficha: cuatro para la planta baja y uno para los balcones de encima. */
 export const PER_ROW = 256, TEXELS = 5;
-/** Bytes de una fila de la tabla de tramos. Se reserva siempre por filas enteras: si a la última le falta un trozo, la gráfica rechaza la textura completa y la zona se queda sin comercios ni balcones. */
+/** Bytes de una fila de la tabla de tramos. Se reserva siempre por filas enteras: si a la última le falta un trozo, la gráfica rechaza la textura completa y la zona se queda sin comercios ni portales, y sus balcones sin sombra. */
 export const ROW_BYTES = PER_ROW * TEXELS * 4;
 /** Las primeras fichas son comunes: patios y fachadas que no dan a la calle. */
 export const COMMON = 256;
