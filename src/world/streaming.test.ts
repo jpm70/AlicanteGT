@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { loadTiles, Slicer, tilesAround, type TileAt } from './streaming';
+import { Ahead, loadTiles, Slicer, tilesAround, type TileAt } from './streaming';
 
 const busy = (ms: number) => { const t = performance.now(); while (performance.now() - t < ms); };
 
@@ -41,5 +41,30 @@ describe('carga del mundo', () => {
     let n = 0, on = true;
     await loadTiles([[0, 0]], async () => { n++; throw new Error('sin red'); }, () => on, () => {}, async () => { on = false; });
     expect(n).toBe(1);
+  });
+
+  test('la zona siguiente se baja una sola vez, y quien la necesita recoge esa descarga', async () => {
+    const got: string[] = [], a = new Ahead<string>(async (k) => { got.push(k); return `zona ${k}`; }, () => {});
+    a.start('1_0'); a.start('1_0');
+    expect(got).toEqual(['1_0']);
+    expect(await a.take('1_0')).toBe('zona 1_0'); expect(got).toEqual(['1_0']);
+    expect(await a.take('2_0')).toBe('zona 2_0'); expect(got).toEqual(['1_0', '2_0']);          // sin adelantar también vale
+    expect(await a.take('1_0')).toBe('zona 1_0'); expect(got).toEqual(['1_0', '2_0', '1_0']);   // ya entregada: si se vuelve por allí, se pide otra vez
+  });
+
+  test('si la descarga adelantada falla, falla al recogerla y la próxima vez se vuelve a pedir', async () => {
+    let cuts = 1; const a = new Ahead<string>(async (k) => { if (cuts-- > 0) throw new Error('sin red'); return k; }, () => {});
+    a.start('0_0'); await new Promise((r) => setTimeout(r, 5));
+    expect(a.take('0_0')).rejects.toThrow('sin red');
+    expect(await a.take('0_0')).toBe('0_0');
+  });
+
+  test('al cambiar de zona se sueltan las descargas que ya no hacen falta, también las que aún no han llegado', async () => {
+    const freed: string[] = [], got: string[] = []; let land = () => {};
+    const a = new Ahead<string>((k) => { got.push(k); return k === '5_5' ? new Promise((r) => { land = () => r(k); }) : Promise.resolve(k); }, (k) => freed.push(k));
+    a.start('0_0'); a.start('5_5'); a.start('1_0'); a.keep(new Set(['1_0']));
+    await new Promise((r) => setTimeout(r, 5)); expect(freed).toEqual(['0_0']);
+    land(); await new Promise((r) => setTimeout(r, 5)); expect(freed).toEqual(['0_0', '5_5']);
+    await a.take('1_0'); await a.take('0_0'); expect(got).toEqual(['0_0', '5_5', '1_0', '0_0']); expect(freed.length).toBe(2);
   });
 });
