@@ -17,7 +17,7 @@ import { dayGlsl, glossy, Lamps, retro } from './lamps';
 import { installPointQuads } from './pointlights';
 import { createHelicopter } from '../scene/createHelicopter';
 import { CollisionWorld, type BuildingCollider, type DriveMask } from './collision';
-import { GROUND, GROUND_NORMAL, GROUND_PARS, groundColor, groundLevel, loadGroundTextures, slopeTexture } from './ground';
+import { GROUND, GROUND_COLOR, GROUND_NORMAL, GROUND_PARS, groundLevel, loadGroundTextures, slopeTexture } from './ground';
 import { heightAt, setDem, TILE, toLatLng, toLocal, type DemData } from './geo';
 import { createPalmAssets, type PalmAssets } from './palms';
 import { Traffic, deckHook, type BusRoute, type ParkedRec, type RoadRec, type SpecialRec } from './traffic';
@@ -1189,13 +1189,13 @@ export class WorldScene {
     if (kind === 1) glossy(mat);
     const dummy = this.dummyTex ??= new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
     dummy.needsUpdate = true;
-    mat.customProgramCacheKey = () => `ortho-${name}${field ? '-calles' : ''}${land ? '-suelo' : ''}`;                      // sin esto Suelo, Calzada y Acera compartían programa (la misma cadena onBeforeCompile) y solo valía el código del primero
+    mat.customProgramCacheKey = () => (land ? 'ortho-suelo' : `ortho-${name}${field ? '-calles' : ''}`);                      // sin esto Suelo, Calzada y Acera compartían programa (la misma cadena onBeforeCompile) y solo valía el código del primero
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uOrtho = { value: tex ?? dummy };
       sh.uniforms.uOB = { value: new THREE.Vector4(info.tx * TILE, info.tz * TILE, TILE, TILE) };
       sh.uniforms.uOMix = { value: tex ? mix : 0 };
       if (field) sh.uniforms.uRoadF = { value: field };
-      if (land) { sh.uniforms.uSlope = { value: slope }; Object.assign(sh.uniforms, GROUND); }
+      if (land) { sh.uniforms.uSlope = { value: slope }; sh.uniforms.uPark = { value: name === 'Park' ? 1 : 0 }; Object.assign(sh.uniforms, GROUND); }
       if (ramps) { sh.uniforms.uRampI = { value: ramps.idx }; sh.uniforms.uRampD = { value: ramps.data }; }
       sh.uniforms.uWet = this.wetU;
       sh.uniforms.uLow = this.lowU;
@@ -1231,7 +1231,7 @@ export class WorldScene {
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 ouv = (vOXZ - uOB.xy) / uOB.zw;
           bool seam = max(abs(ouv.x - 0.5), abs(ouv.y - 0.5)) > 0.499965;                                 // el faldón de las uniones (seams.ts): se pinta como el suelo del que cuelga
-          if (uOMix > 0.0 && ouv.x > -0.0002 && ouv.x < 1.0002 && ouv.y > -0.0002 && ouv.y < 1.0002) ${land ? groundColor(name === 'Park') : `{
+          if (uOMix > 0.0 && ouv.x > -0.0002 && ouv.x < 1.0002 && ouv.y > -0.0002 && ouv.y < 1.0002) ${land ? GROUND_COLOR : `{
             vec3 oc = texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb;
             ${name === 'Ground' ? `oc = mix(oc, oc * vec3(0.88, 0.8, 0.68), smoothstep(0.4, 0.8, dot(oc, vec3(0.299, 0.587, 0.114))));   // caliza y tierra desnuda (laderas del Benacantil y del Tossal, solares): con sol y bruma salían blanco azulado, como nieve` : ''}
             diffuseColor.rgb = mix(diffuseColor.rgb, oc, uOMix);

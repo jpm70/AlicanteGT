@@ -60,6 +60,7 @@ export const GROUND_PARS = /* glsl */`
   uniform sampler2D uGndN;                                                                      // ruido suave: cuatro sorteos
   uniform sampler2D uSlope;
   uniform float uGndOn;
+  uniform float uPark;                                                                          // 1 en las zonas verdes del plano, más propensas al césped
   vec2 gdN = vec2(0.0);                                                                         // relieve del detalle: inclinación hacia x y hacia z
   vec2 gdSlope(vec2 uv){ return texture2D(uSlope, (clamp(uv, 0.0, 1.0) * ${(SLOPE_N - 1).toFixed(1)} + 0.5) / ${SLOPE_N.toFixed(1)}).rg; }   // pendiente suave del terreno
   float gdL(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -75,8 +76,8 @@ export const GROUND_PARS = /* glsl */`
     return (b.rgb + c.rgb * 2.0 + d.rgb) * 0.25;
   }`;
 
-/** Color del suelo: sustituye a la mezcla de ortofoto y ruido. `park`: zona verde del plano (más propensa al césped). */
-export const groundColor = (park: boolean): string => /* glsl */`{
+/** Color del suelo: sustituye a la mezcla de ortofoto y ruido. */
+export const GROUND_COLOR = /* glsl */`{
     vec3 wp = vWP, wx = dFdx(wp), wy = dFdy(wp);
     vec2 P = vOXZ, gx = wx.xz, gy = wy.xz;
     float gl = 0.5 * log2(max(max(dot(gx, gx), dot(gy, gy)), 1e-9));                             // lo que ocupa en el suelo un punto de la pantalla (log2 de metros)
@@ -89,7 +90,7 @@ export const groundColor = (park: boolean): string => /* glsl */`{
     vec4 n2m = GD_NOISE(2.1), n1m = n2m.gbar;                                                    // manchas de unos 2 m y de menos de 1 m
     if (!low) n1m = GD_NOISE(0.75);
     float ny = 1.0 / sqrt(1.0 + dot(sl, sl)) + (n2m.b * 0.7 + n1m.b * 0.3 - 0.5) * 0.16;
-    float steep = max(smoothstep(${park ? '0.86, 0.74' : '0.91, 0.79'}, ny), smoothstep(0.78, 0.62, abs(gn.y)));   // la ladera, a corros; los taludes y muros, enteros
+    float steep = max(smoothstep(0.91 - 0.05 * uPark, 0.79 - 0.05 * uPark, ny), smoothstep(0.78, 0.62, abs(gn.y)));   // la ladera, a corros; los taludes y muros, enteros
     vec3 A = vec3(0.5), B = vec3(0.5);
     vec4 w = vec4(0.0);                                                                          // césped, tierra, pavimento, grava
     float needles = 0.0, tone = 1.0;
@@ -109,10 +110,10 @@ export const groundColor = (park: boolean): string => /* glsl */`{
       vec3 hue = base / max(gdL(base), 0.004); hue.b = mix(min(hue.b, hue.r * 1.03), hue.b, vivid);   // sin el azul del cielo en las sombras ni el que dejan las pistas alrededor
       hue /= max(gdL(hue), 0.004);
       // el césped regado es muy verde; la copa de un pino, casi gris y muy oscura
-      float g = smoothstep(0.06, 0.26, hue.g - hue.r + clamp((L - 0.045) * 3.0, -0.08, 0.10) + ${park ? '0.10' : '0.0'}) * (1.0 - vivid);
+      float g = smoothstep(0.06, 0.26, hue.g - hue.r + clamp((L - 0.045) * 3.0, -0.08, 0.10) + 0.10 * uPark) * (1.0 - vivid);
       float shade = smoothstep(0.10, 0.04, L) * (1.0 - g) * (1.0 - vivid), dark = clamp((0.75 - L / R) / 0.5, 0.0, 1.0);
       const vec3 SOIL = vec3(1.140, 0.982, 0.764);                                                 // tono de la tierra de aquí
-      needles = (1.0 - g) * smoothstep(0.075, 0.03, wide) * ${park ? '0.5' : '1.0'};              // pinar: bajo las copas, pinocha
+      needles = (1.0 - g) * smoothstep(0.075, 0.03, wide) * (1.0 - 0.5 * uPark);              // pinar: bajo las copas, pinocha
       hue = mix(hue, mix(around / R, SOIL, 0.5), dark * (0.85 - 0.45 * g));                         // sombra de un edificio o copa de un árbol: lo que habrá debajo, con la luz de alrededor
       hue = mix(hue, SOIL, shade * 0.7);
       hue = mix(hue, SOIL, smoothstep(0.55, 1.10, hue.r - hue.b) * 0.8);                       // tejado que la foto, inclinada, echa sobre el suelo: tierra

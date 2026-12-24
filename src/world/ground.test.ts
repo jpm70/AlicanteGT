@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import { setDem } from './geo';
-import { GROUND, GROUND_NORMAL, GROUND_PARS, groundColor, groundLevel, noiseTexture, SLOPE_N, slopeTexture } from './ground';
+import { GROUND, GROUND_COLOR, GROUND_NORMAL, GROUND_PARS, groundLevel, noiseTexture, SLOPE_N, slopeTexture } from './ground';
 
 const N = 260, STEP = 10;
 /** Relieve inventado de 2,6 km: una rampa (10 % hacia x, −5 % hacia z) con una loma en la unión de dos teselas. */
@@ -35,15 +35,13 @@ describe('suelo', () => {
     for (const q of [0, 4, 6]) { groundLevel(q); expect(GROUND.uGndOn.value).toBe(0); }
   });
   test('el sombreador está completo y no calcula gradientes dentro de sus ramas', () => {
-    for (const s of [groundColor(false), groundColor(true), GROUND_NORMAL, GROUND_PARS]) {
+    for (const s of [GROUND_COLOR, GROUND_NORMAL, GROUND_PARS]) {
       expect(s.split('{').length).toBe(s.split('}').length); expect(s.split('(').length).toBe(s.split(')').length);
       expect(s).not.toMatch(/undefined|NaN|\[object/);
     }
-    for (const park of [false, true]) {
-      const s = groundColor(park);
-      expect(s.lastIndexOf('dFdx(')).toBeLessThan(s.indexOf('if ('));
-      expect(s.split('texture2D(').length - 1).toBe(1);                                             // solo la foto; lo demás lleva su nitidez calculada
-      expect(s.indexOf('texture2D(')).toBeLessThan(s.indexOf('if ('));
-    }
+    const s = GROUND_COLOR;
+    expect(s.lastIndexOf('dFdx(')).toBeLessThan(s.indexOf('if ('));
+    expect(s.split('texture2D(').length - 1).toBe(1);                                               // solo la foto; lo demás lleva su nitidez calculada
+    expect(s.indexOf('texture2D(')).toBeLessThan(s.indexOf('if ('));
   });
 });
