@@ -27,6 +27,9 @@ Las fotografías de la Plaza de los Luceros, la Explanada y el Ayuntamiento fuer
 - Asfalto húmedo de noche (charcos por ruido en el mundo, rugosidad baja y reflejo del cielo con Fresnel): inspirado en los charcos de [mrdoob/slop-newyork](https://github.com/mrdoob/slop-newyork) (MIT).
 - Balanceo del follaje con viento y luz que atraviesa las hojas a contraluz (translucidez de Barré-Brisebois y Bouchard): inspirados en [mrdoob/slop-newyork](https://github.com/mrdoob/slop-newyork) (MIT).
 
+## Texturas de suelo (activas por defecto; `?suelo=0` las quita)
+Propias: césped, tierra, pavimento, roca, grava y pinocha las dibuja por programa `tools/make_ground_textures.py`, sin fotos ni material de terceros. El color lo pone la ortofoto del PNOA.
+
 ## Texturas de pared (activas por defecto; `?walls=0` las quita)
 Texturas fotográficas de [ambientCG](https://ambientcg.com/) bajo licencia [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.es) (dominio público, sin atribución obligatoria): se acreditan igualmente.
 Se han reducido a 512 px y apilado en `public/world/wall/albedo.webp` (color + rugosidad en alfa) y `normal.webp` (relieve, convención OpenGL).

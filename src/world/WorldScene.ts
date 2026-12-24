@@ -17,6 +17,7 @@ import { dayGlsl, glossy, Lamps, retro } from './lamps';
 import { installPointQuads } from './pointlights';
 import { createHelicopter } from '../scene/createHelicopter';
 import { CollisionWorld, type BuildingCollider, type DriveMask } from './collision';
+import { GROUND, GROUND_COLOR, GROUND_NORMAL, GROUND_PARS, groundLevel, loadGroundTextures, slopeTexture } from './ground';
 import { heightAt, setDem, TILE, toLatLng, toLocal, type DemData } from './geo';
 import { createPalmAssets, type PalmAssets } from './palms';
 import { Traffic, deckHook, type BusRoute, type ParkedRec, type RoadRec, type SpecialRec } from './traffic';
@@ -629,6 +630,7 @@ export class WorldScene {
     setTimeout(() => { if (!this.gone) void this.warmUp([this.scene], 30000); });
     this.base = base;
     this.loadWallTextures(base);
+    if (this.landOn) loadGroundTextures(base, typeof __BUILD__ === 'string' ? __BUILD__ : 'dev');
     onProgress?.('Descargando el mapa de Alicante…');
     const [manifest, dem, lean, allDecks] = await Promise.all([
       fetch(`${base}world/manifest.json?v=${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`).then((r) => r.json() as Promise<Manifest>),
@@ -732,7 +734,7 @@ export class WorldScene {
         lt.textures.push(ortho);
       }
       const orthoMix: Record<string, number> = { Ground: 0.92, Road: 0, Sidewalk: 0, Park: 0.8, Water: 0, Sand: 0 };   // agua y arena: color propio; la ortofoto solo aporta detalle (en su sombreado)
-      let roadF: THREE.DataTexture | null = null;
+      let roadF: THREE.DataTexture | null = null, slopeT: THREE.DataTexture | null = null;
       const meshes: THREE.Mesh[] = [];
       gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
       this.slices.begin();
@@ -792,7 +794,9 @@ export class WorldScene {
           }
           let rampT: { idx: THREE.DataTexture; data: THREE.DataTexture } | null = null;
           if (n === 'Sidewalk' && field) { if (ramps.length) { rampT = rampTextures(ramps); lt.textures.push(rampT.idx, rampT.data); } else rampT = this.noRamps ??= rampTextures([]); }
-          const mat = this.makeOrthoMaterial(n, orthoMix[n] ?? 0, orthoTex, info, field, rampT);
+          let slope: THREE.DataTexture | null = null;
+          if (this.landOn && orthoTex && (n === 'Ground' || n === 'Park')) { if (!slopeT) { slopeT = slopeTexture(info.tx, info.tz); lt.textures.push(slopeT); await this.yieldIfLong(); } slope = slopeT; }
+          const mat = this.makeOrthoMaterial(n, orthoMix[n] ?? 0, orthoTex, info, field, rampT, slope);
           lt.materials.push(mat);
           m.material = mat;
         } else if (n === 'Deck' && this.roadOn) {                                                                     // puentes y rampas: el mismo asfalto que la calle
@@ -1173,7 +1177,7 @@ export class WorldScene {
   }
 
   /** Suelo/calzada/mar: color de vértice mezclado con la ortofoto del PNOA (mapeo plano en x,z). */
-  private makeOrthoMaterial(name: string, mix: number, tex: THREE.Texture | null, info: TileInfo, field: THREE.Texture | null = null, ramps: { idx: THREE.Texture; data: THREE.Texture } | null = null): THREE.MeshStandardMaterial {
+  private makeOrthoMaterial(name: string, mix: number, tex: THREE.Texture | null, info: TileInfo, field: THREE.Texture | null = null, ramps: { idx: THREE.Texture; data: THREE.Texture } | null = null, slope: THREE.Texture | null = null): THREE.MeshStandardMaterial {
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       flatShading: true,
@@ -1184,15 +1188,17 @@ export class WorldScene {
       polygonOffsetUnits: name === 'Road' ? -1 : name === 'Sidewalk' ? -2 : 0,
     });
     const kind = name === 'Road' ? 1 : name === 'Sidewalk' ? 2 : 0;
+    const land = !!slope && !!tex && (name === 'Ground' || name === 'Park');                         // suelo con material propio de cerca (ground.ts; ?suelo=0: como antes)
     if (kind === 1) glossy(mat);
     const dummy = this.dummyTex ??= new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
     dummy.needsUpdate = true;
-    mat.customProgramCacheKey = () => `ortho-${name}${field ? '-calles' : ''}`;                      // sin esto Suelo, Calzada y Acera compartían programa (la misma cadena onBeforeCompile) y solo valía el código del primero
+    mat.customProgramCacheKey = () => (land ? 'ortho-suelo' : `ortho-${name}${field ? '-calles' : ''}`);                      // sin esto Suelo, Calzada y Acera compartían programa (la misma cadena onBeforeCompile) y solo valía el código del primero
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uOrtho = { value: tex ?? dummy };
       sh.uniforms.uOB = { value: new THREE.Vector4(info.tx * TILE, info.tz * TILE, TILE, TILE) };
       sh.uniforms.uOMix = { value: tex ? mix : 0 };
       if (field) sh.uniforms.uRoadF = { value: field };
+      if (land) { sh.uniforms.uSlope = { value: slope }; sh.uniforms.uPark = { value: name === 'Park' ? 1 : 0 }; Object.assign(sh.uniforms, GROUND); }
       if (ramps) { sh.uniforms.uRampI = { value: ramps.idx }; sh.uniforms.uRampD = { value: ramps.data }; }
       sh.uniforms.uWet = this.wetU;
       sh.uniforms.uLow = this.lowU;
@@ -1222,17 +1228,17 @@ export class WorldScene {
             for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(float(x), float(y)); vec2 o = vec2(hs(i + g), hs(i + g + 19.3)); vec2 r = g + o - f; float d = dot(r, r);
               if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
             return sqrt(d2) - sqrt(d1); }
-          ${field ? (kind === 2 ? WALK_PARS : ROAD_PARS) : ''}`)
+          ${field ? (kind === 2 ? WALK_PARS : ROAD_PARS) : ''}${land ? GROUND_PARS : ''}`)
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
           if (seam) normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);   // el faldón, con la luz del suelo`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 ouv = (vOXZ - uOB.xy) / uOB.zw;
           bool seam = max(abs(ouv.x - 0.5), abs(ouv.y - 0.5)) > 0.499965;                                 // el faldón de las uniones (seams.ts): se pinta como el suelo del que cuelga
-          if (uOMix > 0.0 && ouv.x > -0.0002 && ouv.x < 1.0002 && ouv.y > -0.0002 && ouv.y < 1.0002) {
+          if (uOMix > 0.0 && ouv.x > -0.0002 && ouv.x < 1.0002 && ouv.y > -0.0002 && ouv.y < 1.0002) ${land ? GROUND_COLOR : `{
             vec3 oc = texture2D(uOrtho, vec2(ouv.x, 1.0 - ouv.y)).rgb;
             ${name === 'Ground' ? `oc = mix(oc, oc * vec3(0.88, 0.8, 0.68), smoothstep(0.4, 0.8, dot(oc, vec3(0.299, 0.587, 0.114))));   // caliza y tierra desnuda (laderas del Benacantil y del Tossal, solares): con sol y bruma salían blanco azulado, como nieve` : ''}
             diffuseColor.rgb = mix(diffuseColor.rgb, oc, uOMix);
-          }
+          }`}
           float wFoam = 0.0, sWet = 0.0;
 #ifdef USE_COLOR_ALPHA
           float vtxA = vColor.a;
@@ -1272,14 +1278,14 @@ export class WorldScene {
             diffuseColor.rgb = sand;
             diffuseColor.a = 1.0;
           }` : ''}
-          ${name === 'Ground' ? `{                                                                  // arena de playa: la ortofoto la deja casi gris; terreno bajo, claro y poco saturado -> arena dorada
+          ${name === 'Ground' && !land ? `{                                                         // arena de playa: la ortofoto la deja casi gris; terreno bajo, claro y poco saturado -> arena dorada (con el suelo nuevo no hace falta: las playas son la malla Sand, y esto pintaba de arena los muelles)
             vec3 sc = diffuseColor.rgb;
             float lum = dot(sc, vec3(0.299, 0.587, 0.114)), sat = max(sc.r, max(sc.g, sc.b)) - min(sc.r, min(sc.g, sc.b));
             float sandK = smoothstep(0.30, 0.42, lum) * (1.0 - smoothstep(0.10, 0.20, sat)) * (1.0 - smoothstep(1.6, 2.6, vWP.y));
             vec3 sand = vec3(0.76, 0.52, 0.24) * (0.8 + 0.4 * lum) * (0.96 + 0.08 * vn(vOXZ * 0.6));
             diffuseColor.rgb = mix(diffuseColor.rgb, sand, sandK * 0.8);
           }` : ''}
-          ${name === 'Ground' || name === 'Park' ? `{                                                  // laderas y acantilados: roca anaranjada (el Benacantil es caliza ocre) en vez de la ortofoto estirada
+          ${(name === 'Ground' || name === 'Park') && !land ? `{                                                  // laderas y acantilados: roca anaranjada (el Benacantil es caliza ocre) en vez de la ortofoto estirada
             vec3 gn = seam ? vec3(0.0, 1.0, 0.0) : normalize(cross(dFdx(vWP), dFdy(vWP)));
             float steep = smoothstep(${name === 'Park' ? '0.88, 0.72' : '0.94, 0.74'}, abs(gn.y));
             float n1 = hs(floor(vOXZ * 0.9)), n2 = hs(floor(vOXZ * 0.23 + vec2(vWP.y * 0.5, 0.0)));
@@ -1318,10 +1324,10 @@ export class WorldScene {
             diffuseColor.rgb *= (0.93 + hs(id + vr) * 0.12) * (1.0 - 0.28 * joint) * (0.9 + 0.18 * wear);
             diffuseColor.rgb *= 1.0 - 0.35 * step(0.985, hs(floor(vOXZ * 9.0))) * (1.0 - smoothstep(8.0, 25.0, dd));   // chicles y manchas
           }` : ''}
-          ${name === 'Ground' ? `{ float dd2 = length(vViewPosition); float nf = 1.0 - smoothstep(30.0, 110.0, dd2);
+          ${name === 'Ground' && !land ? `{ float dd2 = length(vViewPosition); float nf = 1.0 - smoothstep(30.0, 110.0, dd2);
             float gd = (hs(floor(vOXZ * 6.0)) - 0.5) * 0.14 + (vn(vOXZ * 1.9) - 0.5) * 0.16 + (vn(vOXZ / 6.0) - 0.5) * 0.12;
             diffuseColor.rgb *= 1.0 + gd * mix(nf, 0.0, uLow); }` : ''}
-          ${name === 'Park' ? `{ float dd3 = length(vViewPosition); float nf3 = 1.0 - smoothstep(30.0, 120.0, dd3);
+          ${name === 'Park' && !land ? `{ float dd3 = length(vViewPosition); float nf3 = 1.0 - smoothstep(30.0, 120.0, dd3);
             float gv = vn(vOXZ * 0.7) * 0.5 + vn(vOXZ * 2.6) * 0.3 + hs(floor(vOXZ * 14.0)) * 0.2;
             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.78 + 0.5 * gv, 0.84 + 0.36 * gv, 0.72 + 0.4 * gv), nf3); }` : ''}`);
       if (name === 'Water') {                                                               // oleaje: la normal se mece con varias ondas que se mueven (brillos del sol que corren por el agua)
@@ -1352,6 +1358,7 @@ export class WorldScene {
             normal = normalize(normal + (viewMatrix * vec4(wkN.x, 0.0, wkN.y, 0.0)).xyz);`);
         mirrorAlpha(sh, 'wkM');
       }
+      if (land) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${GROUND_NORMAL}`);
       if (name === 'Ground' || name === 'Park') {                                          // tierra y césped: mojados, solo se oscurecen; la tierra pisada brilla un poco
         mirrorAlpha(sh, name === 'Ground' ? '0.2' : '0.0');
         sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\ndiffuseColor.rgb *= mix(1.0, 0.72, uMirror);');
@@ -2298,6 +2305,7 @@ export class WorldScene {
     const ss = q === 0 && this.hiEnd ? 4096 : 2048;                                                  // mapa de sombras: 4096 solo en calidad 0 con tarjeta dedicada
     if (this.key.shadow.mapSize.x !== ss) { this.key.shadow.mapSize.set(ss, ss); this.key.shadow.map?.dispose(); this.key.shadow.map = null; }
     this.farQuality(q);
+    groundLevel(q);                                                                                  // texturas de detalle del suelo
     this.shadowsOn = q < 4;                                                                           // 4: sin sombras del sol (se apagan los emisores, sin tocar los programas: no hay recompilación)
     this.applyShadowFlags(this.scene);
     this.lodTick = 0;                                                                                 // recalcula ya el nivel de detalle por distancia
@@ -2319,6 +2327,7 @@ export class WorldScene {
   private readonly worksOn = new URLSearchParams(window.location.search).get('obra') !== '0';
   private noRamps: { idx: THREE.DataTexture; data: THREE.DataTexture } | null = null;
   private roofLean: RoofLean | null = null;
+  private readonly landOn = new URLSearchParams(window.location.search).get('suelo') !== '0';
   private readonly roofsOn = new URLSearchParams(window.location.search).get('roofs') !== '0';
   private readonly stoneOn = new URLSearchParams(window.location.search).get('piedra') !== '0';
   private stoneMat: THREE.MeshStandardMaterial | null = null;
