@@ -9,7 +9,9 @@ import { applyFoliageWind } from './wind';
  */
 
 /** Casillas del atlas de hojas (4 × 4, de izquierda a derecha y de arriba abajo). */
-const GRID = 4, INSIDE = 14, WOOD = 15;
+const GRID = 4, WOOD = 15;
+/** La del follaje tupido, sin huecos: el interior de las copas y los setos recortados (topiary.ts). */
+export const INSIDE = 14;
 /** Metros que abarca una casilla del atlas a tamaño natural. */
 const SPAN = 1.15;
 
@@ -98,7 +100,7 @@ export class Mesher {
 }
 
 /** Esquina (u, v) dentro de una casilla del atlas; un 2 % hacia dentro (ahí las hojas nunca llegan) para no leer la de al lado en las versiones reducidas. */
-const inCell = (cell: number, u: number, v: number): [number, number] => [((cell % GRID) + 0.02 + u * 0.96) / GRID, (Math.floor(cell / GRID) + 0.02 + v * 0.96) / GRID];
+export const inCell = (cell: number, u: number, v: number): [number, number] => [((cell % GRID) + 0.02 + u * 0.96) / GRID, (Math.floor(cell / GRID) + 0.02 + v * 0.96) / GRID];
 
 /**
  * Tubo que se afina (tronco o rama): `at(t)` da el centro y el radio, y `bulge(a, t)` cuánto se aparta de él cada lado (raíces, acanaladuras). La corteza va a tamaño natural:

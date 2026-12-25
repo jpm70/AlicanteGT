@@ -115,8 +115,12 @@ def shade(f, P, N, reach):
     return np.clip(1 - o / tot * 1.25, 0, 1)
 
 
-def mesh(f, lo, hi, cell, block=24):
-    """Pasa la figura a malla (redes de superficie): vértices y triángulos hacia fuera. Solo calcula los bloques que toca la superficie."""
+def _fill(job):
+    f, axes = job; return [f(tuple(np.meshgrid(*a, indexing='ij'))) for a in axes]
+
+
+def mesh(f, lo, hi, cell, block=24, pool=None):
+    """Pasa la figura a malla (redes de superficie): vértices y triángulos hacia fuera. Solo calcula los bloques que toca la superficie. `pool`: procesos entre los que repartirlos (f tiene que ser una función del módulo)."""
     n = [int(np.ceil((hi[a] - lo[a]) / cell)) for a in range(3)]
     n = [((v + block - 1) // block) * block for v in n]
     D = np.full([v + 1 for v in n], 1e3, F)
@@ -125,13 +129,10 @@ def mesh(f, lo, hi, cell, block=24):
     X, Y, Z = np.meshgrid(*c, indexing='ij')
     near = np.abs(f((X, Y, Z))) < cell * block * 1.05
     sign = f((X, Y, Z))
-    for i, j, k in np.ndindex(near.shape):
-        s = np.s_[i * block:(i + 1) * block + 1, j * block:(j + 1) * block + 1, k * block:(k + 1) * block + 1]
-        if near[i, j, k]:
-            gx, gy, gz = np.meshgrid(axis[0][s[0]], axis[1][s[1]], axis[2][s[2]], indexing='ij')
-            D[s] = f((gx, gy, gz))
-        else:
-            D[s] = np.where(np.abs(D[s]) < 1e2, D[s], sign[i, j, k])
+    part = lambda i, j, k: np.s_[i * block:(i + 1) * block + 1, j * block:(j + 1) * block + 1, k * block:(k + 1) * block + 1]
+    for i, j, k in np.argwhere(~near): D[part(i, j, k)] = sign[i, j, k]
+    todo = [part(*c) for c in np.argwhere(near)]; jobs = [(f, [[axis[a][s[a]] for a in range(3)] for s in todo[i:i + 12]]) for i in range(0, len(todo), 12)]      # los bloques que toca la superficie, al final: mandan en los bordes que comparten
+    for s, d in zip(todo, (d for r in (pool.imap(_fill, jobs) if pool else map(_fill, jobs)) for d in r)): D[s] = d
     inside = D < 0
     # en cada cubo que cruza la superficie, un vértice: la media de los cortes de sus aristas
     acc = np.zeros([v for v in n] + [3], F); cnt = np.zeros(n, F)

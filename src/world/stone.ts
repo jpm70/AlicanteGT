@@ -19,8 +19,8 @@ const FINISHES: [number, number[]][] = [
   [CONCRETE, [0xbab8b2, 0xa8a6a0, 0xceccc6, 0xb8b6b0 /* estadios */, 0xb9bec3 /* Gran Sol */, 0xe8dfc8 /* Biblioteca */]],
   [PANEL, [0xb3b0aa, 0x8f8c87 /* granito de la estación */, 0xcfcdc8, 0xcdbf9f, 0xb5a688, 0x4b3c33 /* El Corte Inglés */, 0xd3c4a6 /* Gran Vía */]],
   [CARVED, [0xd2bb8e, 0xeadfc4, 0xc9c2b2, 0xf0e6c8, 0xd6c3a0, 0xf3e6c8, 0xcdb98f, 0xeadcb4, 0xb98a45, 0xd9ccaa, 0xf1e4c3, 0xe4ddca, 0xd9c9a4, 0xa9a59d /* cornisas, marcos, columnas y escalinatas */, 0xd2b78c, 0xb89a6c, 0xe3d2b0 /* Luceros */,
-    0xe2d6bb /* albardilla de las murallas */]],
-  [PAVING, [0xd6ccb6 /* adarves y terrazas de los castillos */]],
+    0xe2d6bb /* albardilla de las murallas */, 0xe9dcc1, 0xe7d9bd, 0xeee3cb, 0xa89777, 0xd8c6a1, 0xc9b58e, 0xa1b6b5, 0xe0d7c6, 0xb2b3ae /* la plaza de los Luceros: bordillos y sus juntas, vaso, peldaños y muretes */]],
+  [PAVING, [0xd6ccb6 /* adarves y terrazas de los castillos */, 0xdbd2c0 /* rellanos de los Luceros */]],
 ];
 /** Qué hay detrás de un cristal: su acabado es GLASS + esto. Despacho o vivienda, planta de grandes almacenes, escaparate, vestíbulo, biblioteca, oficinas, puestos del mercado o nave de iglesia. */
 export const HOME = 0, STORE = 1, WINDOW = 2, HALL = 3, BOOKS = 4, OFFICE = 5, MARKET = 6, NAVE = 7;
@@ -41,7 +41,8 @@ const FINISH = new Map<number, number>(FINISHES.flatMap(([k, cs]) => cs.map((c):
 
 /** Cuánta luz recibe de noche cada edificio emblemático: por acabado y, para los que son distintos, por su color. Los estadios, los centros comerciales y la estación no se iluminan así. */
 const FLOOD = new Map([[ASHLAR, 1], [RUBBLE, 1], [BRICK, 1], [RENDER, 0.8], [CARVED, 1]]);
-const FLOOD_OWN = new Map([[0xf3efe4 /* Casa Carbonell */, 1], [0xe9e1cf, 0.3], [0xf3eee2 /* Meliá */, 0.3], [0xdcc99b /* caja escénica del Teatro */, 0.45], [0xb9bec3 /* Gran Sol */, 0.2], [0xe8dfc8 /* Biblioteca */, 0.4]]);
+const FLOOD_OWN = new Map([[0xf3efe4 /* Casa Carbonell */, 1], [0xe9e1cf, 0.3], [0xf3eee2 /* Meliá */, 0.3], [0xdcc99b /* caja escénica del Teatro */, 0.45], [0xb9bec3 /* Gran Sol */, 0.2], [0xe8dfc8 /* Biblioteca */, 0.4],
+  ...[0xe9dcc1, 0xe7d9bd, 0xeee3cb, 0xa89777, 0xa1b6b5, 0xe0d7c6, 0xb2b3ae].map((c): [number, number] => [c, 0]) /* bordillos y peldaños de los Luceros */, [0xd8c6a1, 0.35], [0xc9b58e, 0.35] /* y su vaso */]);
 /** Luz que recibe de noche una pared de ese color, de 0 a 1. */
 export const floodOf = (color: number) => FLOOD_OWN.get(color) ?? FLOOD.get(FINISH.get(color) ?? 0) ?? 0;
 

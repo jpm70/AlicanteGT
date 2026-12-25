@@ -16,13 +16,13 @@ export const BOWL_WALL = 0.9;
 /** Los arcos de agua: cuántos, a qué distancia del centro salen (junto al borde) y a cuál caen, que es donde está el corro de boquillas que echa la bruma. */
 export const ARCS = 60, EDGE = 4.30, RING = 1.54;
 const G = 9.81, TAU = Math.PI * 2;
-const rnd = (k: number) => { const v = Math.sin(k * 12.9898 + 4.1) * 43758.5453; return v - Math.floor(v); };
+export const rnd = (k: number) => { const v = Math.sin(k * 12.9898 + 4.1) * 43758.5453; return v - Math.floor(v); };
 
-type P3 = [number, number, number];
+export type P3 = [number, number, number];
 /** Un chorro: de dónde sale, a qué velocidad, cuántos segundos vuela, grosor al salir y al caer (radio, m), cuánto se ve, segundos que va entero antes de romperse en gotas, cuántas hebras de gotas lleva y si son menudas. */
 export interface Jet { from: P3; vel: P3; time: number; w0: number; w1: number; seen: number; whole: number; strands: number; fine: boolean }
 /** Segundos que tarda en caer hasta la altura `y1` lo que sale de `y` hacia arriba a `vy` m/s. */
-const fall = (y: number, vy: number, y1 = 0) => (vy + Math.sqrt(vy * vy + 2 * G * (y - y1))) / G;
+export const fall = (y: number, vy: number, y1 = 0) => (vy + Math.sqrt(vy * vy + 2 * G * (y - y1))) / G;
 
 /** Todos los chorros: los arcos que van del borde hacia el centro, el del cántaro, los hilos de las dos conchas, la boca del pez, el caño que moja al fauno, el corro de boquillas y donde cae el cántaro. */
 export function jets(): Jet[] {
@@ -71,6 +71,7 @@ const VERT = /* glsl */ `
 
 const FRAG = /* glsl */ `
   uniform float uWTime; uniform vec3 uLight, uSunCol;
+  uniform vec4 uPool, uHit;                              // espuma: del radio en que es entera a aquel en que acaba; sitios donde cae el agua: cuántos (por radián) y a qué radio · cuánto están girados, lo juntas que son sus manchas (1/m) y entre qué radios se esconde la bruma tras la piedra
   varying vec4 vA, vB, vWide; varying vec3 vSun, vEye;
   #include <common>
   #include <fog_pars_fragment>
@@ -79,7 +80,7 @@ const FRAG = /* glsl */ `
   /** Altura del agua del vaso: círculos que salen de donde caen las gotas, cada vez más flojos, y rizos. */
   float wave(vec2 p) {
     float r = length(p), t = uWTime;
-    return 0.8 * sin(r * 13.0 - t * 7.0 + 4.0 * vn(p * 1.1 + 5.0)) * (1.0 - 0.7 * smoothstep(1.6, 4.0, r))
+    return 0.8 * sin(r * 13.0 - t * 7.0 + 4.0 * vn(p * 1.1 + 5.0)) * (1.0 - 0.7 * smoothstep(uPool.x + 0.15, uPool.y + 1.25, r))
       + 1.5 * vn(p * 4.0 + vec2(t * 0.9, -t * 0.6)) + 0.9 * vn(p * 9.0 - vec2(t * 1.1, t * 1.4));
   }
   void main() {
@@ -103,13 +104,13 @@ const FRAG = /* glsl */ `
     } else if (vA.w < 1.5) {
       vec2 q = vec2(vA.x, vA.y * 2.0 - 1.0); float d = max(0.0, 1.0 - dot(q, q)), t = uWTime;
       a = d * sqrt(d) * (0.25 + 0.75 * vn(q * 1.7 + vec2(vA.z * 9.0 + t * 0.2, -t * 0.7)) * (0.6 + 0.8 * vn(q * 4.0 + vec2(vA.z * 5.0, -t * 1.3)))) * vB.w;
-      a *= smoothstep(0.0, 0.24, vB.y) * smoothstep(0.62, 1.05, length(vB.xz));                  // se funde con el agua y con la piedra en vez de cortarse
+      a *= smoothstep(0.0, 0.24, vB.y) * smoothstep(uHit.z, uHit.w, length(vB.xz));                  // se funde con el agua y con la piedra en vez de cortarse
     } else {
       vec2 p = vB.xz; float r = length(p), e = 0.03, h = wave(p), t = uWTime, k = 0.026 / e;
       vec3 n = normalize(vec3((h - wave(p + vec2(e, 0.0))) * k, 1.0, (h - wave(p + vec2(0.0, e))) * k)), V = normalize(vEye - vB.xyz);
       float near = 1.0 - smoothstep(18.0, 60.0, length(vEye));
-      float m = atan(p.x, p.y) * ${(ARCS / TAU).toFixed(4)} - 0.2, hit = length(vec2((m - floor(m + 0.5)) * r * ${(TAU / ARCS).toFixed(4)}, r - ${EDGE.toFixed(2)})) * 13.0;
-      float foam = (1.0 - smoothstep(1.45, 2.75, r + 0.7 * vn(p * 2.3 + vec2(t * 0.3, -t * 0.4)))) * (0.35 + 0.65 * vn(p * 8.0 + vec2(-t * 0.9, t * 1.2)));
+      float m = atan(p.x, p.y) * uPool.z - uHit.x, hit = length(vec2((m - floor(m + 0.5)) * r / uPool.z, r - uPool.w)) * uHit.y;
+      float foam = (1.0 - smoothstep(uPool.x, uPool.y, r + 0.7 * vn(p * 2.3 + vec2(t * 0.3, -t * 0.4)))) * (0.35 + 0.65 * vn(p * 8.0 + vec2(-t * 0.9, t * 1.2)));
       foam = max(foam, exp(-hit * hit) * (0.45 + 0.55 * vn(p * 14.0 + t * 3.0)));
       float spec = pow(max(dot(n, normalize(vSun + V)), 0.0), 420.0) * 1.6 * near, tilt = dot(n.xz, normalize(V.xz + 1e-4));
       float sky = pow(1.0 - max(dot(n, V), 0.0), 4.0) * 0.75 * near * (1.0 - smoothstep(-0.16, 0.02, tilt));      // solo reflejan el cielo las caras de las ondas que miran al otro lado: salen las rayas claras de la foto
@@ -127,47 +128,70 @@ const FRAG = /* glsl */ `
 export const SPRAY = { uLight: { value: new THREE.Color(1, 1, 1) }, uSunCol: { value: new THREE.Color(1, 1, 1) } };
 /** De noche, los focos: cuánto más (y más cálida) devuelven la luz la piedra y el agua quieta. Es el color de sus materiales, compartido, así que encenderlos no cuesta nada. */
 export const FLOOD = { stone: new THREE.Color(1, 1, 1), pool: new THREE.Color(1, 1, 1) };
+/** Lo mismo en la plaza de los Luceros (luceros.ts), que se alumbra de blanco. */
+export const WHITE = { uLight: { value: new THREE.Color(1, 1, 1) }, stone: new THREE.Color(1, 1, 1), pool: new THREE.Color(1, 1, 1) };
 /** Enciende los focos: `k`, de 0 (de día) a 1. */
 export function floodlight(k: number) {
+  const s = SPRAY.uLight.value; WHITE.uLight.value.setRGB(s.r + 0.62 * k, s.g + 0.66 * k, s.b + 0.70 * k); WHITE.stone.setRGB(1 + 3.1 * k, 1 + 3.2 * k, 1 + 3.3 * k); WHITE.pool.setRGB(1 + 2.6 * k, 1 + 2.9 * k, 1 + 3.1 * k);
   FLOOD.stone.setRGB(1 + 2.6 * k, 1 + 1.9 * k, 1 + 1.0 * k); FLOOD.pool.setRGB(1 + 1.8 * k, 1 + 1.6 * k, 1 + 1.1 * k);
   const c = SPRAY.uLight.value; c.setRGB(c.r + 0.46 * k, c.g + 0.39 * k, c.b + 0.29 * k);
 }
 /** El poste con los dos focos que la alumbran, al otro lado del sendero (x, z respecto al centro, en ejes del mundo). */
 export const POST: [number, number] = [-13.25, -2.0];
 
+/** Lo que cambia de una fuente a otra. El sombreador es el mismo: la segunda no alarga la carga. */
+export interface Basin {
+  jets: Jet[];
+  /** Bruma: sitio, medio ancho, medio alto y cuánto se ve. */
+  mist: [number, number, number, number, number, number][];
+  /** Entre qué radios se mueve la superficie, y entre cuáles se acaba la espuma. */
+  pool: [number, number]; foam: [number, number];
+  /** Las manchas de espuma donde cae el agua: cuántas, a qué radio, giradas cuánto (en manchas) y lo juntas que son (1/m). */
+  hits: [number, number, number, number];
+  /** Entre qué radios se esconde la bruma, para que no se vea cortada por la piedra. */
+  stone: [number, number];
+  /** Altura del centro y radio de la esfera que lo envuelve todo. */
+  ball: [number, number];
+  light: { value: THREE.Color };
+}
+/** La de la Aguadora. */
+const aguadora = (): Basin => ({
+  jets: jets(), pool: [0.75, POOL], foam: [1.45, 2.75], hits: [ARCS, EDGE, 0.2, 13], stone: [0.62, 1.05], ball: [1.8, 5.2], light: SPRAY.uLight,
+  mist: [...Array.from({ length: 20 }, (_, i): Basin['mist'][number] => { const a = (i / 20) * TAU, r = i % 2 ? 1.85 : 1.35; return [Math.sin(a) * r, i % 2 ? 0.40 : 0.62, Math.cos(a) * r, 0.95, i % 2 ? 0.52 : 0.75, 0.46]; }),
+    [-0.085, 0.3, 1.95, 0.6, 0.5, 0.55], [0, 2.3, 0.8, 0.2, 0.16, 0.3]],
+});
+
 /** El agua que se mueve: superficie, bruma y chorros, en ese orden, en una sola malla. */
-export function createWater(): THREE.Mesh {
+export function createWater(b: Basin = aguadora()): THREE.Mesh {
   const from: number[] = [], vel: number[] = [], look: number[] = [], one = (f: number[], v: number[], l: number[]) => { from.push(...f); vel.push(...v); look.push(...l); };
-  for (let i = 0; i < 10; i++) one([0, 0.006, 0, 2], [(i / 10) * TAU, ((i + 1) / 10) * TAU, 0.75, POOL], [0, 0, 0, 1]);
-  const mist = (x: number, y: number, z: number, w: number, h: number, seen: number) => one([x, y, z, 1], [0, 0, 0, 0], [w, h, rnd(from.length), seen]);
-  for (let i = 0; i < 20; i++) { const a = (i / 20) * TAU, r = i % 2 ? 1.85 : 1.35; mist(Math.sin(a) * r, i % 2 ? 0.40 : 0.62, Math.cos(a) * r, 0.95, i % 2 ? 0.52 : 0.75, 0.46); }
-  mist(-0.085, 0.3, 1.95, 0.6, 0.5, 0.55); mist(0, 2.3, 0.8, 0.2, 0.16, 0.3);
-  jets().forEach((j, i) => one([...j.from, j.whole / 2], [...j.vel, j.time], [j.w0, j.w1, (1 + Math.floor(rnd(i + 0.7) * 900) + j.strands / 16) * (j.fine ? -1 : 1), j.seen]));
+  for (let i = 0; i < 10; i++) one([0, 0.006, 0, 2], [(i / 10) * TAU, ((i + 1) / 10) * TAU, ...b.pool], [0, 0, 0, 1]);
+  for (const [x, y, z, w, h, seen] of b.mist) one([x, y, z, 1], [0, 0, 0, 0], [w, h, rnd(from.length), seen]);
+  b.jets.forEach((j, i) => one([...j.from, j.whole / 2], [...j.vel, j.time], [j.w0, j.w1, (1 + Math.floor(rnd(i + 0.7) * 900) + j.strands / 16) * (j.fine ? -1 : 1), j.seen]));
   const geo = new THREE.InstancedBufferGeometry(), N = 24, pos: number[] = [], idx: number[] = [];
   for (let k = 0; k <= N; k++) pos.push(-1, k / N, 0, 1, k / N, 0);
   for (let k = 0; k < N; k++) idx.push(k * 2, k * 2 + 1, k * 2 + 3, k * 2, k * 2 + 3, k * 2 + 2);
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
   for (const [n, a] of [['aFrom', from], ['aVel', vel], ['aLook', look]] as const) geo.setAttribute(n, new THREE.InstancedBufferAttribute(new Float32Array(a), 4));
-  geo.instanceCount = from.length / 4; geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.8, 0), 5.2);
+  geo.instanceCount = from.length / 4; geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, b.ball[0], 0), b.ball[1]);
   const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true, vertexShader: VERT, fragmentShader: FRAG,
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uWTime: WIND.uTime, uKeyW: KEY.uKeyW, ...SPRAY },
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uWTime: WIND.uTime, uKeyW: KEY.uKeyW, uSunCol: SPRAY.uSunCol, uLight: b.light, uPool: { value: new THREE.Vector4(...b.foam, b.hits[0] / TAU, b.hits[1]) }, uHit: { value: new THREE.Vector4(b.hits[2], b.hits[3], ...b.stone) } },
   }));
   mesh.name = 'Fountain'; mesh.renderOrder = 5;
   return mesh;
 }
 
 /** Vértices sueltos con color (sin compartir: caras planas), como las hojas secas. */
-function solid(pos: number[], col: number[]): THREE.BufferGeometry {
+export function solid(pos: number[], col: number[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.computeVertexNormals();
   return g;
 }
 
-/** Lámina de agua del vaso: verde clara, más blanca junto a la rocalla y más oscura contra el borde. */
-export function poolGeometry(): THREE.BufferGeometry {
-  const pos: number[] = [], col: number[] = [], S = 48, R = [0.7, 1.6, 2.6, 3.8, POOL], C = [0xe0e3ce, 0xd3d9bc, 0xc9d0ae, 0xc6cba6, 0xb8b78f].map((c) => new THREE.Color(c));
+/** Lámina de agua del vaso, de un radio al siguiente con el color de cada uno: la de la Aguadora, verde clara, más blanca junto a la rocalla y más oscura contra el borde. */
+export function poolGeometry(R = [0.7, 1.6, 2.6, 3.8, POOL], tones = [0xe0e3ce, 0xd3d9bc, 0xc9d0ae, 0xc6cba6, 0xb8b78f], S = 48): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [], C = tones.map((c) => new THREE.Color(c));
   for (let k = 0; k + 1 < R.length; k++) for (let i = 0; i < S; i++) for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
     const a = ((i + v) / S) * TAU, c = C[k + u]; pos.push(Math.sin(a) * R[k + u], 0, Math.cos(a) * R[k + u]); col.push(c.r, c.g, c.b, 1);
   }

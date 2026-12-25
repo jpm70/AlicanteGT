@@ -239,6 +239,22 @@ export function makeKentia(far = false): THREE.BufferGeometry {
   return g;
 }
 
+/** Cica de los Luceros: un tronco corto y una corona de hojas rígidas, como un plumero abierto. El origen, en el suelo. */
+export function makeCycad(far = false): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [], base = new THREE.Color(0x3a6a30), tip = new THREE.Color(0x7aa858), bark = new THREE.Color(0x5a4a36), rnd = (k: number) => { const v = Math.sin(k * 45.164) * 43758.5453; return v - Math.floor(v); };
+  const t = new THREE.CylinderGeometry(0.15, 0.19, 0.62, far ? 5 : 8, 1, true).toNonIndexed(), c = new Float32Array(t.attributes.position.count * 3); t.deleteAttribute('uv');
+  for (let i = 0; i < c.length; i += 3) c.set([bark.r, bark.g, bark.b], i);
+  t.setAttribute('color', new THREE.BufferAttribute(c, 3)); t.translate(0, 0.11, 0); parts.push(t);
+  for (let k = 0; k < 34; k += far ? 3 : 1) {
+    const u = k / 33, len = (1.28 - 0.35 * u) * (0.9 + 0.2 * rnd(k)), rise = 0.35 + 0.9 * u, droop = 0.55 - 0.2 * u;
+    const f = far ? makeBladeFrond(len, droop, rise, base, tip, 0.24) : makeFrond(len, 13, 0.20, droop, rise, base, tip, k < 3 ? 0.5 : 0, 2);
+    f.rotateX(0.18 - 0.45 * u); f.rotateY(k * 2.399963 + 0.4 * rnd(k + 0.5)); f.translate(0, 0.40, 0);
+    parts.push(f);
+  }
+  const g = mergeGeometries(parts)!; parts.forEach((p) => p.dispose());
+  return g;
+}
+
 /** Corona: varias hojas repartidas en espiral; las bajas cuelgan y las altas se yerguen. */
 function makeCrown(n: number, len: number, pairs: number, leafLen: number, riseBase: number, droopBase: number, dead = 0, fruit = false, seg = 3): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
@@ -310,10 +326,64 @@ function makeSkirt(far = false): THREE.BufferGeometry {
   return g;
 }
 
-function trunkTexture(kind: 'phoenix' | 'wash'): THREE.CanvasTexture {
+/**
+ * Copa de una datilera (los Luceros, la calle San Vicente): las hojas salen en todas direcciones, de las jóvenes, casi derechas, a las viejas, que cuelgan, y todas se arquean hacia fuera.
+ * Los foliolos son estrechos y rígidos, uno de cada dos en otro plano, y apuntan hacia la punta de la hoja. `far`: la mitad de hojas y sin foliolos.
+ */
+export function makeDateCrown(far = false): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [], rnd = (k: number) => { const v = Math.sin(k * 45.164 + 3.1) * 43758.5453; return v - Math.floor(v); };
+  const N = far ? 23 : 46, PAIRS = 34, young = new THREE.Color(0xb4c68a), leaf = new THREE.Color(0x849c68), old = new THREE.Color(0x9c9466), rib = new THREE.Color(0xc4c088), m = new THREE.Matrix4(), e = new THREE.Euler(), c = new THREE.Color();
+  const put = (v: THREE.Vector3, k: THREE.Color, f: number) => { pos.push(v.x, v.y, v.z); col.push(k.r * f, k.g * f, k.b * f); };
+  for (let q = 0; q < N; q++) {
+    const k = far ? q * 2 : q, u = (k + 0.5) / 46, len = (4.35 - 0.5 * u) * (0.9 + 0.18 * rnd(k)), pitch = -0.52 + 1.98 * Math.pow(u, 0.85) + 0.16 * (rnd(k + 0.3) - 0.5), bend = (1.30 + 0.45 * rnd(k + 0.6)) * (1 - 0.6 * Math.max(0, 0.45 - u));
+    e.set(-pitch, k * 2.399963 + 0.35 * rnd(k + 0.8), 0, 'YXZ'); m.makeRotationFromEuler(e); m.setPosition(0, 0.05 + 0.25 * u, 0);
+    const n = far ? 4 : PAIRS, P: THREE.Vector3[] = [new THREE.Vector3(0, 0, 0.05)], T: THREE.Vector3[] = [new THREE.Vector3(0, 0, 1)], wide = far ? 0.50 : 0.62;
+    for (let i = 1; i <= n; i++) { const a = -bend * Math.pow(i / n, 1.7); T.push(new THREE.Vector3(0, Math.sin(a), Math.cos(a))); P.push(P[i - 1].clone().addScaledVector(T[i], len / n)); }
+    const spin = 1.1 * (rnd(k + 0.45) - 0.5), tone = (0.84 + 0.30 * rnd(k + 0.15)) * (0.74 + 0.52 * u), base = leaf.clone().lerp(young, 0.25 + 0.5 * u).lerp(old, Math.max(0, 0.55 - 2.6 * u) + 0.12 * rnd(k + 0.7));
+    const side = (i: number, s: number, up: number): THREE.Vector3 => { const a = spin * (i / n), w = Math.cos(up) * s, h = Math.sin(up), x = new THREE.Vector3(1, 0, 0), y = new THREE.Vector3().crossVectors(T[i], x); return x.multiplyScalar(w * Math.cos(a) - h * Math.sin(a)).addScaledVector(y, w * Math.sin(a) + h * Math.cos(a)); };
+    const wideAt = (t: number) => wide * Math.min(1, 0.22 + 2.6 * t) * (1 - 0.62 * Math.pow(t, 2.2)), lit = (t: number) => tone * (0.50 + 0.62 * Math.min(1, t * 1.5));      // junto al tronco, en penumbra
+    if (far) {
+      for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
+        const t0 = i / n, t1 = (i + 1) / n, a = P[i].clone(), b = P[i + 1].clone(), A = a.clone().addScaledVector(side(i, s, 0.25), wideAt(t0) * 0.72).addScaledVector(T[i], 0.25), B = b.clone().addScaledVector(side(i + 1, s, 0.25), wideAt(t1) * (i === n - 1 ? 0.1 : 0.72)).addScaledVector(T[i + 1], 0.2);
+        for (const v of [a, b, A, B]) v.applyMatrix4(m);
+        for (const [v, t] of [[a, t0], [b, t1], [A, t0], [b, t1], [B, t1], [A, t0]] as const) put(v, base, lit(t) * 0.95);
+      }
+      continue;
+    }
+    for (let i = 0; i < 4; i++) {                                                          // nervio
+      const a = Math.round((i / 4) * n), b = Math.round(((i + 1) / 4) * n), w0 = 0.055 * (1 - a / n * 0.85), w1 = 0.055 * (1 - b / n * 0.85), s0 = side(a, 1, 0), s1 = side(b, 1, 0);
+      const v = [P[a].clone().addScaledVector(s0, -w0), P[a].clone().addScaledVector(s0, w0), P[b].clone().addScaledVector(s1, -w1), P[b].clone().addScaledVector(s1, w1)].map((x) => x.applyMatrix4(m));
+      for (const j of [0, 1, 2, 1, 3, 2]) put(v[j], rib, Math.max(lit(j < 2 ? a / n : b / n), tone * 0.85));
+    }
+    for (let i = 2; i <= n; i++) for (const s of [-1, 1]) {
+      const t = i / n, h = rnd(k * 31 + i * 2 + s), along = 0.62 + 0.75 * t + 0.25 * h, up = (i % 2 ? 0.62 : 0.12) + 0.25 * (h - 0.5) - 0.3 * Math.max(0, 0.3 - u), L = wideAt(t) * (0.9 + 0.22 * h), out = side(i, s, up);
+      const root = P[i].clone(), a = root.clone().addScaledVector(T[i], -0.047), b = root.clone().addScaledVector(T[i], 0.047), tip = root.clone().addScaledVector(out, L).addScaledVector(T[i], L * along);
+      for (const v of [a, b, tip]) v.applyMatrix4(m);
+      tip.y -= 0.10 * L;                                                                    // el peso
+      c.copy(base).multiplyScalar(0.86 + 0.28 * h); put(a, c, lit(t) * 0.82); put(tip, c, lit(t) * 1.28); put(b, c, lit(t) * 0.82);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  return g;
+}
+
+function trunkTexture(kind: 'phoenix' | 'date' | 'wash'): THREE.CanvasTexture {
   const cv = document.createElement('canvas');
   cv.width = 128; cv.height = 256;
   const c = cv.getContext('2d')!;
+  if (kind === 'date') {                                                                    // tocones de las hojas cortadas: suben en espiral y el de abajo tapa el pie del de arriba
+    const rnd = (k: number) => { const v = Math.sin(k * 45.164) * 43758.5453; return v - Math.floor(v); };
+    c.fillStyle = '#352c25'; c.fillRect(0, 0, 128, 256);
+    for (let j = -3; j < 17; j++) for (let i = -2; i < 6; i++) {
+      const row = (j + 16) % 16, q = ((i + 8) % 4) * 17 + row * 5.3, x = i * 32 + ((row * 12) % 32) + 7 * (rnd(q) - 0.5), y = j * 16 + 7 * (rnd(q + 0.4) - 0.5), w = 13 + 5 * rnd(q + 0.7), top = w * (0.30 + 0.25 * rnd(q + 0.9)), lean = 6 * (rnd(q + 0.55) - 0.5), t = 0.72 + 0.5 * rnd(q + 0.2);
+      const g = c.createLinearGradient(0, y - 6, 0, y + 30), rgb = (r: number, v: number, b: number) => `rgb(${Math.round(r * t)},${Math.round(v * t)},${Math.round(b * t)})`;
+      g.addColorStop(0, rgb(150, 136, 117)); g.addColorStop(0.16, rgb(122, 107, 90)); g.addColorStop(0.55, rgb(84, 71, 59)); g.addColorStop(1, rgb(46, 38, 32)); c.fillStyle = g;
+      c.beginPath(); c.moveTo(x - w, y + 30); c.quadraticCurveTo(x - w * 0.9, y + 8, x - top + lean, y - 4); c.lineTo(x + top + lean, y - 6); c.quadraticCurveTo(x + w * 0.9, y + 8, x + w, y + 30); c.closePath(); c.fill();
+      c.strokeStyle = 'rgba(24,18,14,0.55)'; c.lineWidth = 1.4; c.stroke();
+      c.strokeStyle = 'rgba(30,23,18,0.35)'; c.lineWidth = 1; for (const o of [-0.35, 0.1, 0.4]) { c.beginPath(); c.moveTo(x + lean + top * o, y); c.lineTo(x + w * o * 1.2, y + 24); c.stroke(); }      // fibras
+    }
+  } else {
   c.fillStyle = kind === 'phoenix' ? '#7c6044' : '#8a735a';
   c.fillRect(0, 0, 128, 256);
   if (kind === 'phoenix') {
@@ -336,6 +406,7 @@ function trunkTexture(kind: 'phoenix' | 'wash'): THREE.CanvasTexture {
       c.fillRect(Math.random() * 128, Math.random() * 256, 1.2, 10 + Math.random() * 18);
     }
   }
+  }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -345,6 +416,8 @@ function trunkTexture(kind: 'phoenix' | 'wash'): THREE.CanvasTexture {
 
 export interface PalmAssets {
   phoenix: { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; trunkMat: THREE.Material; crownMat: THREE.Material; trunkLo: THREE.BufferGeometry; crownLo: THREE.BufferGeometry };
+  /** Datilera: tronco esbelto, casi igual de ancho de arriba abajo, y copa en surtidor. */
+  date: { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; trunkMat: THREE.Material; trunkLo: THREE.BufferGeometry; crownLo: THREE.BufferGeometry };
   wash: { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; skirt: THREE.BufferGeometry; trunkMat: THREE.Material; crownMat: THREE.Material; skirtMat: THREE.Material; trunkLo: THREE.BufferGeometry; crownLo: THREE.BufferGeometry; skirtLo: THREE.BufferGeometry };
   bulbGeo: THREE.BufferGeometry;
   bulbLo: THREE.BufferGeometry;
@@ -356,6 +429,7 @@ export function createPalmAssets(): PalmAssets {
   const trunkW = organicTrunk(new THREE.CylinderGeometry(0.14, 0.21, 1, 10, 8), 1, 0.35, 14, 0.02);
   const mapP = trunkTexture('phoenix'); mapP.repeat.set(2, 5);
   const mapW = trunkTexture('wash'); mapW.repeat.set(2, 9);
+  const mapD = trunkTexture('date'); mapD.repeat.set(2, 5);
   const leafMat = () => {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.62, metalness: 0.02 });
     applyFoliageWind(m, { ref: 3.6, amp: 0.32, flutter: 0.0, back: 0.35, outerOnly: false }, 'palm');   // las frondas se balancean y dejan pasar el sol a contraluz
@@ -367,6 +441,7 @@ export function createPalmAssets(): PalmAssets {
       trunk: trunkP, crown: makeCrown(22, 3.8, 12, 1.45, 1.0, 0.12, 4, true), trunkLo: new THREE.CylinderGeometry(0.3, 0.4, 1, 5, 1), crownLo: makeBladeCrown(20, 3.8, 1.05, 1.0, 0.12),   // copa llena y en arco
       trunkMat: new THREE.MeshStandardMaterial({ map: mapP, roughness: 0.95 }), crownMat: leafMat(),
     },
+    date: { trunk: organicTrunk(new THREE.CylinderGeometry(0.27, 0.30, 1, 12, 10), 1, 0.16, 17, 0.03), trunkLo: new THREE.CylinderGeometry(0.27, 0.31, 1, 5, 1), crown: makeDateCrown(), crownLo: makeDateCrown(true), trunkMat: new THREE.MeshStandardMaterial({ map: mapD, roughness: 0.95 }) },
     wash: {
       trunk: trunkW, crown: makeFanCrown(24, 1.05, 1.15, 11, 6), skirt, trunkLo: new THREE.CylinderGeometry(0.14, 0.21, 1, 4, 1), crownLo: makeFanCrown(14, 1.05, 1.15, 6, 2, false), skirtLo: makeSkirt(true),
       trunkMat: new THREE.MeshStandardMaterial({ map: mapW, roughness: 0.95 }), crownMat: leafMat(),

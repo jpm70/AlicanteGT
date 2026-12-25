@@ -17,9 +17,9 @@ import { dayGlsl, glossy, Lamps, retro } from './lamps';
 import { installPointQuads } from './pointlights';
 import { createHelicopter } from '../scene/createHelicopter';
 import { CollisionWorld, type BuildingCollider, type DriveMask } from './collision';
-import { GROUND, GROUND_COLOR, GROUND_NORMAL, GROUND_PARS, groundLevel, loadGroundTextures, slopeTexture } from './ground';
-import { heightAt, setDem, TILE, toLatLng, toLocal, type DemData } from './geo';
-import { createPalmAssets, makeKentia, makeLowPalm, type PalmAssets } from './palms';
+import { GROUND, GROUND_COLOR, GROUND_NORMAL, GROUND_PARS, groundLevel, groundSheet, loadGroundTextures, slopeTexture } from './ground';
+import { heightAt, setDem, setMound, TILE, toLatLng, toLocal, type DemData } from './geo';
+import { createPalmAssets, makeCycad, makeKentia, makeLowPalm, type PalmAssets } from './palms';
 import { Traffic, deckHook, type BusRoute, type ParkedRec, type RoadRec, type SpecialRec } from './traffic';
 import { Pedestrians } from './pedestrians';
 import { Cyclists } from './cyclists';
@@ -31,9 +31,11 @@ import { TreeSplit } from './treelod';
 import { WIND } from './wind';
 
 /** Árbol de la tesela: [x, z, 0 hoja ancha | 1 palmera, y si es monumental: copa m, altura m, diámetro del tronco m, especie (MON_SPECIES)]. */
-type TreeRec = [number, number, number, number?, number?, number?, number?];
-/** Cuarto dato de las plantas de un parterre: palmera baja de abanico (después van la altura del suelo, la del tronco y su grosor), mata de kentias o mata de seto (altura del suelo, giro y tamaño). */
-const LOW_PALM = 2, KENTIA = 3, HEDGE = 4;
+type TreeRec = [number, number, number, number?, number?, number?, number?, number?, number?];
+/** Cuarto dato de las plantas de un parterre: datilera (después van la altura del suelo y la del tronco), palmera baja de abanico (lo mismo y el grosor), mata de kentias, de seto, cica, pieza de seto recortado o cono recortado (altura del suelo, giro y tamaño; las del seto, también cuánto se estiran a lo alto, y la pieza recortada, su largo). */
+const DATE = 1, LOW_PALM = 2, KENTIA = 3, HEDGE = 4, CYCAD = 5, CLIPPED = 6, CONE = 7;
+/** Tercer dato de un árbol con su suelo y su tamaño (quinto y sexto datos): los del amor de los Luceros. */
+const GIVEN = 3;
 interface MonSpecies { sp: TreeSpecies; depth: number; tint: [number, number, number] }
 /** Especies del catálogo de árboles monumentales (mismo orden que MON_CODES en tools/build_tiles.py): forma, espesor de copa (fracción de la altura) y color. */
 const MON_SPECIES: MonSpecies[] = [
@@ -51,8 +53,10 @@ import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
 import { makeStoneMaterial, stoneFaces, stoneStub } from './stone';
 import { kerbGeometry, kerbSegments, makeKerbMaterial, WALK_COLOR, WALK_PARS } from './pavement';
 import { heightsOn, lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, type Ramp } from './streetworks';
-import { around, clearIn, dropPieces, fallenLeaves, footprint, headingOf, leafSpots, monumentsIn, soilIn, type Monument } from './monuments';
-import { bedGeometry, bedHeight, bedProps, bedSpots, BOWL_WALL, createWater, FLOOD, floodlight, hedgeGeometry, hedgeSpots, PATH, POOL, poolGeometry, POST, soilTexture, SPRAY } from './fountain';
+import { around, clearIn, dropInside, dropPieces, fallenLeaves, footprint, headingOf, leafSpots, monumentsIn, soilIn, spread, type Monument } from './monuments';
+import { clearPlaza, MAST, MAST_HEADS, plazaFlowers, plazaLawn, plazaLevels, plazaMasts, plazaPlants, plazaProps, plazaRound, plazaSand, plazaStone, plazaTextures, plazaWater, POOL as LAKE, type Levels, type PlazaTile } from './luceros';
+import { bedGeometry, bedHeight, bedProps, bedSpots, BOWL_WALL, createWater, FLOOD, floodlight, hedgeGeometry, hedgeSpots, PATH, POOL, poolGeometry, POST, soilTexture, SPRAY, WHITE } from './fountain';
+import { clippedCone, clippedHedge } from './topiary';
 import { FAR_LAYER, FAR_TREES, FarShadow, snapToTexel } from './farshadow';
 import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createMosaicTexture, createPaseoTexture } from './facades';
@@ -278,6 +282,9 @@ export class WorldScene {
   private lowPalm: ReturnType<typeof makeLowPalm> | null = null;
   private lowPalmFar: ReturnType<typeof makeLowPalm> | null = null;
   private kentia: { near: THREE.BufferGeometry; far: THREE.BufferGeometry } | null = null;
+  private cycad: { near: THREE.BufferGeometry; far: THREE.BufferGeometry } | null = null;
+  private clipped: { near: THREE.BufferGeometry; far: THREE.BufferGeometry }[] | null = null;
+  private topiary() { return this.clipped ??= [clippedHedge, clippedCone].map((make) => ({ near: make(), far: make(true) })); }
   private decks = new DeckIndex();
   private allDecks: DeckLine[] | null = null;                      // los de toda la ciudad, para recortar la calle que invaden (?corte=0: sin recortar)
   private readonly seamsOn = new URLSearchParams(window.location.search).get('juntas') !== '0';       // faldón en el borde de las teselas
@@ -791,6 +798,12 @@ export class WorldScene {
       const clear = clearIn(info.tx, info.tz, statues);
       for (const m of meshes) if (m.name === 'Park') dropPieces(m.geometry, m.scale, m.position, soilIn(info.tx, info.tz)); else if (m.name === 'Landmark') dropPieces(m.geometry, m.scale, m.position, clear, 12);
       if (clear.length) col.obstacles = ((col.obstacles ?? []) as BuildingCollider[]).filter((o) => o.id >= 0 || !clear.some(([x, z]) => Math.hypot(o.p.reduce((s, q) => s + q[0], 0) / o.p.length - x, o.p.reduce((s, q) => s + q[1], 0) / o.p.length - z) < 1.5));
+      const pz = monumentsIn(info.tx, info.tz).findIndex((m, i) => m.plaza && statues[i]), square = pz >= 0 ? plazaLevels() : null;      // la plaza de los Luceros: el suelo se levanta y lo que traía la zona dentro se quita
+      if (square) {
+        const { x, z, plaza } = monumentsIn(info.tx, info.tz)[pz], inside: Record<string, number> = { Landmark: 30, Detail: 28, Sidewalk: plaza!, Park: 29.4 };
+        setMound(square.mound); clearPlaza(col as PlazaTile);
+        for (const m of meshes) if (inside[m.name]) { dropInside(m.geometry, m.scale, m.position, x, z, inside[m.name]); await this.yieldIfLong(); }
+      }
       const wx = info.tx * TILE, wz = info.tz * TILE, cutter = new DeckCutter(this.cutOn ? this.allDecks ?? ((col.decks ?? []) as DeckLine[]) : [], heightAt, wx - 30, wz - 30, wx + TILE + 30, wz + TILE + 30);
       for (const m of meshes) {                        // la calle que atravesaba los puentes y tapaba las rampas de los túneles
         const lo = CUT_FROM[m.name];
@@ -902,7 +915,7 @@ export class WorldScene {
       }
       lt.group.add(gltf.scene);
       await this.pause();                               // el trabajo de una tesela se reparte en varios fotogramas para no dar tirones
-      this.addTrees(lt, [...((col.trees ?? []) as TreeRec[]), ...await this.addMonuments(lt, info, statues, meshes, col)]);
+      this.addTrees(lt, [...((col.trees ?? []) as TreeRec[]), ...await this.addMonuments(lt, info, statues, meshes, col, square)]);
       this.addLamps(lt, (col.lamps ?? []) as [number, number, number, number?][]);
       const decks = (col.decks ?? []) as DeckLine[];
       this.addTunnelSigns(lt, decks); await this.addTrenchParapets(lt, decks);
@@ -927,7 +940,7 @@ export class WorldScene {
       );
       await this.pause();
       const first = this.tiles.size === 0 && this.revealQueue.length === 0;                       // la primera tesela se muestra entera (se ve bajo la pantalla de carga); las demás, escalonadas
-      const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' || n === 'Sand' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' || n === 'Stone' ? 1 : 2);
+      const prio = (n: string) => (n === 'Ground' || n === 'Road' || n === 'Sidewalk' || n === 'Park' || n === 'Water' || n === 'Sand' || n === 'Lawn' || n === 'Path' ? 0 : n === 'Walls' || n === 'Roofs' || n === 'Landmark' || n === 'Stone' ? 1 : 2);
       const pend: { o: THREE.Object3D; key: string; tris: number; p: number }[] = [];
       lt.group.traverse((o) => {
         const mm = o as THREE.Mesh; if (!mm.isMesh) return;
@@ -944,6 +957,7 @@ export class WorldScene {
       this.streets.set(key, (col.streets ?? []) as [string, number[][]][]);
       this.peds.addCrosswalks(key, (col.cross ?? []) as number[][]);
       this.peds.addSeats(key, (col.seats ?? []) as number[][]);
+      if (square) this.peds.addRounds(key, [plazaRound()]);
       this.peds.addBeach(key, ((col as { beach?: number[][] }).beach ?? []) as number[][]);
       this.loadedCount = this.tiles.size;
       if (this.prof) { const ms = performance.now() - tTile; this.prof.tileMax = Math.max(this.prof.tileMax ?? 0, ms); this.prof.tiles = (this.prof.tiles ?? 0) + 1; }
@@ -1241,7 +1255,7 @@ export class WorldScene {
     this.streets.delete(key);
     this.signals.unregister(key);
     this.peds.removeCrosswalks(key);
-    this.peds.removeSeats(key);
+    this.peds.removeSeats(key); this.peds.removeRounds(key);
     this.traffic.removeTile(key);
     this.tiles.delete(key);
     this.warmed.clear();                                                      // al soltar los materiales de la tesela puede irse su shader: la siguiente que lo use lo prepara otra vez
@@ -1467,7 +1481,7 @@ export class WorldScene {
 
   /** Farolas y semáforos instanciados (los semáforos van en las aceras, orientados a lo largo de la vía). */
   private addLamps(lt: LoadedTile, lamps: [number, number, number, number?][]) {
-    const poles = lamps.filter((l) => l[2] === 0);
+    const poles = lamps.filter((l) => l[2] !== 1);                                                     // 2: las altas de la plaza de los Luceros, que ya están hechas (luceros.ts): aquí, solo sus tres focos
     const sigs = lamps.filter((l) => l[2] === 1);
     const metal = new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.6, metalness: 0.5 });
     const glow = new THREE.MeshStandardMaterial({ color: 0xffe2a8, emissive: 0xffd48a, emissiveIntensity: 0.6, roughness: 0.4 });
@@ -1476,13 +1490,16 @@ export class WorldScene {
     this.lampMats.push(glow);
     glow.emissiveIntensity = 0.6 + 3.4 * this.light.lamp;
     lt.lamps = new Float32Array(poles.length * 3);
-    poles.forEach(([x, z], i) => { lt.lamps![i * 3] = x; lt.lamps![i * 3 + 1] = heightAt(x, z) + 5.8; lt.lamps![i * 3 + 2] = z; });
+    /** Las altas alumbran la calzada, no la copa de la palmera que tienen al lado. */
+    const beam = (x: number, z: number, yaw: number, out: number): [number, number] => [x + Math.sin(yaw) * out, z + Math.cos(yaw) * out];
+    poles.forEach(([x, z, kind, yaw = 0], i) => { const [lx, lz] = kind === 2 ? beam(x, z, yaw, 6) : [x, z]; lt.lamps!.set([lx, heightAt(lx, lz) + (kind === 2 ? 7.5 : 5.8), lz], i * 3); });
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const one = new THREE.Vector3(1, 1, 1);
     const up = new THREE.Vector3(0, 1, 0);
     const mk = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => {
       const im = new THREE.InstancedMesh(geo, mat, Math.max(n, 1));
+      im.count = n;                                                              // sin ninguna, no se dibuja la que sobra
       im.frustumCulled = false;
       lt.group.add(im);
       return im;
@@ -1491,21 +1508,24 @@ export class WorldScene {
     const [ta, tb] = lt.key.split('_').map(Number);
     const lx0 = ta * TILE, lz0 = tb * TILE, LNC = this.quality <= 2 ? 2 : 3, LSZ = TILE / LNC;
     const lcl = (v: number) => (v < 0 ? 0 : v >= LNC ? LNC - 1 : v);
-    const lampGroups: [number, number][][] = Array.from({ length: LNC * LNC }, () => []);
-    for (const [x, z] of poles) lampGroups[lcl(Math.floor((z - lz0) / LSZ)) * LNC + lcl(Math.floor((x - lx0) / LSZ))].push([x, z]);
+    const lampGroups: [number, number, number, number?][][] = Array.from({ length: LNC * LNC }, () => []);
+    for (const l of poles) lampGroups[lcl(Math.floor((l[1] - lz0) / LSZ)) * LNC + lcl(Math.floor((l[0] - lx0) / LSZ))].push(l);
     const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, 6, 6), headGeo = new THREE.SphereGeometry(0.28, 8, 6), poolGeo = new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2);
     lampGroups.forEach((g, k) => {
       if (!g.length) return;
-      const pp = mk(poleGeo, metal, g.length);
-      const ph = mk(headGeo, glow, g.length);
+      const tall = g.filter((l) => l[2] === 2), low = g.filter((l) => l[2] !== 2);
+      const pp = mk(poleGeo, metal, low.length);
+      const ph = mk(headGeo, glow, low.length + tall.length * MAST_HEADS.length);
       const pool = mk(poolGeo, this.getPoolMat(), g.length);                  // charco de luz en el suelo bajo cada farola (aditivo; solo se nota de noche y al atardecer)
       pool.renderOrder = 5;
-      g.forEach(([x, z], i) => {
+      low.forEach(([x, z], i) => {
         const y = heightAt(x, z);
         m.compose(new THREE.Vector3(x, y + 3, z), q, one); pp.setMatrixAt(i, m);
         m.compose(new THREE.Vector3(x, y + 6.1, z), q, one); ph.setMatrixAt(i, m);
         m.compose(new THREE.Vector3(x, y + 0.09, z), q, one); pool.setMatrixAt(i, m);
       });
+      tall.forEach(([x, z, , yaw = 0], i) => { const [lx, lz] = beam(x, z, yaw, 7); pool.setMatrixAt(low.length + i, m.compose(new THREE.Vector3(lx, heightAt(lx, lz) + 0.09, lz), q, new THREE.Vector3(1.4, 1, 1.4))); });
+      tall.forEach(([x, z, , yaw = 0], i) => MAST_HEADS.forEach((o, j) => ph.setMatrixAt(low.length + i * MAST_HEADS.length + j, m.compose(new THREE.Vector3(x + Math.cos(yaw) * o, heightAt(x, z) + MAST - 0.015, z - Math.sin(yaw) * o), q, new THREE.Vector3(0.62, 0.16, 0.62)))));
       [pp, ph, pool].forEach((im) => { im.instanceMatrix.needsUpdate = true; });
       (lt.lampChunks ??= []).push({ ims: [pp, ph, pool], cx: lx0 + ((k % LNC) + 0.5) * LSZ, cz: lz0 + (Math.floor(k / LNC) + 0.5) * LSZ, r: LSZ * 0.72 });
     });
@@ -1567,11 +1587,12 @@ export class WorldScene {
   }
 
   /** Monumentos modelados aparte (monuments.ts), apoyados en la malla del suelo de verdad, que en los parterres queda por debajo de la altura del terreno. Devuelve sus palmeras. */
-  private async addMonuments(lt: LoadedTile, info: { tx: number; tz: number }, statues: (GLTF | null)[], meshes: THREE.Mesh[], col: { obstacles?: BuildingCollider[] }): Promise<TreeRec[]> {
+  private async addMonuments(lt: LoadedTile, info: { tx: number; tz: number }, statues: (GLTF | null)[], meshes: THREE.Mesh[], col: { obstacles?: BuildingCollider[] }, square: Levels | null): Promise<TreeRec[]> {
     const list = monumentsIn(info.tx, info.tz), palms: TreeRec[] = [], x0 = info.tx * TILE, z0 = info.tz * TILE;
     if (!list.length) return palms;
     const floor = meshes.filter((m) => m.name === 'Ground' || m.name === 'Sidewalk').map((m) => ({ geo: m.geometry, scale: m.scale, position: m.position }));
     for (const [i, m] of list.entries()) {
+      if (m.plaza) { if (square && statues[i]) await this.addPlaza(lt, m, statues[i]!, square, palms); continue; }
       const low = m.palms ?? [], near = [...low, ...(m.kentias ?? [])].map(([r, b]) => around(m, r, b)), leaves = leafSpots(m), soil = m.bowl ? bedSpots().map(([x, z]) => [m.x + x, m.z + z]) : [];
       const pts = Float32Array.from([[m.x, m.z], ...near, ...soil].flat().concat([...leaves]), (v, k) => v - (k & 1 ? z0 : x0));
       const y = await heightsOn(floor, pts, x0, z0, () => this.yieldIfLong()), at = (k: number, x: number, z: number) => (Number.isFinite(y[k]) ? y[k] : heightAt(x, z));
@@ -1597,6 +1618,43 @@ export class WorldScene {
       }
     }
     return palms;
+  }
+
+  /** La plaza de los Luceros entera (luceros.ts): la fuente de Levante, su agua, el paseo, el césped, las escaleras y lo que hay plantado. */
+  private async addPlaza(lt: LoadedTile, m: Monument, statue: GLTF, L: Levels, plants: TreeRec[]): Promise<void> {
+    const rest = () => this.yieldIfLong(), one = new THREE.Vector3(1, 1, 1), turn = headingOf(m), g = new THREE.Group(), site = new THREE.Group();
+    const add = (to: THREE.Group, mesh: THREE.Mesh, name: string, r: number, reach: number, cast: boolean, detail = false) => {
+      mesh.name = name; mesh.receiveShadow = true; mesh.castShadow = cast; to.add(mesh); (lt.chunks ??= []).push({ mesh, cx: m.x, cz: m.z, r, detail, reach });
+    };
+    g.position.set(m.x, L.water, m.z); site.position.set(m.x, 0, m.z); g.rotation.y = site.rotation.y = turn;
+    const mesh = statue.scene.getObjectByProperty('isMesh', true) as THREE.Mesh, mat = mesh.material as THREE.MeshStandardMaterial;
+    mesh.geometry = spread(mesh.geometry, mesh.userData.span as number); await rest();
+    if (mat.map) { mat.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); lt.textures.push(mat.map); }
+    const parent = mesh.parent!; add(g, mesh, 'Monument', m.height, m.reach, true); if (parent !== g) { parent.add(mesh); g.add(statue.scene); }
+    const [grass, sand] = await plazaTextures(await Promise.race([groundSheet, new Promise<null>((r) => setTimeout(r, 4000, null))]), rest); lt.textures.push(grass, sand);
+    const lawn = new THREE.MeshStandardMaterial({ map: grass, roughness: 0.96 }), path = new THREE.MeshStandardMaterial({ map: sand, roughness: 0.96 });
+    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), still = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.4 });
+    mat.color = WHITE.stone; still.color = WHITE.pool;
+    add(site, new THREE.Mesh(plazaLawn(L), lawn), 'Lawn', 30, 1e4, false); await rest();
+    add(site, new THREE.Mesh(plazaSand(L), path), 'Path', 24, 1e4, false); await rest();
+    const stone = plazaStone(L); await rest();
+    const cut = this.stoneOn ? await stoneFaces(stone, one, new THREE.Vector3(), L.ground, rest) : null, faces = cut ?? stone;
+    if (!cut) faces.computeVertexNormals();
+    await this.srgbToLinearColors(faces.getAttribute('color') as THREE.BufferAttribute);
+    add(site, cut ? this.stoneMesh(cut) : new THREE.Mesh(faces, this.sharedMat('Landmark')), 'Stone', 30, 1e4, true); await rest();
+    add(site, new THREE.Mesh(plazaProps(L), paint), 'Props', 28, 160, true, true); await rest();
+    add(site, new THREE.Mesh(plazaMasts(L), paint), 'Masts', 29, 600, true); await rest();
+    add(site, new THREE.Mesh(plazaFlowers(L), paint), 'Flowers', 29, 120, false, true); await rest();
+    add(g, new THREE.Mesh(poolGeometry([3.9, 5.2, 6.6, 8.2, LAKE + 0.02], [0xe4efe6, 0xd3e8df, 0xc3e0d6, 0xbadbd1, 0xa9cbc0], 64), still), 'Pool', LAKE, m.reach, false);
+    const water = createWater(plazaWater()); add(g, water, 'Fountain', LAKE, m.reach, false); water.receiveShadow = false; await rest();
+    lt.materials.push(mat, lawn, path, paint, still, water.material as THREE.Material);
+    lt.group.add(g, site);
+    const p = plazaPlants(L);
+    for (const [x, z, y, tall] of p.dates) plants.push([x, z, 1, DATE, y, tall]);
+    for (const [x, z, y, size] of p.trees) plants.push([x, z, GIVEN, 0, y, size]);
+    for (const [x, z, y, spin, size] of p.cycads) plants.push([x, z, 1, CYCAD, y, spin, size]);
+    if (this.trees) for (const [x, z, y, spin, size, tall, kind, long] of p.bushes) plants.push([x, z, 1, [HEDGE, CLIPPED, CONE][kind], y, spin, size, tall, long]);
+    if (this.trees) for (const make of [hedgeGeometry, () => this.topiary()]) { make(); await rest(); }
   }
 
   /** El agua y el parterre de la fuente de la Aguadora (fountain.ts). `g`: el grupo del monumento, con el origen en la superficie del agua, y `stone` su material; `floor`: altura del suelo en bedSpots(). Devuelve la altura de la tierra en cada sitio. */
@@ -1734,7 +1792,7 @@ export class WorldScene {
 
   private addTreesGroup(lt: LoadedTile, trees: TreeRec[], cx: number, cz: number, r: number) {
     const palms = trees.filter((t) => t[2] === 1);
-    const broad = trees.filter((t) => t[2] === 0 || t[2] === 2);                    // 2 = árbol de monte (Benacantil, Tossal): pino carrasco, alguno acebuche
+    const broad = trees.filter((t) => t[2] !== 1);                                  // 2 = árbol de monte (Benacantil, Tossal): pino carrasco, alguno acebuche
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const one = new THREE.Vector3(1, 1, 1);
@@ -1758,7 +1816,7 @@ export class WorldScene {
     const mons = new Map<number, TreeRec[]>();                                      // árboles monumentales del catálogo, por especie
     for (const t of broad) {
       if (t[3]) { const c = t[6] ?? 0; if (!mons.has(c)) mons.set(c, []); mons.get(c)!.push(t); continue; }
-      const sp: TreeSpecies = t[2] === 2 ? (h01(t[0], t[1], 8) < 0.82 ? 'pino' : 'olivo')
+      const sp: TreeSpecies = t[2] === GIVEN ? 'comun' : t[2] === 2 ? (h01(t[0], t[1], 8) < 0.82 ? 'pino' : 'olivo')
         : h01(t[0], t[1], 1) < 0.75 ? pickSp(h01(Math.floor(t[0] / 45), Math.floor(t[1] / 45), 2)) : pickSp(h01(t[0], t[1], 3));
       if (!bySp.has(sp)) bySp.set(sp, []);
       bySp.get(sp)!.push(t);
@@ -1771,10 +1829,10 @@ export class WorldScene {
       const bt = mk(geo.trunk, trunkMat, list.length, true); bt.receiveShadow = !!this.trees;
       const bc = mk(geo.crown, leafMat, list.length, true);
       (lt.lod ??= []).push({ ims: [bt, bc], hi: [geo.trunk, geo.crown], lo: [geo.trunkLo, geo.crownLo], near: true, cx, cz, r });
-      list.forEach(([x, z], i) => {
-        const y = heightAt(x, z);
+      list.forEach(([x, z, kind, , ground, size], i) => {
+        const y = kind === GIVEN ? ground! : heightAt(x, z);
         const rq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h01(x, z, 4) * 6.28);
-        const sc = 0.82 + h01(x, z, 5) * 0.36;
+        const sc = kind === GIVEN ? size! : 0.82 + h01(x, z, 5) * 0.36;
         const lean = new THREE.Vector3(def.trunk.bend * def.trunk.h * 0.25 * sc, 0, 0).applyQuaternion(rq);   // la copa va sobre la punta del tronco torcido
         m.compose(new THREE.Vector3(x, y - 0.05, z), rq, new THREE.Vector3(sc, sc, sc)); bt.setMatrixAt(i, m);
         tc.setHex(def.trunk.color).multiplyScalar(0.9 + h01(x, z, 6) * 0.2); bt.setColorAt(i, tc);
@@ -1788,7 +1846,7 @@ export class WorldScene {
     // palmeras: Phoenix canariensis (60 %) y Washingtonia (40 %), con altura, inclinación y color propios
     const assets = (this.palmAssets ??= createPalmAssets());
     const hash = (x: number, z: number) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
-    const datil = palms.filter((p) => p[3] === 1);                               // datileras altas de alineación (calle San Vicente)
+    const datil = palms.filter((p) => p[3] === DATE);                            // datileras altas de alineación (calle San Vicente) y las de los Luceros, con su suelo y su alto
     const phoenix = palms.filter((p) => !p[3] && hash(p[0], p[1]) < 0.6);
     const wash = palms.filter((p) => !p[3] && hash(p[0], p[1]) >= 0.6);
     const low = palms.filter((p) => p[3] === LOW_PALM);
@@ -1798,19 +1856,19 @@ export class WorldScene {
     const planting = (
       list: TreeRec[],
       trunkIM: THREE.InstancedMesh, crownIM: THREE.InstancedMesh, bulbIM: THREE.InstancedMesh, skirtIM: THREE.InstancedMesh | null,
-      hMin: number, hMax: number, radius: number, crownScale: number
+      hMin: number, hMax: number, radius: number, crownScale: number, bulb = 1.35
     ) => {
-      list.forEach(([x, z], i) => {
+      list.forEach(([x, z, , , ground, tall], i) => {
         const r1 = hash(x * 1.7, z * 2.3), r2 = hash(x * 3.1, z * 0.7), r3 = hash(x * 0.9, z * 4.1);
-        const H = hMin + (hMax - hMin) * r1;
+        const H = tall ?? hMin + (hMax - hMin) * r1;
         const tilt = 0.02 + r2 * 0.06, az = r3 * Math.PI * 2;
         dir.set(Math.sin(tilt) * Math.cos(az), Math.cos(tilt), Math.sin(tilt) * Math.sin(az));
         const quat = new THREE.Quaternion().setFromUnitVectors(up, dir);
-        const y = heightAt(x, z);
+        const y = ground ?? heightAt(x, z);
         const base = new THREE.Vector3(x, y, z);
         const topP = base.clone().addScaledVector(dir, H);
         m.compose(base.clone().addScaledVector(dir, H / 2), quat, new THREE.Vector3(radius, H, radius)); trunkIM.setMatrixAt(i, m);
-        m.compose(topP.clone().addScaledVector(dir, -0.1), quat, new THREE.Vector3(radius * 1.35, radius * 1.1, radius * 1.35)); bulbIM.setMatrixAt(i, m);
+        m.compose(topP.clone().addScaledVector(dir, -0.1), quat, new THREE.Vector3(radius * bulb, radius * 1.1, radius * bulb)); bulbIM.setMatrixAt(i, m);
         const crownQ = new THREE.Quaternion().setFromAxisAngle(up, r2 * 6.28).premultiply(quat);
         const cs = crownScale * (0.85 + r1 * 0.35);
         m.compose(topP, crownQ, new THREE.Vector3(cs, cs, cs)); crownIM.setMatrixAt(i, m);
@@ -1828,9 +1886,9 @@ export class WorldScene {
       planting(phoenix, tI, cI, bI, null, 6.2, 9.8, 1, 1.0);
     }
     if (datil.length) {
-      const tI = mk(assets.phoenix.trunk, assets.phoenix.trunkMat, datil.length, true), cI = mk(assets.phoenix.crown, assets.phoenix.crownMat, datil.length), bI = mk(assets.bulbGeo, assets.phoenix.trunkMat, datil.length);
-      (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.phoenix.trunk, assets.phoenix.crown, assets.bulbGeo], lo: [assets.phoenix.trunkLo, assets.phoenix.crownLo, assets.bulbLo], near: true, cx, cz, r });
-      planting(datil, tI, cI, bI, null, 11.5, 15.5, 0.8, 0.95);                // tronco alto y esbelto, copa algo menor
+      const tI = mk(assets.date.trunk, assets.date.trunkMat, datil.length, true), cI = mk(assets.date.crown, assets.phoenix.crownMat, datil.length), bI = mk(assets.bulbGeo, assets.date.trunkMat, datil.length);
+      (lt.lod ??= []).push({ ims: [tI, cI, bI], hi: [assets.date.trunk, assets.date.crown, assets.bulbGeo], lo: [assets.date.trunkLo, assets.date.crownLo, assets.bulbLo], near: true, cx, cz, r });
+      planting(datil, tI, cI, bI, null, 11.5, 15.5, 0.76, 0.95, 0.62);         // tronco esbelto, sin la piña gruesa de las canarias
     }
     if (wash.length) {
       const tI = mk(assets.wash.trunk, assets.wash.trunkMat, wash.length, true), cI = mk(assets.wash.crown, assets.wash.crownMat, wash.length), bI = mk(assets.bulbGeo, assets.wash.trunkMat, wash.length), sI = mk(assets.wash.skirt, assets.wash.skirtMat, wash.length);
@@ -1848,15 +1906,15 @@ export class WorldScene {
       });
       tI.instanceMatrix.needsUpdate = cI.instanceMatrix.needsUpdate = cI.instanceColor!.needsUpdate = true;
     }
-    for (const kind of [KENTIA, HEDGE]) {                                          // matas de los parterres: van por su sitio exacto, giro y tamaño
+    for (const kind of [KENTIA, HEDGE, CYCAD, CLIPPED, CONE]) {                                        // matas de los parterres: van por su sitio exacto, giro y tamaño
       const list = palms.filter((p) => p[3] === kind);
       if (!list.length) continue;
-      const seto = kind === HEDGE, geo = seto ? hedgeGeometry() : (this.kentia ??= { near: makeKentia(), far: makeKentia(true) }), im = mk(geo.near, seto ? leafMat : assets.phoenix.crownMat, list.length, true);
+      const seto = kind === HEDGE || kind >= CLIPPED, geo = kind >= CLIPPED ? this.topiary()[kind - CLIPPED] : seto ? hedgeGeometry() : kind === CYCAD ? (this.cycad ??= { near: makeCycad(), far: makeCycad(true) }) : (this.kentia ??= { near: makeKentia(), far: makeKentia(true) }), im = mk(geo.near, seto ? leafMat : assets.phoenix.crownMat, list.length, true);
       (lt.lod ??= []).push({ ims: [im], hi: [geo.near], lo: [geo.far], near: true, cx, cz, r });
-      list.forEach(([x, z, , , ground, turn, size], i) => {
+      list.forEach(([x, z, , , ground, turn, size, tall, long], i) => {
         const r1 = hash(x * 1.7, z * 2.3), g = 0.85 + 0.3 * hash(x * 3.1, z * 0.7);
-        im.setMatrixAt(i, m.compose(new THREE.Vector3(x, ground!, z), q.setFromAxisAngle(up, turn!), new THREE.Vector3(size!, size! * (seto ? 0.66 + 0.26 * r1 : 0.9 + 0.2 * r1), size!)));
-        im.setColorAt(i, seto ? tint.setRGB(g, g, g) : tint.setRGB(g * 0.74, g * 0.78, g * 0.72));
+        im.setMatrixAt(i, m.compose(new THREE.Vector3(x, ground!, z), q.setFromAxisAngle(up, turn!), new THREE.Vector3(long ?? size!, tall ?? size! * (seto ? 0.66 + 0.26 * r1 : 0.9 + 0.2 * r1), size!)));
+        im.setColorAt(i, seto ? tint.setRGB(g, g, g) : kind === CYCAD ? tint.setRGB(g * 1.12, g * 1.02, g * 0.82) : tint.setRGB(g * 0.74, g * 0.78, g * 0.72));
       });
       im.instanceMatrix.needsUpdate = im.instanceColor!.needsUpdate = true;
     }
