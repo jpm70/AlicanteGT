@@ -34,6 +34,15 @@ describe('suelo', () => {
   test('sin las texturas cargadas no se usan, sea cual sea la calidad', () => {
     for (const q of [0, 4, 6]) { groundLevel(q); expect(GROUND.uGndOn.value).toBe(0); }
   });
+  test('una sombra de la foto no se toma por una pista azul, y una piscina a la sombra sigue siendo azul', () => {
+    const body = GROUND_PARS.match(/float gdBlue\(vec3 c\)\{(.*)\}/)![1].replace(/float /g, 'let '), smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const run = new Function('c', 'gdL', 'max', 'smoothstep', body) as (c: THREE.Color, l: (c: THREE.Color) => number, m: typeof Math.max, s: typeof smooth) => number;
+    const blue = (r: number, g: number, b: number) => run(new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace), (c) => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722, Math.max, smooth);
+    for (const c of [[14, 20, 28], [17, 24, 33], [24, 32, 42], [30, 38, 48], [40, 48, 58]] as const) expect(blue(...c)).toBeLessThan(0.05);      // sombras de edificios y de árboles
+    for (const c of [[200, 196, 188], [120, 124, 130], [92, 74, 52], [70, 96, 52]] as const) expect(blue(...c)).toBeLessThan(0.05);                 // hormigón, asfalto, tierra, césped
+    for (const c of [[40, 90, 150], [60, 160, 200], [90, 130, 190], [10, 45, 100], [18, 62, 104]] as const) expect(blue(...c)).toBeGreaterThan(0.9);      // pistas y piscinas; las dos últimas, a la sombra
+    expect(GROUND_COLOR.match(/gdBlue\(/g)!.length).toBe(3);                                                        // en las dos calidades y en lo que rodea a la pista
+  });
   test('el sombreador está completo y no calcula gradientes dentro de sus ramas', () => {
     for (const s of [GROUND_COLOR, GROUND_NORMAL, GROUND_PARS]) {
       expect(s.split('{').length).toBe(s.split('}').length); expect(s.split('(').length).toBe(s.split(')').length);
