@@ -225,7 +225,7 @@ export function patchPedMaterial(mat: THREE.MeshStandardMaterial, timeU: { value
         float ph = uTime * 7.0 * aSpd + aPhase;
         float amp = min(aSpd, 1.0);
         float sw = sin(ph) * 0.62 * aLimb * amp;
-        float bob = abs(sin(ph)) * 0.022 * amp;
+        float stride = abs(sin(ph)) * 0.62 * amp, bob = 0.01 * stride - 0.4 * (1.0 - cos(stride));      // con las piernas abiertas la cadera baja: siempre hay un pie en el suelo
         bool phone = fbit(aFlags, 9.0) > 0.5 && aLimb > 0.5;
         bool seated = fbit(aFlags, 12.0) > 0.5;                       // sentado en una terraza: piernas dobladas, brazos adelante, sin andar
         if (seated) { sw = 0.0; bob = 0.0; phone = true; }

@@ -23,6 +23,10 @@ interface Cross { cx: number; cz: number; fx: number; fz: number; w: number; sid
 const MAX_PEDS = 320;
 /** Peatón sentado en una terraza (fijo): posición del asiento, hacia dónde mira y aspecto. */
 interface Seated { x: number; z: number; yaw: number; look: Look; lift?: number }
+/** `cls` de los paseos por los que se dan vueltas (la plaza de los Luceros). */
+const ROUND = 'paseo';
+/** Alto de las aceras y de la calzada sobre el terreno (tools/build_tiles.py). */
+const PAVEMENT = 0.12, ROADWAY = 0.03;
 const WALK_V = 1.35;
 /** Parada (de autobús o andén del TRAM) con gente esperando: huecos donde ponerse y cuántos hay ahora. Al llegar el autobús o el tranvía suben todos y vuelve a llenarse poco a poco. */
 interface Stop { x: number; z: number; tram: boolean; spots: Seated[] | null; max: number; n: number; regen: number; retry: number }
@@ -140,13 +144,41 @@ export class Pedestrians {
 
   addCrosswalks(key: string, list: number[][]) { this.crosswalks.set(key, list); }
 
-  /** Asientos ocupados de las terrazas de la tesela: [x, z, yaw]. */
+  /** Segundos que quedan para poblar la calle sin miramientos: al empezar o al saltar a otro sitio. Después, la gente solo aparece y se va donde no se ve. */
+  private fresh = 3;
+  /** ¿Está donde nadie nota que alguien aparece o se marcha? Lejos, o a la espalda del jugador. */
+  private unseen(x: number, z: number): boolean {
+    const dx = x - this.car.x, dz = z - this.car.z;
+    return dx * dx + dz * dz > 60 * 60 || dx * this.car.hx + dz * this.car.hz < -14;
+  }
+  private mayAppear(x: number, z: number): boolean { return this.fresh > 0 || this.unseen(x, z); }
+
+  /** Asientos ocupados de las terrazas y los bancos de la tesela: [x, z, yaw, y a qué altura del suelo están (0,12, la de una acera, si no se dice)]. */
   addSeats(key: string, list: number[][]) {
-    this.seated.set(key, list.map(([x, z, yaw]) => {
+    this.seated.set(key, list.map(([x, z, yaw, lift]) => {
       const look = randomLook();
       look.flags |= 1 << F.SEATED; look.flags &= ~((1 << F.BACKPACK) | (1 << F.BAG));
-      return { x, z, yaw, look };
+      return { x, z, yaw, lift, look };
     }));
+  }
+
+  /** Paseos de la tesela por los que la gente da vueltas: la línea, cerrada, cuánto se apartan de ella a cada lado (m) y cuántos hay a la vez. */
+  private rounds = new Map<string, { way: Way; half: number; n: number }[]>();
+  addRounds(key: string, list: { pts: [number, number][]; half: number; n: number }[]) {
+    this.rounds.set(key, list.map(({ pts, half, n }) => {
+      const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      return { way: { id: -3, cls: ROUND, ow: 0, w: 0, pts, cum, len: cum[cum.length - 1], tiles: new Set<string>() }, half, n };
+    }));
+  }
+  removeRounds(key: string) { this.rounds.delete(key); }
+  private spawnRound(way: Way, half: number, px: number, pz: number) {
+    const look = Math.random() < 0.25 ? touristLook() : randomLook(), dir = Math.random() < 0.5 ? 1 : -1, off = (2 * Math.random() - 1) * half;
+    const p: Ped = { way, dir, s: Math.random() * way.len, side: 1, off, v: 0, vwalk: (0.85 + Math.random() * 0.45) * look.speed, x: 0, z: 0, fx: 0, fz: 1, phase: Math.random() * 6.28, look, pause: Math.random() < 0.3 ? 2 + Math.random() * 9 : 0, flee: 0, bad: 0 };
+    this.place(p);
+    const d = Math.hypot(p.x - px, p.z - pz); if (d < 8 || d > 120 || !this.mayAppear(p.x, p.z)) return;
+    p.v = p.pause ? 0 : p.vwalk; this.peds.push(p);
+    if (!look.child && Math.random() < 0.15) p.dog = Math.random();
+    if (Math.random() < 0.4 && !look.child) { const q: Ped = { ...p, dog: undefined, look: randomLook(), phase: p.phase + 1.7, off: off > 0 ? off - 0.7 : off + 0.7 }; this.place(q); this.peds.push(q); }      // de dos en dos, al mismo paso
   }
   removeSeats(key: string) { this.seated.delete(key); }
   removeCrosswalks(key: string) { this.crosswalks.delete(key); }
@@ -162,6 +194,13 @@ export class Pedestrians {
     const o = s0 + (s1 - s0) * c.a;
     p.x = c.cx + nx * o; p.z = c.cz + nz * o;
     p.fx = -nx * c.side; p.fz = -nz * c.side;
+  }
+
+  /** Altura del suelo que pisa, sobre el terreno: la acera; en un cruce, baja por el vado hasta la calzada; en un paseo, el propio terreno. */
+  private footing(p: Ped): number {
+    if (!p.cw) return p.way.cls === ROUND ? 0.01 : PAVEMENT;
+    const all = p.cw.w + 1.8, d = p.cw.a * all, down = Math.min(1, Math.min(d, all - d) / 0.9);
+    return PAVEMENT + (ROADWAY - PAVEMENT) * down;
   }
 
   private crossReady(c: Cross): boolean {
@@ -180,7 +219,7 @@ export class Pedestrians {
     for (let tries = 0; tries < 8 && all.length; tries++) {
       const c = all[Math.floor(Math.random() * all.length)];
       const d = Math.hypot(c[0] - px, c[1] - pz);
-      if (d < 15 || d > 110) continue;
+      if (d < 15 || d > 110 || !this.mayAppear(c[0], c[1])) continue;
       if (this.peds.filter((q) => q.cw && Math.hypot(q.cw.cx - c[0], q.cw.cz - c[1]) < 3).length >= 2) continue;
       const side: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
       const p: Ped = {
@@ -233,7 +272,7 @@ export class Pedestrians {
       };
       if (!this.pickOffset(p)) continue;
       const d = Math.hypot(p.x - px, p.z - pz);
-      if (d < 20 || d > 120) continue;
+      if (d < 20 || d > 120 || !this.mayAppear(p.x, p.z)) continue;
       p.v = p.vwalk;
       if (!look.child && Math.random() < 0.13) p.dog = Math.random();
       this.peds.push(p);
@@ -278,13 +317,20 @@ export class Pedestrians {
     if (!this.enabled) { this.mesh.count = 0; this.dogs.sync([], 0); return; }
     this.timeU.value += dt;
     const { ways } = this.traffic.graph();
-    const target = Math.round(60 * density);
-    const nCross = this.peds.filter((q) => q.cw).length;
-    if (nCross < Math.round(16 * density)) this.spawnCross(px, pz);
-    if (this.peds.length - nCross < target && ways.length) { this.spawn(px, pz, ways); this.spawn(px, pz, ways); }
-    this.roadObst = [];
     const hx = Math.sin(headingRad), hz = -Math.cos(headingRad);
+    if (Math.hypot(px - this.car.x, pz - this.car.z) > 40) this.fresh = 3; else if (ways.length) this.fresh -= dt;
     this.car = { x: px, z: pz, hx, hz, v: Math.abs(carSpeed) };
+    const target = Math.round(60 * density), nCross = this.peds.filter((q) => q.cw).length, crowd = new Map<Way, number>();
+    let strolling = 0;                                                        // los que dan vueltas a un paseo, aparte de los que van por las calles
+    for (const l of this.rounds.values()) for (const { way, half, n } of l) {
+      const here = this.peds.filter((q) => q.way === way).length, want = Math.round(n * density); strolling += here;
+      if (here < want && Math.hypot(way.pts[0][0] - px, way.pts[0][1] - pz) < 130) this.spawnRound(way, half, px, pz);
+      crowd.set(way, here - want);
+    }
+    if (nCross < Math.round(16 * density)) this.spawnCross(px, pz);
+    const walking = this.peds.length - nCross - strolling;
+    if (walking < target && ways.length) { this.spawn(px, pz, ways); this.spawn(px, pz, ways); }
+    this.roadObst = [];
     const keep: Ped[] = [];
     for (const p of this.peds) {
       if (p.cw) {                                                    // peatón de paso de cebra
@@ -301,11 +347,14 @@ export class Pedestrians {
           if (c.a > 0.08 && c.a < 0.92) this.roadObst.push({ x: p.x, z: p.z });
         }
         this.placeCross(p);
-        if (c.trips >= 3) continue;                                  // tras unas idas y venidas, se va
+        if (c.trips >= 3 && this.unseen(p.x, p.z)) continue;         // tras unas idas y venidas, se va
         keep.push(p);
         continue;
       }
-      if (!p.test && (Math.hypot(p.x - px, p.z - pz) > 150 || (this.peds.length > target + 8 && Math.random() < 0.002))) continue;
+      if (!p.test) {                                                 // se va quien queda lejos o muy atrás, y quien sobra (al anochecer hay menos gente)
+        const far = Math.hypot(p.x - px, p.z - pz), spare = p.way.cls === ROUND ? (crowd.get(p.way) ?? 9) - 1 : walking - target - 8;
+        if (far > 150 || (this.unseen(p.x, p.z) && ((far > 95 && this.car.v > 3 && (p.x - px) * hx + (p.z - pz) * hz < 0) || (spare > 0 && Math.random() < 0.02)))) continue;
+      }
       // se aparta si un coche rápido se le echa encima
       const dxc = p.x - px, dzc = p.z - pz, dc = Math.hypot(dxc, dzc);
       if (dc < 9 && carSpeed > 3 && (dxc * hx + dzc * hz) / (dc || 1) > 0.3 && p.flee <= 0) {
@@ -320,10 +369,10 @@ export class Pedestrians {
       p.v += Math.max(-4 * dt, Math.min(2.5 * dt, target_v - p.v));
       if (!p.test) p.s += p.dir * p.v * dt;                      // los de prueba (?pedtest=1) caminan sin avanzar
       if (p.s < 0 || p.s > p.way.len) {
-        if (!this.turn(p)) { p.dir = (p.dir * -1) as 1 | -1; p.s = Math.max(0.1, Math.min(p.way.len - 0.1, p.s)); }
+        if (p.way.cls === ROUND) p.s = (p.s + p.way.len) % p.way.len; else if (!this.turn(p)) { p.dir = (p.dir * -1) as 1 | -1; p.s = Math.max(0.1, Math.min(p.way.len - 0.1, p.s)); }
       }
       this.place(p);
-      if (!p.test && !this.walkable(p.x, p.z) && !this.pickOffset(p)) {
+      if (!p.test && p.way.cls !== ROUND && !this.walkable(p.x, p.z) && !this.pickOffset(p)) {
         if (++p.bad > 6) continue;
         p.dir = (p.dir * -1) as 1 | -1; p.s += p.dir * p.v * dt * 2;
         this.place(p);
@@ -340,7 +389,7 @@ export class Pedestrians {
       if (dd.ox === undefined) { dd.ox = 0; dd.oz = 0; }
       stepDodge(dd, p.x, p.z, px, pz, hx, hz, carSpeed, dt, p.cw ? undefined : this.walkable);
       const qx = p.x + dd.ox, qz = p.z + dd.oz;
-      this.tmpM.compose(this.tmpV.set(qx, heightAt(qx, qz) + 0.02, qz), this.tmpQ, this.tmpS.set(lk.scale[0], lk.scale[1], lk.scale[2]));
+      this.tmpM.compose(this.tmpV.set(qx, heightAt(qx, qz) + this.footing(p), qz), this.tmpQ, this.tmpS.set(lk.scale[0], lk.scale[1], lk.scale[2]));
       this.mesh.setMatrixAt(i, this.tmpM);
       this.inst.aLook.setXYZW(i, lk.shirt, lk.pants, lk.skin, lk.hair);
       this.inst.aMisc.setXYZW(i, lk.acc, lk.flags, p.phase, p.v / 1.2);
@@ -359,7 +408,7 @@ export class Pedestrians {
       for (let k = 0; k < st.n && total < MAX_PEDS; k++) {
         const s = st.spots![k], lk = s.look;
         this.tmpQ.setFromAxisAngle(this.ay, s.yaw);
-        this.tmpM.compose(this.tmpV.set(s.x, heightAt(s.x, s.z) + 0.02 + (s.lift ?? 0), s.z), this.tmpQ, this.tmpS.set(lk.scale[0], lk.scale[1], lk.scale[2]));
+        this.tmpM.compose(this.tmpV.set(s.x, heightAt(s.x, s.z) + (s.lift === undefined ? PAVEMENT : 0.02 + s.lift), s.z), this.tmpQ, this.tmpS.set(lk.scale[0], lk.scale[1], lk.scale[2]));
         this.mesh.setMatrixAt(total, this.tmpM);
         this.inst.aLook.setXYZW(total, lk.shirt, lk.pants, lk.skin, lk.hair);
         this.inst.aMisc.setXYZW(total, lk.acc, lk.flags, k * 1.7, 0);
@@ -372,7 +421,7 @@ export class Pedestrians {
         if ((s.x - px) ** 2 + (s.z - pz) ** 2 > 140 * 140) continue;
         const lk = s.look;
         this.tmpQ.setFromAxisAngle(this.ay, s.yaw);
-        this.tmpM.compose(this.tmpV.set(s.x, heightAt(s.x, s.z) + 0.12, s.z), this.tmpQ, this.tmpS.set(lk.scale[0], lk.scale[1], lk.scale[2]));
+        this.tmpM.compose(this.tmpV.set(s.x, heightAt(s.x, s.z) + (s.lift ?? 0.12), s.z), this.tmpQ, this.tmpS.set(lk.scale[0], lk.scale[1], lk.scale[2]));
         this.mesh.setMatrixAt(total, this.tmpM);
         this.inst.aLook.setXYZW(total, lk.shirt, lk.pants, lk.skin, lk.hair);
         this.inst.aMisc.setXYZW(total, lk.acc, lk.flags, 0, 0);
@@ -403,7 +452,7 @@ export class Pedestrians {
       if (p.dog === undefined) continue;
       const rx = -p.fz, rz = p.fx, sd = p.cw ? 1 : p.side;
       const along = -0.5 + Math.sin(tt * 0.8 + p.dog * 40) * 0.45, lat = sd * (0.75 + Math.sin(tt * 1.3 + p.dog * 17) * 0.18);
-      items.push({ x: p.x + p.fx * along + rx * lat, z: p.z + p.fz * along + rz * lat, fx: p.fx + rx * Math.sin(tt * 1.7 + p.dog * 9) * 0.25, fz: p.fz + rz * Math.sin(tt * 1.7 + p.dog * 9) * 0.25, v: Math.max(p.v, 0.2), seed: p.dog });
+      items.push({ x: p.x + p.fx * along + rx * lat, z: p.z + p.fz * along + rz * lat, fx: p.fx + rx * Math.sin(tt * 1.7 + p.dog * 9) * 0.25, fz: p.fz + rz * Math.sin(tt * 1.7 + p.dog * 9) * 0.25, v: Math.max(p.v, 0.2), seed: p.dog, lift: this.footing(p) });
     }
     this.dogs.sync(items, dt);
   }
