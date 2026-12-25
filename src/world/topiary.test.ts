@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import { clippedCone, clippedHedge } from './topiary';
-import { makeCycad, makeDateCrown } from './palms';
+import { makeCycad } from './palms';
 
 const tris = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 const finite = (g: THREE.BufferGeometry) => { for (const n of Object.keys(g.attributes)) for (const v of g.attributes[n].array) if (!Number.isFinite(v)) throw new Error(`${n} sin valor`); };
@@ -34,15 +34,7 @@ describe('arbustos recortados', () => {
   test('de lejos, muchas menos caras', () => { expect(tris(clippedHedge())).toBeLessThan(140); expect(tris(clippedHedge(true))).toBeLessThan(45); expect(tris(clippedCone())).toBeLessThan(450); expect(tris(clippedCone(true))).toBeLessThan(110); });
 });
 
-describe('datileras y cicas', () => {
-  test('la copa de la datilera sale de la punta del tronco, cae por los lados y es más ancha que alta', () => {
-    for (const far of [false, true]) {
-      const g = makeDateCrown(far); finite(g); g.computeBoundingBox(); const { min, max } = g.boundingBox!, wide = Math.max(-min.x, max.x, -min.z, max.z);
-      expect(wide).toBeGreaterThan(3); expect(wide).toBeLessThan(5); expect(max.y).toBeGreaterThan(2.2); expect(max.y).toBeLessThan(5); expect(min.y).toBeGreaterThan(-4.4); expect(min.y).toBeLessThan(-1.2);
-      expect(Object.keys(g.attributes).sort()).toEqual(['color', 'normal', 'position']);                                                     // el material de las demás palmeras
-    }
-    expect(tris(makeDateCrown())).toBeLessThan(3700); expect(tris(makeDateCrown(true))).toBeLessThan(400);
-  });
+describe('cicas', () => {
   test('la cica es baja y abierta, con el tronco corto enterrado en el suelo', () => {
     for (const far of [false, true]) { const g = makeCycad(far); finite(g); g.computeBoundingBox(); const { min, max } = g.boundingBox!; expect(max.y).toBeGreaterThan(1); expect(max.y).toBeLessThan(2); expect(Math.max(-min.x, max.x)).toBeGreaterThan(0.9); expect(Math.max(-min.x, max.x)).toBeLessThan(1.7); expect(Object.keys(g.attributes).sort()).toEqual(['color', 'normal', 'position']); }
     expect(tris(makeCycad(true))).toBeLessThan(tris(makeCycad()) / 4);

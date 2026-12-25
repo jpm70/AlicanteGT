@@ -29,10 +29,12 @@ export function applyFoliageWind(mat: THREE.MeshStandardMaterial, o: WindOpts, k
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uWTime = WIND.uTime;
     sh.uniforms.uWDir = WIND.uDir;
+    sh.uniforms.uSway = { value: new THREE.Vector3(o.ref, o.amp, o.flutter) };               // fuera del texto: dos follajes que se mecen distinto comparten sombreador
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         uniform float uWTime;
-        uniform vec2 uWDir;`)
+        uniform vec2 uWDir;
+        uniform vec3 uSway;`)
       .replace('#include <project_vertex>', `
         vec4 mvPosition = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
@@ -43,12 +45,12 @@ export function applyFoliageWind(mat: THREE.MeshStandardMaterial, o: WindOpts, k
           vec3 origin = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
           float ph = dot(origin.xz, vec2(0.173, 0.119));
           float gust = 0.6 * sin(uWTime * 1.1 + ph) + 0.4 * sin(uWTime * 2.3 + ph * 1.7);
-          float k = clamp(length(position.xz) / ${o.ref.toFixed(2)}, 0.0, 1.0);
-          float sw = gust * ${o.amp.toFixed(3)} * k * k;
+          float k = clamp(length(position.xz) / uSway.x, 0.0, 1.0);
+          float sw = gust * uSway.y * k * k;
           wPos.xz += uWDir * sw;
-          wPos.y -= abs(gust) * ${o.amp.toFixed(3)} * 0.3 * k;
+          wPos.y -= abs(gust) * uSway.y * 0.3 * k;
           float fl = sin(uWTime * 6.0 + dot(position, vec3(5.1, 7.3, 3.9)) + ph);
-          wPos.xyz += normalize(mat3(modelMatrix) * (mat3(instanceMatrix) * objectNormal)) * fl * ${o.flutter.toFixed(3)} * (0.4 + 0.6 * k);
+          wPos.xyz += normalize(mat3(modelMatrix) * (mat3(instanceMatrix) * objectNormal)) * fl * uSway.z * (0.4 + 0.6 * k);
         }
         mvPosition = viewMatrix * wPos;
         gl_Position = projectionMatrix * mvPosition;
