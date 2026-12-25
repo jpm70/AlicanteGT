@@ -19,7 +19,7 @@ import { createHelicopter } from '../scene/createHelicopter';
 import { CollisionWorld, type BuildingCollider, type DriveMask } from './collision';
 import { GROUND, GROUND_COLOR, GROUND_NORMAL, GROUND_PARS, groundLevel, loadGroundTextures, slopeTexture } from './ground';
 import { heightAt, setDem, TILE, toLatLng, toLocal, type DemData } from './geo';
-import { createPalmAssets, makeLowPalm, type PalmAssets } from './palms';
+import { createPalmAssets, makeKentia, makeLowPalm, type PalmAssets } from './palms';
 import { Traffic, deckHook, type BusRoute, type ParkedRec, type RoadRec, type SpecialRec } from './traffic';
 import { Pedestrians } from './pedestrians';
 import { Cyclists } from './cyclists';
@@ -32,8 +32,8 @@ import { WIND } from './wind';
 
 /** Árbol de la tesela: [x, z, 0 hoja ancha | 1 palmera, y si es monumental: copa m, altura m, diámetro del tronco m, especie (MON_SPECIES)]. */
 type TreeRec = [number, number, number, number?, number?, number?, number?];
-/** Cuarto dato de una palmera baja de abanico de un parterre: después van la altura del suelo, la del tronco y su grosor. */
-const LOW_PALM = 2;
+/** Cuarto dato de las plantas de un parterre: palmera baja de abanico (después van la altura del suelo, la del tronco y su grosor), mata de kentias o mata de seto (altura del suelo, giro y tamaño). */
+const LOW_PALM = 2, KENTIA = 3, HEDGE = 4;
 interface MonSpecies { sp: TreeSpecies; depth: number; tint: [number, number, number] }
 /** Especies del catálogo de árboles monumentales (mismo orden que MON_CODES en tools/build_tiles.py): forma, espesor de copa (fracción de la altura) y color. */
 const MON_SPECIES: MonSpecies[] = [
@@ -51,7 +51,8 @@ import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
 import { makeStoneMaterial, stoneFaces, stoneStub } from './stone';
 import { kerbGeometry, kerbSegments, makeKerbMaterial, WALK_COLOR, WALK_PARS } from './pavement';
 import { heightsOn, lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, type Ramp } from './streetworks';
-import { around, dropPieces, fallenLeaves, footprint, headingOf, leafSpots, monumentsIn, soilIn } from './monuments';
+import { around, clearIn, dropPieces, fallenLeaves, footprint, headingOf, leafSpots, monumentsIn, soilIn, type Monument } from './monuments';
+import { bedGeometry, bedHeight, bedProps, bedSpots, BOWL_WALL, createWater, FLOOD, floodlight, hedgeGeometry, hedgeSpots, PATH, POOL, poolGeometry, POST, soilTexture, SPRAY } from './fountain';
 import { FAR_LAYER, FAR_TREES, FarShadow, snapToTexel } from './farshadow';
 import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createMosaicTexture, createPaseoTexture } from './facades';
@@ -276,6 +277,7 @@ export class WorldScene {
   private palmAssets: PalmAssets | null = null;
   private lowPalm: ReturnType<typeof makeLowPalm> | null = null;
   private lowPalmFar: ReturnType<typeof makeLowPalm> | null = null;
+  private kentia: { near: THREE.BufferGeometry; far: THREE.BufferGeometry } | null = null;
   private decks = new DeckIndex();
   private allDecks: DeckLine[] | null = null;                      // los de toda la ciudad, para recortar la calle que invaden (?corte=0: sin recortar)
   private readonly seamsOn = new URLSearchParams(window.location.search).get('juntas') !== '0';       // faldón en el borde de las teselas
@@ -695,7 +697,7 @@ export class WorldScene {
   }
 
   /**
-   * Prepara con una muestra lo que acabará saliendo por el camino y la salida puede no tener cerca: mar, arena, mosaico, señales de túnel… Solo en Firefox: no sabe compilar en segundo plano
+   * Prepara con una muestra lo que acabará saliendo por el camino y la salida puede no tener cerca: mar, arena, mosaico, señales de túnel, el agua de la fuente… Solo en Firefox: no sabe compilar en segundo plano
    * y cada cosa nueva paraba el juego 0,15-0,2 s al aparecer. Lo que ya estaba preparado no cuesta nada.
    */
   async prepareRest(): Promise<void> {
@@ -703,7 +705,7 @@ export class WorldScene {
     if (!info || this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
     const sheet = tileStub(false), mosaic = new THREE.Mesh(tileStub(true), this.sharedMat('Mosaic'));
     const samples = [new THREE.Mesh(sheet, this.makeOrthoMaterial('Water', 0, null, info)), new THREE.Mesh(sheet, this.makeOrthoMaterial('Sand', 0, null, info)), mosaic, new THREE.Mesh(sheet, this.sharedMat('Glow')),
-      new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.tunnelPanel())];
+      new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.tunnelPanel()), createWater()];
     samples[1].receiveShadow = mosaic.receiveShadow = samples[3].receiveShadow = true;                    // como en la ciudad: también cuenta para el sombreador
     for (const m of samples) { if (this.gone) return; await this.warmUp([m]); await nextFrame(); await nextFrame(); }          // de una en una y con aire en medio
   }
@@ -786,7 +788,9 @@ export class WorldScene {
         col.decks = ((col.decks ?? []) as DeckLine[]).map((d) => lev.get(deckKey(d)) ?? d);
       }
       const walks = this.cutOn && this.allDecks ? walkShifts((col.decks ?? []) as DeckLine[], this.allDecks, heightAt) : [];   // pasarelas montadas sobre el carril de un puente
-      for (const m of meshes) if (m.name === 'Park') dropPieces(m.geometry, m.scale, m.position, soilIn(info.tx, info.tz));
+      const clear = clearIn(info.tx, info.tz, statues);
+      for (const m of meshes) if (m.name === 'Park') dropPieces(m.geometry, m.scale, m.position, soilIn(info.tx, info.tz)); else if (m.name === 'Landmark') dropPieces(m.geometry, m.scale, m.position, clear, 12);
+      if (clear.length) col.obstacles = ((col.obstacles ?? []) as BuildingCollider[]).filter((o) => o.id >= 0 || !clear.some(([x, z]) => Math.hypot(o.p.reduce((s, q) => s + q[0], 0) / o.p.length - x, o.p.reduce((s, q) => s + q[1], 0) / o.p.length - z) < 1.5));
       const wx = info.tx * TILE, wz = info.tz * TILE, cutter = new DeckCutter(this.cutOn ? this.allDecks ?? ((col.decks ?? []) as DeckLine[]) : [], heightAt, wx - 30, wz - 30, wx + TILE + 30, wz + TILE + 30);
       for (const m of meshes) {                        // la calle que atravesaba los puentes y tapaba las rampas de los túneles
         const lo = CUT_FROM[m.name];
@@ -902,7 +906,7 @@ export class WorldScene {
       const decks = (col.decks ?? []) as DeckLine[];
       this.addTunnelSigns(lt, decks); await this.addTrenchParapets(lt, decks);
       await this.pause();
-      for (const t of lt.textures) { this.renderer.initTexture(t); await this.yieldIfLong(); }       // a la gráfica ya, de una en una y entre fotogramas; si no, irían todas en mitad del primero que las usa
+      for (const t of lt.textures) { this.renderer.initTexture(t); await (((t.image as { width?: number } | null)?.width ?? 0) > 500 ? this.pause() : this.yieldIfLong()); }       // a la gráfica ya, de una en una y entre fotogramas; si no, irían todas en mitad del primero que las usa
       if (this.drawing || this.tiles.size > 0) { const fresh = this.unwarmed(lt.group); if (fresh.length) await this.warmUp(fresh); }   // lo que esta tesela estrena (arena, mosaico…) se compila antes de enseñarla; lo de la primera, en init
       // lo que no se ve, también en varios fotogramas. Las alturas de puentes y rampas van justo antes que sus calles: si no, quien llega de lejos a un puente caería debajo
       this.decks.register(key, decks, heightAt);
@@ -1567,9 +1571,10 @@ export class WorldScene {
     if (!list.length) return palms;
     const floor = meshes.filter((m) => m.name === 'Ground' || m.name === 'Sidewalk').map((m) => ({ geo: m.geometry, scale: m.scale, position: m.position }));
     for (const [i, m] of list.entries()) {
-      const near = (m.palms ?? []).map(([r, b]) => around(m, r, b)), leaves = leafSpots(m), pts = Float32Array.from([[m.x, m.z], ...near].flat().concat([...leaves]), (v, k) => v - (k & 1 ? z0 : x0));
+      const low = m.palms ?? [], near = [...low, ...(m.kentias ?? [])].map(([r, b]) => around(m, r, b)), leaves = leafSpots(m), soil = m.bowl ? bedSpots().map(([x, z]) => [m.x + x, m.z + z]) : [];
+      const pts = Float32Array.from([[m.x, m.z], ...near, ...soil].flat().concat([...leaves]), (v, k) => v - (k & 1 ? z0 : x0));
       const y = await heightsOn(floor, pts, x0, z0, () => this.yieldIfLong()), at = (k: number, x: number, z: number) => (Number.isFinite(y[k]) ? y[k] : heightAt(x, z));
-      near.forEach(([x, z], k) => palms.push([x, z, 1, LOW_PALM, at(k + 1, x, z), m.palms![k][2], m.palms![k][3]]));
+      near.forEach(([x, z], k) => palms.push(k < low.length ? [x, z, 1, LOW_PALM, at(k + 1, x, z), low[k][2], low[k][3]] : [x, z, 1, KENTIA, at(k + 1, x, z), k * 2.4, m.kentias![k - low.length][2]]));
       const mesh = statues[i]?.scene.getObjectByProperty('isMesh', true) as THREE.Mesh | undefined;
       if (mesh) {
         const mat = mesh.material as THREE.MeshStandardMaterial, g = new THREE.Group(), base = at(0, m.x, m.z);
@@ -1578,14 +1583,39 @@ export class WorldScene {
         g.position.set(m.x, base + (m.lift ?? 0), m.z); g.rotation.y = headingOf(m); g.add(statues[i]!.scene); lt.group.add(g);
         (lt.chunks ??= []).push({ mesh, cx: m.x, cz: m.z, r: m.height, detail: false, reach: m.reach });
         (col.obstacles ??= []).push({ id: 0, h: m.height, p: footprint(m) });
+        if (m.bowl) {
+          col.obstacles.push({ id: 0, h: BOWL_WALL, p: footprint(m, true) });
+          const bed = await this.addFountain(lt, m, g, mat, soil.map(([x, z], k) => at(1 + near.length + k, x, z)), palms);
+          for (let k = 0; k < leaves.length / 2; k++) y[1 + near.length + soil.length + k] = bed(leaves[k * 2] - m.x, leaves[k * 2 + 1] - m.z);
+        }
       }
       if (leaves.length) {
-        const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), h = new THREE.Mesh(fallenLeaves(m, leaves, y.subarray(1 + near.length)), mat);
+        const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), h = new THREE.Mesh(fallenLeaves(m, leaves, y.subarray(1 + near.length + soil.length)), mat);
         h.name = 'Leaves'; h.position.set(m.x, 0, m.z); h.receiveShadow = true; lt.materials.push(mat); lt.group.add(h);
         (lt.chunks ??= []).push({ mesh: h, cx: m.x, cz: m.z, r: m.leaves![1], detail: true, reach: 60 });
       }
     }
     return palms;
+  }
+
+  /** El agua y el parterre de la fuente de la Aguadora (fountain.ts). `g`: el grupo del monumento, con el origen en la superficie del agua, y `stone` su material; `floor`: altura del suelo en bedSpots(). Devuelve la altura de la tierra en cada sitio. */
+  private async addFountain(lt: LoadedTile, m: Monument, g: THREE.Group, stone: THREE.MeshStandardMaterial, floor: number[], plants: TreeRec[]): Promise<(dx: number, dz: number) => number> {
+    const h = bedHeight(floor, g.position.y), at = (dx: number, dz: number) => h(Math.hypot(dx, dz), Math.atan2(dx, dz)), keep = (mesh: THREE.Mesh, name: string, r: number, reach: number, detail = false) => {
+      mesh.name = name; (lt.chunks ??= []).push({ mesh, cx: m.x, cz: m.z, r, detail, reach }); return mesh;
+    };
+    const soil = soilTexture(); lt.textures.push(soil); await this.yieldIfLong();
+    const earth = new THREE.MeshStandardMaterial({ map: soil, roughness: 0.96 }), wood = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), still = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.4 });
+    const water = createWater(), pool = new THREE.Mesh(poolGeometry(), still), bed = new THREE.Mesh(bedGeometry(h), earth); await this.yieldIfLong();
+    const props = new THREE.Mesh(bedProps(h, heightAt(m.x + POST[0], m.z + POST[1])), wood); await this.yieldIfLong();
+    lt.materials.push(earth, wood, still, water.material as THREE.Material);
+    still.color = FLOOD.pool; stone.color = FLOOD.stone;
+    pool.receiveShadow = bed.receiveShadow = props.receiveShadow = props.castShadow = true;
+    g.add(keep(pool, 'Pool', POOL, m.reach), keep(water, 'Fountain', POOL, m.reach));
+    for (const q of [keep(bed, 'Bed', PATH, 1e4), keep(props, 'Props', 14.5, 90, true)]) { q.position.set(m.x, 0, m.z); lt.group.add(q); }
+    if (this.trees) hedgeGeometry();                                             // la mata, aquí y no con los árboles: así no se juntan los dos ratos
+    if (this.trees) for (let q = hedgeSpots(), i = 0; i < q.length; i += 4) { const x = Math.sin(q[i + 1]) * q[i], z = Math.cos(q[i + 1]) * q[i]; plants.push([m.x + x, m.z + z, 1, HEDGE, at(x, z), q[i + 2], q[i + 3]]); }
+    await this.yieldIfLong();
+    return at;
   }
 
   /** Activa el descarte por cámara en las mallas instanciadas de la tesela: calcula la esfera que envuelve sus instancias (con margen para el viento). Así no se dibuja lo que queda detrás o fuera de pantalla; lo visible no cambia. */
@@ -1817,6 +1847,18 @@ export class WorldScene {
       });
       tI.instanceMatrix.needsUpdate = cI.instanceMatrix.needsUpdate = cI.instanceColor!.needsUpdate = true;
     }
+    for (const kind of [KENTIA, HEDGE]) {                                          // matas de los parterres: van por su sitio exacto, giro y tamaño
+      const list = palms.filter((p) => p[3] === kind);
+      if (!list.length) continue;
+      const seto = kind === HEDGE, geo = seto ? hedgeGeometry() : (this.kentia ??= { near: makeKentia(), far: makeKentia(true) }), im = mk(geo.near, seto ? leafMat : assets.phoenix.crownMat, list.length, true);
+      (lt.lod ??= []).push({ ims: [im], hi: [geo.near], lo: [geo.far], near: true, cx, cz, r });
+      list.forEach(([x, z, , , ground, turn, size], i) => {
+        const r1 = hash(x * 1.7, z * 2.3), g = 0.85 + 0.3 * hash(x * 3.1, z * 0.7);
+        im.setMatrixAt(i, m.compose(new THREE.Vector3(x, ground!, z), q.setFromAxisAngle(up, turn!), new THREE.Vector3(size!, size! * (seto ? 0.66 + 0.26 * r1 : 0.9 + 0.2 * r1), size!)));
+        im.setColorAt(i, seto ? tint.setRGB(g, g, g) : tint.setRGB(g * 0.74, g * 0.78, g * 0.72));
+      });
+      im.instanceMatrix.needsUpdate = im.instanceColor!.needsUpdate = true;
+    }
   }
 
   /** Cúpula de cielo con degradado, nubes en billboard y resplandor del sol. */
@@ -1947,6 +1989,13 @@ export class WorldScene {
     else { this.fog.far = this.light.fogFar; this.fog.near = this.fog.far * 0.12; }
   }
 
+  /** Color y fuerza (lineales) con que la luz del momento se ve en algo blanco y vaporoso: el humo de las ruedas o el agua de una fuente. Coge solo algo del tono de la luz. */
+  private whiteLight(out: THREE.Color, k: number): THREE.Color {
+    out.copy(this.key.color).multiplyScalar(this.key.intensity * 0.75).add(this.tmpColor.copy(this.hemi.color).multiplyScalar(this.hemi.intensity)).multiplyScalar(k / Math.PI);
+    const g = (out.r + out.g + out.b) / 3;
+    return out.setRGB(out.r + (g - out.r) * 0.6, out.g + (g - out.g) * 0.6, out.b + (g - out.b) * 0.6);
+  }
+
   /** Pone en la escena la luz de la hora que es. Solo cambia colores, fuerzas y uniformes: se puede hacer en cada fotograma. */
   private applyLight() {
     const d = this.light = daylight(this.clock.hour, this.rainK), su = this.skyU;
@@ -1966,6 +2015,7 @@ export class WorldScene {
     for (const m of this.lampMats) m.emissiveIntensity = 0.6 + 3.4 * d.lamp;
     if (this.poolMat) { this.poolMat.opacity = 0.6 * d.lamp; this.poolMat.visible = d.lamp > 0; }
     this.applyShopGlow();
+    this.whiteLight(SPRAY.uLight.value, 0.85); SPRAY.uSunCol.value.copy(this.key.color).multiplyScalar(this.key.intensity * 0.5); floodlight(d.lamp);
     if (d.lamp <= 0) for (const l of this.lampLights) l.intensity = 0;
     this.applyCarLights(); this.lamps?.moon(d.dark);
     if (this.mirror) setRgb(this.mirror.sky, d.horizon);
@@ -2387,9 +2437,7 @@ export class WorldScene {
       this.puffT[i] += dt * (8 + 14 * k) * [1, 1, 0.85, 0.65, 0.45, 0.3, 0.2][this.quality];
       if (this.puffT[i] >= 1) { this.puffT[i] %= 1; this.smoke.puff(x, y, z, vx * 0.22, vz * 0.22, k * (this.raining ? 0.35 : 1)); }
     }
-    const L = this.smokeLight.copy(this.key.color).multiplyScalar(this.key.intensity * 0.75).add(this.tmpColor.copy(this.hemi.color).multiplyScalar(this.hemi.intensity)).multiplyScalar(0.9 / Math.PI), g = (L.r + L.g + L.b) / 3;
-    L.setRGB(L.r + (g - L.r) * 0.6, L.g + (g - L.g) * 0.6, L.b + (g - L.b) * 0.6);                    // la goma quemada es blanca: solo coge algo del tono de la luz
-    this.smoke.update(dt, this.smokeLight);
+    this.smoke.update(dt, this.whiteLight(this.smokeLight, 0.9));                                       // la goma quemada es blanca
   }
 
   /** El menú tapa la ciudad entera: detrás se dibuja unas pocas veces por segundo, lo justo para ir subiendo a la gráfica lo que llega, y el resto del tiempo queda para cargar. */

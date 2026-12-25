@@ -92,14 +92,15 @@ class Model:
         img[~known] = img[I >= 0].mean(0)
         return Image.fromarray(np.clip(img + 0.5, 0, 255).astype(np.uint8))
 
-    def write(self, path, img, quality=86, roughness=0.8, extras=None):
-        """Un .glb con posiciones en milésimas, normales de un byte y la textura dentro (webp)."""
+    def write(self, path, img, quality=86, roughness=0.8, extras=None, compress=False):
+        """Un .glb con posiciones en milésimas, normales de un byte y la textura dentro (webp). `compress`: además, con meshopt (para los modelos grandes)."""
         P = np.concatenate([c['P'] for c in self.charts]); N = np.concatenate([c['N'] for c in self.charts]); uv = np.concatenate([c['px'] / [self.W, self.H] for c in self.charts])
         o = np.cumsum([0] + [len(c['P']) for c in self.charts]); T = np.concatenate([c['T'] + o[i] for i, c in enumerate(self.charts)])
-        lo, hi = P.min(0), P.max(0); s = float((hi - lo).max()) / 65535
+        lo, hi = P.min(0), P.max(0); s = float((hi - lo).max()) / (16383 if compress else 65535)
         q = np.zeros((len(P), 4), '<u2'); q[:, :3] = np.round((P - lo) / s); n = np.zeros((len(P), 4), 'i1'); n[:, :3] = np.round(N / np.linalg.norm(N, axis=1, keepdims=True) * 127)
-        t = np.round(np.clip(uv, 0, 1) * 65535).astype('<u2'); ix = T.astype('<u2' if len(P) < 65536 else '<u4').ravel()
+        t = (np.round(np.clip(uv, 0, 1) * 4095) * 16 if compress else np.round(np.clip(uv, 0, 1) * 65535)).astype('<u2'); ix = T.astype('<u2' if len(P) < 65536 else '<u4').ravel()
         buf = io.BytesIO(); img.save(buf, 'WEBP', quality=quality, method=6)
+        if compress: return self.write_packed(path, buf.getvalue(), q, n, t, ix, lo, s, roughness)
         views, blob = [], b''
         for data, stride, target in ((q.tobytes(), 8, 34962), (n.tobytes(), 4, 34962), (t.tobytes(), 4, 34962), (ix.tobytes(), 0, 34963), (buf.getvalue(), 0, 0)):
             v = {'buffer': 0, 'byteOffset': len(blob), 'byteLength': len(data)}
@@ -121,6 +122,31 @@ class Model:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'wb') as f: f.write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + len(blob)) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(blob), 0x004E4942) + blob)
         print(os.path.relpath(path, ROOT), os.path.getsize(path) // 1024, 'KB |', len(T), 'triángulos', len(P), 'vértices | textura', len(buf.getvalue()) // 1024, 'KB')
+
+
+    def write_packed(self, path, image, q, n, t, ix, lo, s, roughness):
+        """Lo mismo, con vértices y triángulos comprimidos (EXT_meshopt_compression): el juego ya trae el descompresor, que es el de las zonas."""
+        with tempfile.TemporaryDirectory() as d:
+            a, b = os.path.join(d, 'a.bin'), os.path.join(d, 'b.bin')
+            with open(a, 'wb') as f: f.write(struct.pack('<II', len(q), len(ix)) + q.tobytes() + n.tobytes() + t.tobytes() + ix.astype('<u4').tobytes())
+            subprocess.run(['bun', os.path.join(HERE, 'compress.mjs'), a, b], check=True, cwd=ROOT, shell=os.name == 'nt')
+            with open(b, 'rb') as f: r = f.read()
+        count, wide, *sizes = struct.unpack('<6I', r[:24]); at = 24; views, blob, plain = [], b'', 0
+        for size, stride, num, mode, target in zip(sizes, (8, 4, 4, wide), (count, count, count, len(ix)), ('ATTRIBUTES',) * 3 + ('TRIANGLES',), (34962,) * 3 + (34963,)):
+            v = {'buffer': 1, 'byteOffset': plain, 'byteLength': num * stride, 'target': target, 'extensions': {'EXT_meshopt_compression': {'buffer': 0, 'byteOffset': len(blob), 'byteLength': size, 'byteStride': stride, 'mode': mode, 'count': num}}}
+            if mode == 'ATTRIBUTES': v['byteStride'] = stride
+            views.append(v); blob += r[at:at + size] + b'\0' * (-size % 4); at += size; plain += num * stride + (-(num * stride) % 4)
+        views.append({'buffer': 0, 'byteOffset': len(blob), 'byteLength': len(image)}); blob += image + b'\0' * (-len(image) % 4); ext = ['KHR_mesh_quantization', 'EXT_texture_webp', 'EXT_meshopt_compression']
+        g = {'asset': {'version': '2.0', 'generator': 'tools/monuments'}, 'extensionsUsed': ext, 'extensionsRequired': ext, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0, 'translation': lo.tolist(), 'scale': [s, s, s]}],
+             'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'NORMAL': 1, 'TEXCOORD_0': 2}, 'indices': 3, 'material': 0}]}],
+             'materials': [{'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}, 'metallicFactor': 0, 'roughnessFactor': roughness}}],
+             'textures': [{'sampler': 0, 'extensions': {'EXT_texture_webp': {'source': 0}}}], 'samplers': [{'magFilter': 9729, 'minFilter': 9987, 'wrapS': 33071, 'wrapT': 33071}], 'images': [{'bufferView': 4, 'mimeType': 'image/webp'}],
+             'accessors': [{'bufferView': 0, 'componentType': 5123, 'count': count, 'type': 'VEC3', 'min': q[:, :3].min(0).tolist(), 'max': q[:, :3].max(0).tolist()}, {'bufferView': 1, 'componentType': 5120, 'normalized': True, 'count': count, 'type': 'VEC3'},
+                           {'bufferView': 2, 'componentType': 5123, 'normalized': True, 'count': count, 'type': 'VEC2'}, {'bufferView': 3, 'componentType': 5123 if wide == 2 else 5125, 'count': len(ix), 'type': 'SCALAR'}],
+             'bufferViews': views, 'buffers': [{'byteLength': len(blob)}, {'byteLength': plain, 'extensions': {'EXT_meshopt_compression': {'fallback': True}}}]}
+        js = json.dumps(g, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4); os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f: f.write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + len(blob)) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(blob), 0x004E4942) + blob)
+        print(os.path.relpath(path, ROOT) if os.path.splitdrive(path)[0] == os.path.splitdrive(ROOT)[0] else path, os.path.getsize(path) // 1024, 'KB |', len(ix) // 3, 'triángulos', count, 'vértices | malla', sum(sizes) // 1024, 'KB, textura', len(image) // 1024, 'KB')
 
 
 def bevel_box(lo, hi, b, top=None):

@@ -221,6 +221,24 @@ export function makeLowPalm(far = false): { trunk: THREE.BufferGeometry; crown: 
   return { trunk: solid(pos, col), crown };
 }
 
+/** Mata de kentias de los parterres de la misma plaza: tres pies finos de distinta altura, con hojas de pluma largas y arqueadas, verde oscuro. El origen, en el suelo. */
+export function makeKentia(far = false): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [], base = new THREE.Color(0x1f3d1c), tip = new THREE.Color(0x4c7434), stem = new THREE.Color(0x5c6b48), rnd = (k: number) => { const v = Math.sin(k * 45.164) * 43758.5453; return v - Math.floor(v); };
+  for (const [x, z, H, n, s] of [[0, 0, 2.0, 10, 0], [0.42, 0.28, 1.25, 8, 20], [-0.36, 0.34, 0.55, 8, 40]]) {
+    const t = new THREE.CylinderGeometry(0.045, 0.075, H + 0.3, far ? 3 : 5, 1, true).toNonIndexed(), c = new Float32Array(t.attributes.position.count * 3); t.deleteAttribute('uv');
+    for (let i = 0; i < c.length; i += 3) c.set([stem.r, stem.g, stem.b], i);
+    t.setAttribute('color', new THREE.BufferAttribute(c, 3)); t.translate(x, (H - 0.3) / 2, z); parts.push(t);
+    for (let k = 0; k < n; k += far ? 2 : 1) {
+      const u = k / (n - 1), q = k + s, len = (2.0 - 0.3 * u) * (0.85 + 0.3 * rnd(q)), rise = 0.7 + 1.0 * u, droop = 0.34 - 0.12 * u;
+      const f = far ? makeBladeFrond(len, droop, rise, base, tip, 0.62) : makeFrond(len, 13, 0.62, droop, rise, base, tip, q === 41 ? 0.9 : 0, 3);
+      f.rotateX(-(0.10 + 0.60 * u)); f.rotateY(q * 2.399963 + 0.5 * rnd(q + 0.5)); f.translate(x, H - 0.12 * (1 - u), z);
+      parts.push(f);
+    }
+  }
+  const g = mergeGeometries(parts)!; parts.forEach((p) => p.dispose());
+  return g;
+}
+
 /** Corona: varias hojas repartidas en espiral; las bajas cuelgan y las altas se yerguen. */
 function makeCrown(n: number, len: number, pairs: number, leafLen: number, riseBase: number, droopBase: number, dead = 0, fruit = false, seg = 3): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
