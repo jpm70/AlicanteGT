@@ -71,7 +71,8 @@ describe('árboles', () => {
     mat.onBeforeCompile(sh, null as unknown as THREE.WebGLRenderer);
     for (const s of ['#include <begin_vertex>', '#include <shadowmap_vertex>', '#include <common>']) expect(sh.vertexShader).toContain(s);
     const f = leafFragment(sh.fragmentShader, THREE.ShaderChunk.lights_fragment_begin);
-    for (const s of ['uniform float uSoft', 'bool solid', 'normal = normalize(vNormal)', 'directLight.color *= vOcc.x', 'indirectDiffuse *= vOcc.y', 'vMapUv, -0.6', '(solid ? 0.0', 'vOcc.x * directionalLights[0]']) expect(f.split(s).length).toBe(2);
+    for (const s of ['uniform float uSoft', 'bool solid', 'normal = normalize(vNormal)', 'directLight.color *= occ.x', 'indirectDiffuse *= occ.y', 'vMapUv, -0.6', '(solid ? 0.0', 'occ.x * directionalLights[0]', 'occ = clamp(vOcc, 0.0, 1.0)']) expect(f.split(s).length).toBe(2);
     expect(f.indexOf('bool solid')).toBeLessThan(f.indexOf('(solid ? 0.0'));                                          // se declara antes de usarla
+    expect(f.indexOf('vec2 occ')).toBeLessThan(f.indexOf('occ.x')); expect(f.split('vOcc').length).toBe(3);             // y sin acotar no se usa: daba destellos blancos
   });
 });
