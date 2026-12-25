@@ -156,6 +156,71 @@ function makeFanCrown(n: number, R: number, petiole: number, segs: number, dead:
   return g;
 }
 
+/** Hoja de las palmeras bajas de los parterres: pecíolo largo y arqueado y abanico casi redondo, abierto hasta la mitad en segmentos estrechos cuyas puntas cuelgan. Eje +Z hacia fuera, +Y arriba. */
+function lowLeaf(lift: number, reach: number, R: number, segs: number, seed: number, far: boolean): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [], rnd = (k: number) => { const v = Math.sin(k * 12.9898 + seed * 4.137) * 43758.5453; return v - Math.floor(v); };
+  const tri = (a: THREE.Vector3, b: THREE.Vector3, d: THREE.Vector3, ca: THREE.Color, cb = ca, cd = cb) => { for (const [v, c] of [[a, ca], [b, cb], [d, cd]] as const) { pos.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); } };
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), cs = Math.cos(lift), sn = Math.sin(lift), sag = 0.34 * reach * cs;
+  const at = (t: number) => V(0, reach * sn * t - sag * t * t, reach * cs * t), stem = new THREE.Color(0x5f7440), foot = new THREE.Color(0x6e5c3c);
+  const N = far ? 1 : 4;
+  for (let i = 0; i < N; i++) {                                                                          // pecíolo: dos tiras en cruz que se afinan
+    const t0 = i / N, t1 = (i + 1) / N, a = at(t0), b = at(t1), w0 = 0.03 - 0.016 * t0, w1 = 0.03 - 0.016 * t1, c0 = foot.clone().lerp(stem, Math.min(1, t0 * 3)), c1 = foot.clone().lerp(stem, Math.min(1, t1 * 3));
+    for (const [ux, uy] of far ? [[1, 0]] : [[1, 0], [0, 1]]) {
+      const p = a.clone().add(V(-ux * w0, -uy * w0, 0)), q = a.clone().add(V(ux * w0, uy * w0, 0)), u = b.clone().add(V(-ux * w1, -uy * w1, 0)), v = b.clone().add(V(ux * w1, uy * w1, 0));
+      tri(p, q, v, c0, c0, c1); tri(p, v, u, c0, c1, c1);
+    }
+  }
+  const C = at(1), T = at(1).sub(at(0.94)).normalize(), el = Math.asin(T.y) - 0.25, D = V(0, Math.sin(el), Math.cos(el)), up = V(0, Math.cos(el), -Math.sin(el)), open = 2.15;      // plano del abanico: sigue al pecíolo, algo más caído
+  const pt = (phi: number, k: number, h: number) => {                                                    // punto a k radios del centro; cuanto más lejos, más cuelga
+    const v = C.clone().addScaledVector(D, Math.cos(phi) * k * R).add(V(Math.sin(phi) * k * R, 0, 0)).addScaledVector(up, h * R);
+    v.y -= R * (0.16 * k * k + 1.5 * Math.max(0, k - 0.62) ** 1.5); return v;
+  };
+  const inner = new THREE.Color(0x2b4427), outer = new THREE.Color(0x4c6a38), dry = new THREE.Color(0x94804f), c = new THREE.Color();
+  for (let j = 0; j < segs; j++) {
+    const p0 = -open + (2 * open * j) / segs, p1 = -open + (2 * open * (j + 1)) / segs, pm = (p0 + p1) / 2, hw = (p1 - p0) / 2, L = 0.88 + 0.24 * rnd(j) - 0.12 * Math.abs(pm) / open, k = 0.8 + 0.4 * rnd(j + 0.5);
+    const ci = inner.clone().multiplyScalar(k), co = outer.clone().multiplyScalar(k), ct = (rnd(j + 0.3) < 0.35 ? c.copy(dry) : c.copy(outer).lerp(dry, 0.25)).clone().multiplyScalar(k);
+    if (far) { const e0 = pt(p0, 0.62 * L, 0), e1 = pt(p1, 0.62 * L, 0); tri(C, e0, e1, ci, co, co); tri(e0, pt(pm, 1.08 * L, 0), e1, co, ct, co); continue; }
+    const e0 = pt(p0, 0.5 * L, 0), e1 = pt(p1, 0.5 * L, 0), m = pt(pm, 0.5 * L, -0.05), a = pt(pm - hw * 0.42, 0.8 * L, 0), b = pt(pm + hw * 0.42, 0.8 * L, 0), t = pt(pm + (rnd(j + 0.7) - 0.5) * 0.1, 1.12 * L, 0);
+    tri(C, e0, m, ci, co, ci); tri(C, m, e1, ci, ci, co);                                                // plegado en V hasta la mitad…
+    tri(e0, a, m, co, co, ci); tri(m, a, b, ci, co, co); tri(m, b, e1, ci, co, co); tri(a, t, b, co, ct, co);      // …y suelto, cada vez más estrecho, hasta la punta
+  }
+  return solid(pos, col);
+}
+
+function solid(pos: number[], col: number[]): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Largo del tronco de la palmera baja (m): lo que no asoma queda enterrado, así los restos de hojas no se estiran al cambiar de altura. */
+export const LOW_TRUNK = 2.6;
+/** Palmera baja de abanico de los parterres de la plaza de Gabriel Miró (de una foto del sitio): tronco grueso forrado por los restos de las hojas viejas, en espiral, y copa ancha a la altura de la vista. El origen es la punta del tronco. */
+export function makeLowPalm(far = false): { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry } {
+  const pos: number[] = [], col: number[] = [], rnd = (k: number) => { const v = Math.sin(k * 78.233) * 43758.5453; return v - Math.floor(v); }, A = 2.399963;
+  const dark = new THREE.Color(0x33241a), bark = new THREE.Color(0x7a5236), pale = new THREE.Color(0xa58f74);
+  const put = (r: number, a: number, y: number, c: THREE.Color, k = 1) => { pos.push(Math.sin(a) * r, y, Math.cos(a) * r); col.push(c.r * k, c.g * k, c.b * k); };
+  const S = far ? 6 : 10, rad = (y: number) => 0.19 + 0.05 * Math.max(0, -y / LOW_TRUNK) - 0.07 * Math.max(0, 1 + y / 0.3);
+  for (let i = 0; i < S; i++) for (const [y0, y1] of far ? [[-LOW_TRUNK, 0]] : [[-LOW_TRUNK, -1.2], [-1.2, -0.3], [-0.3, 0.06]]) {      // el tronco, oscuro, detrás de los restos
+    const a0 = (i / S) * Math.PI * 2, a1 = ((i + 1) / S) * Math.PI * 2, c = far ? bark : dark, f = far ? 1.25 : 1;
+    put(rad(y0) * f, a0, y0, c); put(rad(y0) * f, a1, y0, c); put(rad(y1) * f, a1, y1, c); put(rad(y0) * f, a0, y0, c); put(rad(y1) * f, a1, y1, c); put(rad(y1) * f, a0, y1, c);
+  }
+  if (!far) for (let k = 0; k < 110; k++) {                                                              // base de cada hoja vieja: sube pegada, se abre hacia fuera y acaba deshilachada
+    const y = -(k + 0.5) / 110 * (LOW_TRUNK - 0.1), a = k * A, r0 = rad(y) - 0.01, q = rnd(k), H = 0.17 + 0.10 * rnd(k + 0.3), out = 0.06 + 0.07 * rnd(k + 0.6), w = 0.42 + 0.12 * q, c = bark.clone().lerp(dark, 0.55 * rnd(k + 0.9)), t = pale.clone().lerp(bark, 0.5 * q);
+    const lo = (s: number) => put(r0, a + s * w, y - 0.05, c, 0.55), mi = (s: number) => put(r0 + out * 0.45, a + s * w * 0.8, y + H * 0.55, c), hi = (s: number, d: number) => put(r0 + out * (1 + 0.5 * d), a + s * w * 0.55, y + H * (1 - 0.3 * d), t);
+    lo(-1); lo(1); mi(1); lo(-1); mi(1); mi(-1); mi(-1); mi(0.1); hi(-0.9, q); mi(-0.1); mi(1); hi(0.7, 1 - q);
+  }
+  const n = far ? 13 : 24, leaves: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < n; k++) {
+    const u = k / (n - 1), g = lowLeaf(0.42 + 0.95 * u ** 1.3 + 0.12 * (rnd(k) - 0.5), (1.35 - 0.35 * u) * (0.88 + 0.24 * rnd(k + 0.4)), 0.8 - 0.12 * u, far ? 7 : 18, k, far);
+    g.translate(0, -0.55 * (1 - u), 0.17 - 0.1 * u); g.rotateY(k * A);                                   // las de abajo, más viejas, salen del costado del tronco
+    leaves.push(g);
+  }
+  const crown = mergeGeometries(leaves)!; leaves.forEach((g) => g.dispose());
+  return { trunk: solid(pos, col), crown };
+}
+
 /** Corona: varias hojas repartidas en espiral; las bajas cuelgan y las altas se yerguen. */
 function makeCrown(n: number, len: number, pairs: number, leafLen: number, riseBase: number, droopBase: number, dead = 0, fruit = false, seg = 3): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];

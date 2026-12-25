@@ -19,6 +19,7 @@ No usa mapas en línea ni API keys: el mundo es un archivo `.glb` propio generad
 - **Mar, costa, muelles, parques**, farolas, semáforos y más de **85.000 árboles**: palmeras, pinos carrascos, ficus, plátanos, naranjos, olivos y jacarandas, con hojas a su tamaño, ramas y corteza. Los **54 monumentales del catálogo municipal** (los ficus centenarios de Canalejas, Gabriel Miró y Benalúa, olmos, olivos…) llevan su copa, su altura y su grosor de tronco reales, con raíces en contrafuerte y ramas maestras.
 - **Hitos**: Castillo de Santa Bárbara (murallas con almenas, torres y torre del Homenaje), **mosaico ondulado de la Explanada**, Ayuntamiento con torres, Concatedral de San Nicolás, Basílica de Santa María, Mercado Central (cúpula con linterna, torres de esquina y portada), Auditorio La Concha, la **fuente con estatua de la Plaza de los Luceros**, la Fuente de la Aguadora y el barrio de Santa Cruz en blanco y pastel.
 - **Monumentos de piedra**: sillares en iglesias, Ayuntamiento y Diputación, mampostería con esquinas de sillar en los castillos, ladrillo en el Mercado Central y revoco u hormigón en los demás, con juntas, relieve, humedad al pie y chorretones bajo las cornisas. **De noche los iluminan focos** desde el suelo, que resaltan cornisas y juntas, y los castillos se ven encendidos sobre la ciudad.
+- **Esculturas modeladas una a una a partir de fotos del sitio**: el busto de Gabriel Miró, en su plaza, con su placa, la tierra llena de hojas secas y las palmeras de abanico que lo rodean.
 - **Túneles y puentes** (OSM `tunnel=yes` / `bridge=*`): las vías bajan con rampas del 10 % a trincheras con muros y tramos cubiertos con techo y luminarias (túneles de la Av. de Dénia), o suben a puentes con tablero, pretiles y pilares (Av. Doctor Jiménez). El coche sube y baja por ellos y puede pasar por debajo de un puente. Dentro de un túnel no entran el sol ni el cielo, salvo cerca de las bocas: alumbran los paneles del techo, que se reflejan en la chapa, y los coches encienden las luces también de día.
 - **Vida en las calles**: tráfico con IA (turismos, taxis, furgonetas, monovolúmenes, pick-ups, furgones de reparto, **motos con piloto**, autobuses rojos con sus líneas reales y policía/ambulancia/bomberos), **TRAM de FGV** con sus paradas, campana y rodar, semáforos, peatones (con perros, parejas, turistas con maleta, gente sentada en las terrazas y **gente esperando en las paradas de autobús y en los andenes**, que sube al llegar el autobús o el tranvía), ciclistas y, en la playa, **bañistas con toalla y sombrilla**.
 - **Imagen**: bruma atmosférica por profundidad, gradación de color por ambiente, ventanas y rótulos de tiendas que se encienden de noche, asfalto mojado con charcos y reflejo, sombras del sol que siguen al coche y follaje que se mueve con el viento. Los efectos se pueden apagar con `?fx=0`.
@@ -109,6 +110,7 @@ python tools/compress_tiles.py       # meshopt; con el servidor de desarrollo PA
 python tools/make_leaf_textures.py  # hojas y cortezas de los árboles -> public/world/trees/ (≈ 15 s; solo si se cambia el propio script)
 python tools/make_map.py             # fondo del minimapa (public/world/map.json) con la extensión actual
 python tools/make_ground_textures.py # detalle del suelo de cerca (césped, tierra, grava…) -> public/world/ground/ (≈ 15 s; solo si se cambia el propio script)
+python tools/monuments/gabriel_miro.py  # busto de Gabriel Miró, malla y textura -> public/world/monuments/ (≈ 15 s; necesita bun; con un .jpg como destino hace una vista previa)
 ```
 
 Parámetros de la URL (útiles para depurar o comparar):
@@ -145,8 +147,8 @@ Parámetros de la URL (útiles para depurar o comparar):
 
 ```text
 .
-├── tools/                      # Generación del mundo (Python); world_decks.py = túneles y puentes; make_shops.py y make_shop_textures.py = comercios
-├── public/world/               # manifest.json, dem.json y tiles/ (glb + json + jpg)
+├── tools/                      # Generación del mundo (Python); world_decks.py = túneles y puentes; make_shops.py y make_shop_textures.py = comercios; monuments/ = esculturas
+├── public/world/               # manifest.json, dem.json, tiles/ (glb + json + jpg) y monuments/ (esculturas, un glb cada una)
 └── src/
     ├── App.tsx                 # Bucle de juego, entrada y HUD
     ├── game/                   # Física del coche, constantes, audio, cielo
@@ -158,6 +160,7 @@ Parámetros de la URL (útiles para depurar o comparar):
     │   ├── WorldScene.ts       # Escena Three.js: teselas, coche, cámara, luces, árboles
     │   ├── streaming.ts · photo.ts   # carga de teselas: orden, reparto en tramos, descarga por adelantado y ortofotos descomprimidas en otro hilo
     │   ├── trees.ts · bigtrees.ts · treelod.ts   # árboles, monumentales y detalle árbol por árbol
+    │   ├── monuments.ts · palms.ts   # esculturas de la ciudad (dónde van y qué tienen alrededor) y palmeras
     │   ├── facades.ts          # Atlas procedimental de fachadas y mosaico de la Explanada
     │   ├── fronts.ts · walls.ts · detail.ts   # Plantas bajas: qué hay en cada tramo, cómo se dibuja y qué sacan las tiendas a la acera
     │   ├── balconies.ts · balconymesh.ts   # Balcones y terrazas: cuáles lleva cada edificio y cómo se dibujan

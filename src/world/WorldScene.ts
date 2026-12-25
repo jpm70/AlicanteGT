@@ -19,7 +19,7 @@ import { createHelicopter } from '../scene/createHelicopter';
 import { CollisionWorld, type BuildingCollider, type DriveMask } from './collision';
 import { GROUND, GROUND_COLOR, GROUND_NORMAL, GROUND_PARS, groundLevel, loadGroundTextures, slopeTexture } from './ground';
 import { heightAt, setDem, TILE, toLatLng, toLocal, type DemData } from './geo';
-import { createPalmAssets, type PalmAssets } from './palms';
+import { createPalmAssets, makeLowPalm, type PalmAssets } from './palms';
 import { Traffic, deckHook, type BusRoute, type ParkedRec, type RoadRec, type SpecialRec } from './traffic';
 import { Pedestrians } from './pedestrians';
 import { Cyclists } from './cyclists';
@@ -32,6 +32,8 @@ import { WIND } from './wind';
 
 /** Árbol de la tesela: [x, z, 0 hoja ancha | 1 palmera, y si es monumental: copa m, altura m, diámetro del tronco m, especie (MON_SPECIES)]. */
 type TreeRec = [number, number, number, number?, number?, number?, number?];
+/** Cuarto dato de una palmera baja de abanico de un parterre: después van la altura del suelo, la del tronco y su grosor. */
+const LOW_PALM = 2;
 interface MonSpecies { sp: TreeSpecies; depth: number; tint: [number, number, number] }
 /** Especies del catálogo de árboles monumentales (mismo orden que MON_CODES en tools/build_tiles.py): forma, espesor de copa (fracción de la altura) y color. */
 const MON_SPECIES: MonSpecies[] = [
@@ -48,7 +50,8 @@ import { Police, type PoliceEvent } from './police';
 import { makeRoofMaterial, roofAttribute, type RoofLean } from './roofs';
 import { makeStoneMaterial, stoneFaces, stoneStub } from './stone';
 import { kerbGeometry, kerbSegments, makeKerbMaterial, WALK_COLOR, WALK_PARS } from './pavement';
-import { lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, type Ramp } from './streetworks';
+import { heightsOn, lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, type Ramp } from './streetworks';
+import { around, dropPieces, fallenLeaves, footprint, headingOf, leafSpots, monumentsIn, soilIn } from './monuments';
 import { FAR_LAYER, FAR_TREES, FarShadow, snapToTexel } from './farshadow';
 import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createMosaicTexture, createPaseoTexture } from './facades';
@@ -211,12 +214,12 @@ const BALCONY_REACH = [420, 300, 200, 140, 90, 0, 0];
 type Opaque = { groupOrder: number; renderOrder: number; material: THREE.Material; materialVariant: number; z: number; id: number };
 interface TileInfo { tx: number; tz: number; ortho: number; land: boolean; signs?: number }
 interface Manifest { tile: number; tx: [number, number]; tz: [number, number]; tiles: TileInfo[] }
-interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean; cx: number; cz: number; r: number; split?: TreeSplit }
-interface Chunk { mesh: THREE.Mesh; cx: number; cz: number; r: number; detail: boolean; /** Balcones: más lejos de su distancia ya se han encogido del todo. */ hung?: boolean }
+interface LodSet { ims: THREE.InstancedMesh[]; hi: THREE.BufferGeometry[]; lo: THREE.BufferGeometry[]; near: boolean; cx: number; cz: number; r: number; split?: TreeSplit; /** Dos piezas, pero la segunda son hojas de palmera. */ leafy?: boolean }
+interface Chunk { mesh: THREE.Mesh; cx: number; cz: number; r: number; detail: boolean; /** Balcones: más lejos de su distancia ya se han encogido del todo. */ hung?: boolean; /** Más lejos de aquí ya no se distingue (m). */ reach?: number }
 interface LoadedTile { key: string; group: THREE.Group; textures: THREE.Texture[]; materials: THREE.Material[]; lamps?: Float32Array; lampChunks?: { ims: THREE.InstancedMesh[]; cx: number; cz: number; r: number }[]; lod?: LodSet[]; geos?: THREE.BufferGeometry[]; detail?: THREE.Mesh; chunks?: Chunk[] }
 
-/** Los ficheros de una tesela, ya leídos: malla, datos, ortofoto y rótulos. */
-type TileFiles = [gltf: GLTF, data: Awaited<ReturnType<Response['json']>>, ortho: THREE.Texture | null, signs: THREE.Texture | null];
+/** Los ficheros de una tesela, ya leídos: malla, datos, ortofoto, rótulos y sus monumentos modelados aparte. */
+type TileFiles = [gltf: GLTF, data: Awaited<ReturnType<Response['json']>>, ortho: THREE.Texture | null, signs: THREE.Texture | null, statues: (GLTF | null)[]];
 
 /** Escena Three.js propia: mundo por teselas .glb de Alicante + coche + cámara + colisiones. Sin MapLibre. */
 export class WorldScene {
@@ -271,6 +274,8 @@ export class WorldScene {
   private plainMats: Record<string, THREE.Material> = {};
   private dummyTex: THREE.DataTexture | null = null;
   private palmAssets: PalmAssets | null = null;
+  private lowPalm: ReturnType<typeof makeLowPalm> | null = null;
+  private lowPalmFar: ReturnType<typeof makeLowPalm> | null = null;
   private decks = new DeckIndex();
   private allDecks: DeckLine[] | null = null;                      // los de toda la ciudad, para recortar la calle que invaden (?corte=0: sin recortar)
   private readonly seamsOn = new URLSearchParams(window.location.search).get('juntas') !== '0';       // faldón en el borde de las teselas
@@ -734,6 +739,7 @@ export class WorldScene {
       fetch(`${file}.json?v=${v}`).then((r) => r.json()),
       info.ortho > 0 ? loadPhoto(`${file}.jpg`).catch(() => null) : null,
       (info.signs ?? 0) > 0 ? new THREE.TextureLoader().loadAsync(`${file}_signs.jpg`).catch(() => null) : null,
+      Promise.all(monumentsIn(info.tx, info.tz).map((m) => this.loader.loadAsync(`${this.base}world/monuments/${m.file}.glb?v=${v}`).catch(() => null))),
     ]);
   }
 
@@ -753,7 +759,7 @@ export class WorldScene {
     }
     this.loading.add(key);
     try {
-      const [gltf, col, ortho, signTex] = await this.ahead.take(key);
+      const [gltf, col, ortho, signTex, statues] = await this.ahead.take(key);
       this.fetchNext();
       if (this.tiles.has(key)) { ortho?.dispose(); signTex?.dispose(); return; }                 // otra carga ganó la carrera: no dejes las texturas sin liberar
       const tTile = this.prof ? performance.now() : 0;
@@ -780,6 +786,7 @@ export class WorldScene {
         col.decks = ((col.decks ?? []) as DeckLine[]).map((d) => lev.get(deckKey(d)) ?? d);
       }
       const walks = this.cutOn && this.allDecks ? walkShifts((col.decks ?? []) as DeckLine[], this.allDecks, heightAt) : [];   // pasarelas montadas sobre el carril de un puente
+      for (const m of meshes) if (m.name === 'Park') dropPieces(m.geometry, m.scale, m.position, soilIn(info.tx, info.tz));
       const wx = info.tx * TILE, wz = info.tz * TILE, cutter = new DeckCutter(this.cutOn ? this.allDecks ?? ((col.decks ?? []) as DeckLine[]) : [], heightAt, wx - 30, wz - 30, wx + TILE + 30, wz + TILE + 30);
       for (const m of meshes) {                        // la calle que atravesaba los puentes y tapaba las rampas de los túneles
         const lo = CUT_FROM[m.name];
@@ -890,7 +897,7 @@ export class WorldScene {
       }
       lt.group.add(gltf.scene);
       await this.pause();                               // el trabajo de una tesela se reparte en varios fotogramas para no dar tirones
-      this.addTrees(lt, (col.trees ?? []) as TreeRec[]);
+      this.addTrees(lt, [...((col.trees ?? []) as TreeRec[]), ...await this.addMonuments(lt, info, statues, meshes, col)]);
       this.addLamps(lt, (col.lamps ?? []) as [number, number, number, number?][]);
       const decks = (col.decks ?? []) as DeckLine[];
       this.addTunnelSigns(lt, decks); await this.addTrenchParapets(lt, decks);
@@ -1549,9 +1556,36 @@ export class WorldScene {
     groups.forEach((g, k) => { if (g.length) this.addTreesGroup(lt, g, x0 + ((k % NC) + 0.5) * SZ, z0 + (Math.floor(k / NC) + 0.5) * SZ, SZ * 0.72); });
     for (const L of lt.lod ?? []) if (L.ims[0].count && !L.ims[0].userData.whole) {
       L.split = new TreeSplit(lt.group, L.ims, L.hi, L.lo);
-      if (L.ims.length > 2) L.split.full[1].userData.cs = true;                         // hojas de las palmeras: dan sombra las cercanas (antes, solo el tronco)
+      if (L.ims.length > 2 || L.leafy) L.split.full[1].userData.cs = true;                         // hojas de las palmeras: dan sombra las cercanas (antes, solo el tronco)
     }
     this.cullInstances(lt.group);
+  }
+
+  /** Monumentos modelados aparte (monuments.ts), apoyados en la malla del suelo de verdad, que en los parterres queda por debajo de la altura del terreno. Devuelve sus palmeras. */
+  private async addMonuments(lt: LoadedTile, info: { tx: number; tz: number }, statues: (GLTF | null)[], meshes: THREE.Mesh[], col: { obstacles?: BuildingCollider[] }): Promise<TreeRec[]> {
+    const list = monumentsIn(info.tx, info.tz), palms: TreeRec[] = [], x0 = info.tx * TILE, z0 = info.tz * TILE;
+    if (!list.length) return palms;
+    const floor = meshes.filter((m) => m.name === 'Ground' || m.name === 'Sidewalk').map((m) => ({ geo: m.geometry, scale: m.scale, position: m.position }));
+    for (const [i, m] of list.entries()) {
+      const near = (m.palms ?? []).map(([r, b]) => around(m, r, b)), leaves = leafSpots(m), pts = Float32Array.from([[m.x, m.z], ...near].flat().concat([...leaves]), (v, k) => v - (k & 1 ? z0 : x0));
+      const y = await heightsOn(floor, pts, x0, z0, () => this.yieldIfLong()), at = (k: number, x: number, z: number) => (Number.isFinite(y[k]) ? y[k] : heightAt(x, z));
+      near.forEach(([x, z], k) => palms.push([x, z, 1, LOW_PALM, at(k + 1, x, z), m.palms![k][2], m.palms![k][3]]));
+      const mesh = statues[i]?.scene.getObjectByProperty('isMesh', true) as THREE.Mesh | undefined;
+      if (mesh) {
+        const mat = mesh.material as THREE.MeshStandardMaterial, g = new THREE.Group(), base = at(0, m.x, m.z);
+        if (mat.map) { mat.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); lt.textures.push(mat.map); }
+        lt.materials.push(mat); mesh.name = 'Monument'; mesh.castShadow = mesh.receiveShadow = true;
+        g.position.set(m.x, base + (m.lift ?? 0), m.z); g.rotation.y = headingOf(m); g.add(statues[i]!.scene); lt.group.add(g);
+        (lt.chunks ??= []).push({ mesh, cx: m.x, cz: m.z, r: m.height, detail: false, reach: m.reach });
+        (col.obstacles ??= []).push({ id: 0, h: m.height, p: footprint(m) });
+      }
+      if (leaves.length) {
+        const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), h = new THREE.Mesh(fallenLeaves(m, leaves, y.subarray(1 + near.length)), mat);
+        h.name = 'Leaves'; h.position.set(m.x, 0, m.z); h.receiveShadow = true; lt.materials.push(mat); lt.group.add(h);
+        (lt.chunks ??= []).push({ mesh: h, cx: m.x, cz: m.z, r: m.leaves![1], detail: true, reach: 60 });
+      }
+    }
+    return palms;
   }
 
   /** Activa el descarte por cámara en las mallas instanciadas de la tesela: calcula la esfera que envuelve sus instancias (con margen para el viento). Así no se dibuja lo que queda detrás o fuera de pantalla; lo visible no cambia. */
@@ -1724,8 +1758,9 @@ export class WorldScene {
     const assets = (this.palmAssets ??= createPalmAssets());
     const hash = (x: number, z: number) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
     const datil = palms.filter((p) => p[3] === 1);                               // datileras altas de alineación (calle San Vicente)
-    const phoenix = palms.filter((p) => p[3] !== 1 && hash(p[0], p[1]) < 0.6);
-    const wash = palms.filter((p) => p[3] !== 1 && hash(p[0], p[1]) >= 0.6);
+    const phoenix = palms.filter((p) => !p[3] && hash(p[0], p[1]) < 0.6);
+    const wash = palms.filter((p) => !p[3] && hash(p[0], p[1]) >= 0.6);
+    const low = palms.filter((p) => p[3] === LOW_PALM);
     const up = new THREE.Vector3(0, 1, 0);
     const dir = new THREE.Vector3();
     const tint = new THREE.Color();
@@ -1770,6 +1805,17 @@ export class WorldScene {
       const tI = mk(assets.wash.trunk, assets.wash.trunkMat, wash.length, true), cI = mk(assets.wash.crown, assets.wash.crownMat, wash.length), bI = mk(assets.bulbGeo, assets.wash.trunkMat, wash.length), sI = mk(assets.wash.skirt, assets.wash.skirtMat, wash.length);
       (lt.lod ??= []).push({ ims: [tI, cI, bI, sI], hi: [assets.wash.trunk, assets.wash.crown, assets.bulbGeo, assets.wash.skirt], lo: [assets.wash.trunkLo, assets.wash.crownLo, assets.bulbLo, assets.wash.skirtLo], near: true, cx, cz, r });
       planting(wash, tI, cI, bI, sI, 9.0, 14.5, 1, 1.0);
+    }
+    if (low.length) {                                                              // las bajas de un parterre (monuments.ts), a la altura de una persona
+      const near = (this.lowPalm ??= makeLowPalm()), far = (this.lowPalmFar ??= makeLowPalm(true)), tI = mk(near.trunk, assets.wash.skirtMat, low.length, true), cI = mk(near.crown, assets.wash.crownMat, low.length);
+      (lt.lod ??= []).push({ ims: [tI, cI], hi: [near.trunk, near.crown], lo: [far.trunk, far.crown], near: true, cx, cz, r, leafy: true });
+      low.forEach(([x, z, , , ground, trunk, size], i) => {
+        const r1 = hash(x * 1.7, z * 2.3), r2 = hash(x * 3.1, z * 0.7), s = size!, q = new THREE.Quaternion().setFromAxisAngle(up, r1 * 6.28).premultiply(new THREE.Quaternion().setFromUnitVectors(up, dir.set((r1 - 0.5) * 0.12, 1, (r2 - 0.5) * 0.12).normalize()));
+        const top = new THREE.Vector3(x, ground! + trunk!, z);
+        tI.setMatrixAt(i, m.compose(top, q, new THREE.Vector3(s, 1, s))); cI.setMatrixAt(i, m.compose(top, q, new THREE.Vector3(1, 1, 1).multiplyScalar(0.55 + 0.45 * s)));
+        const g = 0.85 + r2 * 0.3; cI.setColorAt(i, tint.setRGB(g, g, g * 0.95));
+      });
+      tI.instanceMatrix.needsUpdate = cI.instanceMatrix.needsUpdate = cI.instanceColor!.needsUpdate = true;
     }
   }
 
@@ -2315,7 +2361,7 @@ export class WorldScene {
       if (lt.detail && !lt.detail.userData.pend) lt.detail.visible = RDs > 0 && dEdge < RDs;
       if (lt.chunks) {                                                                                // trozos de malla: se descartan los lejanos (la niebla los disimula) y el mobiliario de calle más cerca aún
         const R = [1800, 1300, 1000, 850, 700, 550, 420][this.quality], RD = RDs, RB = this.walls.u.uBal.value.y, bx = this.camera.position.x, bz = this.camera.position.z;
-        for (const c of lt.chunks) { const d = (c.hung ? Math.hypot(c.cx - bx, c.cz - bz) : Math.hypot(c.cx - px, c.cz - pz)) - c.r; c.mesh.visible = !c.mesh.userData.pend && (c.hung ? RB > 0 && d < RB + 8 : c.detail ? d < RD : d < R); }
+        for (const c of lt.chunks) { const d = (c.hung ? Math.hypot(c.cx - bx, c.cz - bz) : Math.hypot(c.cx - px, c.cz - pz)) - c.r; c.mesh.visible = !c.mesh.userData.pend && (c.hung ? RB > 0 && d < RB + 8 : c.detail ? d < Math.min(RD, c.reach ?? RD) : d < Math.min(R, c.reach ?? R)); }
       }
     }
   }
