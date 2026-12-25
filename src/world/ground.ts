@@ -64,6 +64,8 @@ export const GROUND_PARS = /* glsl */`
   vec2 gdN = vec2(0.0);                                                                         // relieve del detalle: inclinación hacia x y hacia z
   vec2 gdSlope(vec2 uv){ return texture2D(uSlope, (clamp(uv, 0.0, 1.0) * ${(SLOPE_N - 1).toFixed(1)} + 0.5) / ${SLOPE_N.toFixed(1)}).rg; }   // pendiente suave del terreno
   float gdL(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+  // azul de pista deportiva o de piscina. Las sombras de la foto también tiran a azul: cuanto más oscuro es el punto, más azul tiene que ser (hasta 1.2, sombra; desde 1.4, una piscina a la sombra)
+  float gdBlue(vec3 c){ float l = max(gdL(c), 0.004), k = 1.0 - smoothstep(0.05, 0.11, l); return smoothstep(0.30 + 0.80 * k, 0.65 + 1.05 * k, (c.b - c.r) / l); }
   // color medio de la foto en un cuadro de m metros
   vec3 gdPhoto(vec2 p, float m){ vec2 q = (p - uOB.xy) / uOB.zw; return textureLod(uOrtho, q, log2(m * float(textureSize(uOrtho, 0).x) / uOB.z)).rgb; }
   #define GD_NOISE(cell) textureLod(uGndN, P / ((cell) * 64.0), gl + log2(4.0 / (cell)))
@@ -98,12 +100,11 @@ export const GROUND_COLOR = /* glsl */`{
       vec2 wob = (n2m.rg - 0.5) * mix(1.5, 0.3, smoothstep(25.0, 90.0, dd));                   // los bordes de la foto, irregulares y no en dientes de sierra
       vec3 around = gdPhoto(P, 45.0), base, clear = photo;
       float R = max(gdL(around), 0.02), L, vivid, wide;                                            // wide: luz media de unos 9 m
-      if (low) { base = gdPhoto(P + wob, 5.0); L = wide = max(gdL(base), 0.004); vivid = smoothstep(0.30, 0.65, (base.b - base.r) / L); }
+      if (low) { base = gdPhoto(P + wob, 5.0); L = wide = max(gdL(base), 0.004); vivid = gdBlue(base); }
       else {
         base = gdMedian(P + wob); L = max(gdL(base), 0.004); wide = gdL(gdPhoto(P, 9.0));
-        vec3 here = gdPhoto(P, 1.5);
-        vivid = smoothstep(0.30, 0.65, (here.b - here.r) / max(gdL(here), 0.004));                  // pistas azules: aquí (vivid) y en lo que las rodea (dye)
-        float dye = smoothstep(0.30, 0.65, (base.b - base.r) / L);
+        vivid = gdBlue(gdPhoto(P, 1.5));                                                            // pistas azules: aquí (vivid) y en lo que las rodea (dye)
+        float dye = gdBlue(base);
         clear *= clamp(0.62 * L / max(gdL(photo), 0.004), 1.0, 4.0);                                // la foto sin sus sombras
         base = mix(base, clear, max(dye - vivid, 0.0));
       }
