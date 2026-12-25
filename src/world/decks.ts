@@ -57,13 +57,16 @@ export function rampYield(r: RampAside, x: number, z: number, px: number, pz: nu
 export class DeckIndex {
   readonly cells = new Map<string, DeckSeg[]>();
 
+  /** La última casilla consultada: casi siempre se pregunta varias veces seguidas por la misma. */
+  private lastI = NaN; private lastJ = NaN; private last: DeckSeg[] | undefined;
   at(x: number, z: number): DeckSeg[] | undefined {
-    return this.cells.get(`${Math.floor(x / DECK_CELL)},${Math.floor(z / DECK_CELL)}`);
+    const i = Math.floor(x / DECK_CELL), j = Math.floor(z / DECK_CELL); if (i !== this.lastI || j !== this.lastJ) { this.lastI = i; this.lastJ = j; this.last = this.cells.get(`${i},${j}`); }
+    return this.last;
   }
 
   /** `hf`: cota del terreno. */
   register(key: string, decks: DeckLine[], hf?: (x: number, z: number) => number) {
-    const C = DECK_CELL;
+    const C = DECK_CELL; this.lastI = NaN;
     for (const d of decks) {
       if (d.w <= 5 && d.p.some((q) => q[2] < -0.5)) continue;   // rampas de garaje/parking: el coche no baja por ellas
       if (d.w <= 3.5) continue;                                 // pasarelas y pasos peatonales: el coche no sube por sus rampas (chocaba con sus pilares)
@@ -125,6 +128,7 @@ export class DeckIndex {
   }
 
   unregister(key: string) {
+    this.lastI = NaN;
     for (const [k, arr] of this.cells) {
       const rest = arr.filter((sg) => sg.tile !== key);
       if (rest.length) this.cells.set(k, rest); else this.cells.delete(k);

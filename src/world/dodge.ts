@@ -1,6 +1,9 @@
 /** Desplazamiento suave de peatones y ciclistas para apartarse del coche del jugador cuando se les echa encima. */
 export interface Dodge { ox: number; oz: number }
 
+/** Lo más deprisa que salta a un lado (m/s); con el coche despacio, a paso normal. */
+const LEAP = 6;
+
 /**
  * Actualiza el desvío (ox, oz) de alguien situado en (x, z) respecto al coche en (px, pz) con rumbo (hx, hz).
  * El radio crece con la velocidad; se aparta hacia el lado en que ya estaba (nunca cruzándose por delante) y vuelve solo.
@@ -9,7 +12,7 @@ export interface Dodge { ox: number; oz: number }
 export function stepDodge(d: Dodge, x: number, z: number, px: number, pz: number, hx: number, hz: number, carSpeed: number, dt: number, ok?: (x: number, z: number) => boolean) {
   const rx = x - px, rz = z - pz, dist = Math.hypot(rx, rz);
   const speed = Math.abs(carSpeed);
-  const R = 2.6 + Math.min(speed, 25) * 0.22;                       // 2,6 m parado … ~8 m a 90 km/h
+  const R = 2.6 + Math.min(speed, 25) * 0.34;                       // 2,6 m parado … ~11 m a 90 km/h: a tiempo de llegar a un lado sin dar un salto
   const ahead = rx * hx + rz * hz;
   let tx = 0, tz = 0;
   if (dist < R && ahead > -2.5 && (speed > 1.2 || dist < 2.4)) {
@@ -24,6 +27,6 @@ export function stepDodge(d: Dodge, x: number, z: number, px: number, pz: number
       else { tx = 0; tz = 0; }
     }
   }
-  const f = 1 - Math.exp(-(tx === 0 && tz === 0 ? 2.5 : 7) * dt);
-  d.ox += (tx - d.ox) * f; d.oz += (tz - d.oz) * f;
+  const f = 1 - Math.exp(-(tx === 0 && tz === 0 ? 2.5 : 7) * dt), mx = (tx - d.ox) * f, mz = (tz - d.oz) * f, k = Math.min(1, (Math.min(LEAP, 1.4 + speed) * dt) / (Math.hypot(mx, mz) || 1));
+  d.ox += mx * k; d.oz += mz * k;
 }

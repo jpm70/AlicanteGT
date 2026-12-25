@@ -103,3 +103,16 @@ describe('patrullas y borde de la calzada', () => {
   test('con una patrulla a 60 m, también (antes lo atravesaba)', () => expect(push([495, 440]).x).toBeCloseTo(push(null).x, 6));
   test('con una patrulla a 8 m no salta hasta ella', () => expect(push([495, 492]).z).toBeCloseTo(500, 6));
 });
+
+describe('walls: lo que corta el paso a quien va andando', () => {
+  const at = (id: number, h: number, x: number): BuildingCollider => ({ ...box(x, 50, 2, h), id });
+  test('dice a cuántos metros se entra y se sale de edificios y muros, y si ya se está dentro', () => {
+    const w = new CollisionWorld(); w.addTile('0_0', [at(7, 20, 20), at(0, 1, 60)], null);
+    expect(w.walls(10, 50, 80, 50).map((v) => +v.toFixed(6))).toEqual([8, 12, 48, 52]); expect(w.walls(10, 40, 80, 40)).toEqual([]); expect(w.walls(20, 50, 20.01, 50).length).toBe(2); expect(w.walls(30, 50, 40, 50)).toEqual([]);
+    w.removeTile('0_0'); expect(w.walls(10, 50, 80, 50)).toEqual([]);
+  });
+  test('no cuentan los coches aparcados, el mar ni lo que se rodea: troncos y mobiliario', () => {
+    const w = new CollisionWorld(), trunk = { ...box(50, 50, 0.4, 4), id: 0 }; w.addTile('0_0', [at(0, 1.5, 20), at(-1, 0, 30), at(-7, 1.5, 40), trunk], null);
+    expect(w.walls(10, 50, 80, 50)).toEqual([]);
+  });
+});
