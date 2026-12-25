@@ -491,6 +491,10 @@ export function makeStoneMaterial(level: { value: number }, tex: WallTextures): 
             ray.xy += vec2(ray.x < 0.0 ? -1e-4 : 1e-4, ray.y < 0.0 ? -1e-4 : 1e-4);
             vec3 lampC = roomS.x < 0.5 ? (roomS.y < 0.7 ? vec3(1.0, 0.74, 0.44) : vec3(1.0, 0.90, 0.72)) * (0.55 + 0.6 * fract(roomS.y * 5.0)) : roomS.x < 2.5 ? vec3(1.25, 1.14, 0.96) : roomS.x < 4.5 ? vec3(1.12, 1.08, 0.98) : roomS.x < 5.5 ? vec3(1.02, 1.06, 1.05) : roomS.x < 6.5 ? vec3(1.20, 1.04, 0.78) : vec3(1.15, 0.86, 0.52);
             vec3 seen = vec3(0.52, 0.50, 0.46) * (0.55 + 0.6 * clamp(boxS.y / boxS.w, 0.0, 1.0));
+            if (uStone < 1.5 && clearS > 0.5 && uShopOn > 0.5) {                                       // gráficas modestas: el local del escaparate, plano y de una sola lectura
+              vec2 px = 80.0 * min(1.0, 12.0 / max(mpp * 80.0, 0.001)) / vec2(${f1(SHEET.w)}, ${f1(SHEET.h)});
+              seen = 0.9 * sheetS(roomS.y < 0.45 ? 7.0 : roomS.y < 0.62 ? 8.0 : roomS.y < 0.80 ? 15.0 : 13.0, boxS.x, clamp((2.8 - clamp(boxS.y / boxS.w, 0.0, 1.0) * 2.76) * 80.0, 2.0, 222.0), vec2(inX.x, -inX.y) * px, vec2(inY.x, -inY.y) * px).rgb;
+            }
             if (flatS < 0.999) {
               float wideS = roomS.x < 0.5 ? boxS.z + 1.6 : boxS.z, deep = roomS.x < 0.5 ? 4.6 : roomS.x < 1.5 || roomS.x > 6.5 ? 11.0 : roomS.x < 2.5 ? 2.6 : 7.0;
               vec3 hall = insideS(roomS.x, clamp(boxS.xy, vec2(0.0), vec2(wideS, boxS.w)), vec3(wideS, boxS.w, deep), ray, roomS.y, roomS.z, inX, inY, mpp, dist);
