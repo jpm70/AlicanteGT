@@ -227,10 +227,10 @@ export async function stoneFaces(
           if (f === GLASS && !thin) {                                                            // en el cristal: en qué paño y en qué planta cae, y lo que miden, en metros
             const L = R.u1 - R.u0, H = R.y1 - R.y0, hue = (C[w] << 16) | (C[w + 1] << 8) | C[w + 2], [room, own, push = 0] = BEHIND.get(hue)!, floor = groundAt ? groundAt((R.x0 + R.x1) / 2, (R.z0 + R.z1) / 2) : R.y0;
             const gate = !own && L > 2.4 && H > 4 && R.y0 < floor + 0.8, church = hue === 0x33383d && Math.hypot(R.x0 - TOWN_HALL_AT[0], R.z0 - TOWN_HALL_AT[1]) > TOWN_HALL_AT[2];      // gate: una puerta grande
-            const niche = church && Math.abs(L - 1.5) < 0.04 && Math.abs(H - 2.4) < 0.04;           // la hornacina con su imagen, encima del portón: un hueco en la piedra, a la sombra
+            const niche = church && Math.abs(L - 1.5) < 0.1 && Math.abs(H - 2.4) < 0.1;            // la hornacina con su imagen, encima del portón: un hueco en la piedra, a la sombra
             if (niche || (gate && hue === 0x33383d)) {
               const paint = (c: number, lit: number) => { C[w] = c >> 16; C[w + 1] = (c >> 8) & 255; C[w + 2] = c & 255; C[w + 3] = lit; };
-              if (!niche && church) { Sk[w] = DOOR; St[w] = u - R.shift - R.u0; St[w + 1] = Y[v] - R.y0; St[w + 2] = L; St[w + 3] = H; paint(OAK, 255); } else { Sk[w] = CARVED; if (niche) paint(0x6b5f4b, 110); }
+              if (!niche && church) { Sk[w] = DOOR; St[w] = u - R.shift - R.u0; St[w + 1] = Y[v] - R.y0; St[w + 2] = L; St[w + 3] = H; paint(OAK, 255); } else { Sk[w] = CARVED; if (niche) paint(0x9a8c70, 140); }
               out[o * 3 + e] = index[v]; continue;
             }
             const g = own ?? (gate ? [1.2, H, 0, false] as const : L > 4.5 ? [1.6, 3.3, 0, false] as const : null), n = g ? Math.max(1, Math.floor(L / g[0])) : 1, tallP = g ? g[1] : H;
