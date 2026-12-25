@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { ASHLAR, BOOKS, CARVED, floodOf, GLASS as PANE, GRAIN, HALL, HOME, NAVE, RUBBLE, stoneFaces, STORE, WINDOW } from './stone';
+import { ASHLAR, BOOKS, CARVED, floodOf, GLASS as PANE, DOOR as GATE, GRAIN, HALL, HOME, MARKET, NAVE, RUBBLE, stoneFaces, STORE, WINDOW } from './stone';
 
 const TOWN_HALL = 0xe3cfa6, RAMPART = 0xc9b089, GLASS = 0x33383d, DOOR = 0x1f4a35;
 const one = new THREE.Vector3(1, 1, 1), zero = new THREE.Vector3();
@@ -94,8 +94,16 @@ describe('piedra de los monumentos', () => {
   });
   test('detrás de cada cristal hay lo que toca, y en las iglesias se enciende la nave entera', async () => {
     const kind = async (color: number, x?: number, z?: number) => facing(await pane(12, 6, color, x, z), 0, 1)[0][0].kind - PANE;
-    expect(await Promise.all([0x1b2430 /* El Corte Inglés */, 0x3a3f44 /* sus escaparates */, 0x252d26 /* Biblioteca */, 0x2b3a44 /* autobuses */, 0x3a3f46 /* Mercado */].map((c) => kind(c)))).toEqual([STORE, WINDOW, BOOKS, HALL, NAVE]);
+    expect(await Promise.all([0x1b2430 /* El Corte Inglés */, 0x3a3f44 /* sus escaparates */, 0x252d26 /* Biblioteca */, 0x2b3a44 /* autobuses */, 0x3a3f46 /* Mercado */].map((c) => kind(c)))).toEqual([STORE, WINDOW, BOOKS, HALL, MARKET]);
     expect([await kind(GLASS), await kind(GLASS, -43, -265)]).toEqual([HOME, NAVE]);                                                               // el mismo color en el Ayuntamiento y en San Nicolás
+  });
+  test('las puertas grandes: de madera en las iglesias, un vestíbulo en los edificios y, bajo las torres del Ayuntamiento, un arco abierto', async () => {
+    const gate = async (color: number, x: number, z: number) => facing((await stoneFaces(boxes([x, 2.5, z, 3.6, 5, 0.2, 0, color]), one, zero, () => 0))!, 0, 1).flat();
+    const church = await gate(GLASS, -24, -289);
+    for (const q of church) { expect(q.kind).toBe(GATE); expect(q.ground).toBeCloseTo(3.6, 4); expect(q.top).toBeCloseTo(5, 4); }
+    expect(new Set((await gate(GLASS, 48.7, -205)).map((q) => q.kind))).toEqual(new Set([CARVED]));
+    expect(new Set(facing((await stoneFaces(boxes([-24, 9, -289, 1.5, 2.4, 0.3, 0, GLASS]), one, zero, () => 0))!, 0, 1).flat().map((q) => q.kind))).toEqual(new Set([CARVED]));                // la hornacina de encima no es una ventana
+    expect(new Set((await gate(0x3a2f2a /* Diputación */, -890, -300)).map((q) => q.kind))).toEqual(new Set([PANE + HALL]));
   });
   test('dos ventanas de la misma columna se encienden cada una por su cuenta', async () => {
     const s = (await stoneFaces(boxes([80, 5, -228, 1.4, 2, 0.4, 0, GLASS], [80, 9, -228, 1.4, 2, 0.4, 0, GLASS]), one, zero, () => 0))!, f = facing(s, 0, 1).flat();
