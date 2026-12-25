@@ -273,48 +273,21 @@ export class Trees {
   private readonly geos = new Map<TreeSpecies, { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; trunkLo: THREE.BufferGeometry; crownLo: THREE.BufferGeometry }>();
 
   constructor() {
-    const leaves = new THREE.CanvasTexture(sketch()), wood = new THREE.DataTexture(new Uint8Array([112, 98, 80, 255]), 1, 1);
-    for (const t of [leaves, wood]) { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.needsUpdate = true; }
-    leaves.anisotropy = 2;
-    this.leafMat = this.leafMaterial(leaves);
-    this.barkMat = new THREE.MeshStandardMaterial({ map: wood, vertexColors: true, roughness: 0.95 });
+    const leaves = new THREE.CanvasTexture(sketch()); leaves.colorSpace = THREE.SRGBColorSpace; leaves.flipY = false; leaves.anisotropy = 2;
+    this.leafMat = leafMaterial(leaves, this.soft, [1.9, 0.10, 0.02]);
+    this.barkMat = woodMaterial([112, 98, 80]);
   }
 
   /** Cambia las texturas provisionales por las buenas en cuanto llegan. */
   async load(base: string, version: string): Promise<void> {
     const get = async (name: string) => (await fetch(`${base}world/trees/${name}?v=${version}`)).blob();
     const [lv, wood] = await Promise.all([get('leaves.webp').then(leafLevels), get('bark.webp').then((f) => createImageBitmap(f, RAW))]);
-    const t = this.leafMat.map!, b = new THREE.Texture(wood);
-    t.dispose(); t.generateMipmaps = false; t.image = lv[0] as unknown as HTMLCanvasElement; t.mipmaps = lv as unknown as THREE.Texture['mipmaps']; t.needsUpdate = true;
-    b.colorSpace = THREE.SRGBColorSpace; b.flipY = false; b.wrapT = THREE.RepeatWrapping; b.anisotropy = 4; b.needsUpdate = true;
-    this.barkMat.map!.dispose(); this.barkMat.map = b;
+    swapLeaves(this.leafMat.map!, lv); this.barkMat.map!.dispose(); this.barkMat.map = woodTexture(wood);
   }
 
   private readonly soft = { value: 0 };
-  /** Bordes de hoja suaves: solo con suavizado ×4. No recompila nada. El alfa de la imagen (que lleva los reflejos del suelo mojado) se queda a 1 detrás de las hojas. */
-  setSoft(on: boolean) {
-    this.soft.value = on ? 1 : 0;
-    Object.assign(this.leafMat, on ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneMinusDstAlphaFactor, blendDstAlpha: THREE.OneFactor } : { blending: THREE.NormalBlending });
-  }
-
-  /** Material de las hojas: viento y contraluz de siempre (wind.ts), más la luz que de verdad llega a cada parte de la copa. */
-  private leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
-    const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.88, metalness: 0 });
-    applyFoliageWind(m, { ref: 1.9, amp: 0.10, flutter: 0.02, back: 0.6, outerOnly: false }, 'copas');
-    const wind = m.onBeforeCompile;
-    m.onBeforeCompile = (sh, rd) => {
-      wind.call(m, sh, rd);
-      sh.uniforms.uKeyW = KEY.uKeyW;
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aOcc; uniform vec3 uKeyW; varying vec2 vOcc;\n#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_DIR_LIGHT_SHADOWS > 0\nuniform highp sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];\n#endif')
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vOcc = vec2(clamp(aOcc.x + dot(aOcc.yzw, normalize(uKeyW * mat3(instanceMatrix))), 0.04, 1.0), clamp(aOcc.x * 1.6 + 0.4 * aOcc.z + 0.14, 0.44, 1.0));`);
-      sh.vertexShader = sh.vertexShader.replace('#include <shadowmap_vertex>', `#include <shadowmap_vertex>${SHADE}`);
-      sh.uniforms.uSoft = this.soft;
-      sh.fragmentShader = leafFragment(sh.fragmentShader, THREE.ShaderChunk.lights_fragment_begin);
-    };
-    return m;
-  }
+  /** Bordes de hoja suaves: solo con suavizado ×4. No recompila nada. */
+  setSoft(on: boolean) { this.soft.value = on ? 1 : 0; soften(this.leafMat, on); }
 
   geo(sp: TreeSpecies) {
     let g = this.geos.get(sp);
@@ -327,7 +300,42 @@ export class Trees {
     for (const m of [this.leafMat, this.barkMat]) { m.map?.dispose(); m.dispose(); }
   }
 }
-const RAW: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };       // el color de los huecos también cuenta: evita bordes negros
+export const RAW: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };       // el color de los huecos también cuenta: evita bordes negros
+
+/** Pone en la textura `t` las versiones reducidas del atlas bueno. */
+export function swapLeaves(t: THREE.Texture, levels: ImageBitmap[]) { t.dispose(); t.generateMipmaps = false; t.image = levels[0] as unknown as HTMLCanvasElement; t.mipmaps = levels as unknown as THREE.Texture['mipmaps']; t.needsUpdate = true; }
+export function woodTexture(image: ImageBitmap): THREE.Texture { const b = new THREE.Texture(image); b.colorSpace = THREE.SRGBColorSpace; b.flipY = false; b.wrapT = THREE.RepeatWrapping; b.anisotropy = 4; b.needsUpdate = true; return b; }
+/** Corteza: textura y color por vértice. Hasta que llega la suya, de un solo color. */
+export function woodMaterial(rgb: [number, number, number]): THREE.MeshStandardMaterial {
+  const t = new THREE.DataTexture(new Uint8Array([...rgb, 255]), 1, 1); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.needsUpdate = true;
+  return new THREE.MeshStandardMaterial({ map: t, vertexColors: true, roughness: 0.95 });
+}
+/** Con bordes suaves, el alfa de la imagen (que lleva los reflejos del suelo mojado) se queda a 1 detrás de las hojas. */
+export function soften(m: THREE.Material, on: boolean) {
+  Object.assign(m, on ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneMinusDstAlphaFactor, blendDstAlpha: THREE.OneFactor } : { blending: THREE.NormalBlending });
+}
+
+/**
+ * Material de las hojas: viento y contraluz de siempre (wind.ts), más la luz que de verdad llega a cada parte de la copa. Árboles y palmeras comparten sombreador: lo que los
+ * distingue va en uniformes. `sway`: radio de la copa, vaivén y temblor (m). `under`: sol que pierde una hoja vista por el lado al que no le da. `edge`: cuánto se borra lo que
+ * se ve casi de perfil (el seno del ángulo con el que desaparece y con el que está entero): los ramilletes de un árbol son tarjetas sueltas y, de canto, se notan; una hoja de palmera no.
+ */
+export function leafMaterial(map: THREE.Texture, soft: { value: number }, sway: [number, number, number], under = 0, edge: [number, number] = [0.08, 0.40]): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.88, metalness: 0 });
+  applyFoliageWind(m, { ref: sway[0], amp: sway[1], flutter: sway[2], back: 0.6, outerOnly: false }, 'copas');
+  const wind = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, rd) => {
+    wind.call(m, sh, rd);
+    sh.uniforms.uKeyW = KEY.uKeyW; sh.uniforms.uSoft = soft; sh.uniforms.uUnder = { value: under }; sh.uniforms.uEdge = { value: new THREE.Vector2(...edge) };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aOcc; uniform vec3 uKeyW; varying vec2 vOcc;\n#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_DIR_LIGHT_SHADOWS > 0\nuniform highp sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];\n#endif')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vOcc = vec2(clamp(aOcc.x + dot(aOcc.yzw, normalize(uKeyW * mat3(instanceMatrix))), 0.04, 1.0), clamp(aOcc.x * 1.6 + 0.4 * aOcc.z + 0.14, 0.44, 1.0));`)
+      .replace('#include <shadowmap_vertex>', `#include <shadowmap_vertex>${SHADE}`);
+    sh.fragmentShader = leafFragment(sh.fragmentShader, THREE.ShaderChunk.lights_fragment_begin);
+  };
+  return m;
+}
 
 /** Sombra de los edificios sobre la copa, medida en cada vértice. Se mira 6 m hacia el sol (0,015 del fondo del mapa): así no cuentan sus propias hojas, que ya van en `aOcc`. Con `texture` y no `textureLod`: en un vértice, DirectX solo compila la primera. */
 const SHADE = /* glsl */`
@@ -339,18 +347,18 @@ const SUN_CALL = 'getDirectionalLightInfo( directionalLight, directLight );';
 /** Recorte de las hojas: las tarjetas casi de canto se borran (dejaban rayas) y, con suavizado ×4, el borde reparte su cobertura entre las muestras.
  *  `occ`: con ese suavizado, lo que se interpola en una tarjeta de canto se mide a veces fuera de ella y sale disparatado; sin acotarlo, el brillo del sol daba de vez en cuando un destello blanco. */
 const EDGE = /* glsl */`
-  vec2 occ = clamp(vOcc, 0.0, 1.0);
+  vec2 occ = clamp(vOcc, 0.0, 1.0); vec3 gFace = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
   bool solid = vMapUv.x > 0.5 && vMapUv.y > 0.75;                                   // ramas e interior de la copa (casillas 14 y 15): no se recortan
-  { vec3 g = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); float cut = diffuseColor.a * smoothstep(0.08, 0.40, abs(dot(g, normalize(vViewPosition)))), w = max(fwidth(cut), 1e-4);
+  { float cut = diffuseColor.a * smoothstep(uEdge.x, uEdge.y, abs(dot(gFace, normalize(vViewPosition)))), w = max(fwidth(cut), 1e-4);
     diffuseColor.a = solid ? 1.0 : uSoft > 0.5 ? clamp((cut - alphaTest) / w + 0.5, 0.0, 1.0) : step(alphaTest, cut); if (diffuseColor.a <= 0.0) discard; }`;
 /** Cambios del fragmento: normal de volumen (no se invierte al ver la hoja por detrás), sol atenuado dentro de la copa y luz del cielo según lo tapado que esté. */
 export function leafFragment(src: string, lights: string): string {
   return src
-    .replace('#include <common>', '#include <common>\nvarying vec2 vOcc; uniform float uSoft;')
+    .replace('#include <common>', '#include <common>\nvarying vec2 vOcc; uniform float uSoft; uniform float uUnder; uniform vec2 uEdge;')
     .replace('#include <alphatest_fragment>', EDGE)
-    .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); nonPerturbedNormal = normal;')
-    .replace('#include <lights_fragment_begin>', lights.replace(SUN_CALL, `${SUN_CALL}\n#if UNROLLED_LOOP_INDEX == 0\ndirectLight.color *= occ.x;\n#endif`))
+    .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); nonPerturbedNormal = normal;\nfloat away = solid ? 0.0 : uUnder * smoothstep(-0.25, 0.25, 0.0 - dot(gFace, normal));      // se ve el envés: el sol le da por el otro lado')
+    .replace('#include <lights_fragment_begin>', lights.replace(SUN_CALL, `${SUN_CALL}\n#if UNROLLED_LOOP_INDEX == 0\ndirectLight.color *= occ.x * (1.0 - away);\n#endif`))
     .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= occ.y; reflectedLight.indirectSpecular *= occ.y * occ.y;')
     .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, -0.6 )'))
-    .replace('totalEmissiveRadiance += directionalLights[0].color *', 'totalEmissiveRadiance += directionalLights[0].color * diffuseColor.rgb * vec3(1.15, 1.25, 0.60) * (solid ? 0.0 : 0.07 + 0.16 * occ.x);      // luz que se cuela entre las hojas\n          totalEmissiveRadiance += occ.x * directionalLights[0].color *');
+    .replace('totalEmissiveRadiance += directionalLights[0].color *', 'totalEmissiveRadiance += directionalLights[0].color * diffuseColor.rgb * vec3(1.15, 1.25, 0.60) * (solid ? 0.0 : 0.07 + (0.16 + 0.18 * away) * occ.x);      // luz que se cuela entre las hojas\n          totalEmissiveRadiance += occ.x * directionalLights[0].color *');
 }
