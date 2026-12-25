@@ -60,6 +60,7 @@ describe('parterre de la fuente', () => {
     for (let i = 0; i < q.length; i += 4) { expect(q[i]).toBeGreaterThan(RIM + 2.5); expect(q[i] + q[i + 3] * 0.6).toBeLessThan(9.93); expect(q[i + 3]).toBeGreaterThan(0.3); expect(q[i + 3]).toBeLessThan(0.5); turns.add(Math.floor(((q[i + 1] / (Math.PI * 2)) * 12 + 12) % 12)); }
     expect(turns.size).toBe(12);
     const { near, far } = hedgeGeometry(); for (const g of [near, far]) { finite(g); for (const v of g.attributes.color.array) if (v < 0) throw new Error('color negativo'); }
+    for (const g of [near, far]) { const c = g.attributes.color, v = Array.from({ length: c.count }, (_, i) => c.getY(i)).sort((a, b) => a - b); expect(v[Math.floor(v.length * 0.9)]).toBeGreaterThan(6 * v[Math.floor(v.length * 0.1)]); }      // brotes claros y huecos oscuros
     expect(tris(far)).toBeLessThan(tris(near)); expect(tris(near)).toBeLessThan(HEDGE.clumps * 14); expect(hedgeGeometry().near).toBe(near);
   });
   test('los focos calientan la piedra y el agua de noche y de día no cambian nada', () => {

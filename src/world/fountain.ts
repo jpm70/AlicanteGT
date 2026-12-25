@@ -282,14 +282,15 @@ export const HEDGE: TreeKind = {
   masses: [[0, 0.25, 0, 1.0, 0.62, 0.95], [0.75, 0.1, 0.35, 0.72, 0.52, 0.7], [-0.7, 0.15, -0.4, 0.75, 0.56, 0.7], [-0.15, 0.2, 0.75, 0.62, 0.5, 0.55]],
   cells: [8, 9, 3, 9], clumps: 38, size: 1.5, core: 0.66, under: 0.25, limbs: 0, bark: 0, trunk: { h: 0, r0: 0, r1: 0, bend: 0, rough: 0, color: 0xffffff }, crownY: 0, tint: [1, 1, 1], seed: 64,
 };
-/** Las hojas estrechas del olivo hacen de pitósporo con otro verde, y cada ramillete lleva el suyo: brotes claros y hojas viejas oscuras. */
+/** Las hojas estrechas del olivo hacen de pitósporo con otro verde. Cada ramillete lleva el suyo, del pie en sombra a la punta clara (algo más si asoma), y lo hondo de la mata queda casi negro, como en la foto: sin esos huecos era una masa lisa. */
 function dress(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  const uv = g.attributes.uv, col = g.attributes.color as THREE.BufferAttribute;
-  for (let i = 0, card = 0; i < col.count; i++) {
-    const cell = Math.floor(uv.getX(i) * 4) + 4 * Math.floor(uv.getY(i) * 4);
-    if (cell > 9) continue;                                                                              // el interior se queda como está
-    const k = 0.62 + 0.75 * rnd(Math.floor(card++ / 4) + 0.37), [r, v, b] = cell > 7 ? [1.62, 1.98, 0.85] : [1.6, 1.4, 1.1];
-    col.setXYZ(i, col.getX(i) * r * k, col.getY(i) * v * k, col.getZ(i) * b * k);
+  const uv = g.attributes.uv, pos = g.attributes.position, occ = g.attributes.aOcc, col = g.attributes.color as THREE.BufferAttribute, step = THREE.MathUtils.smoothstep;
+  for (let i = 0, card = 0, lo = 0, hi = 1; i < col.count; i++) {
+    const cell = Math.floor(uv.getX(i) * 4) + 4 * Math.floor(uv.getY(i) * 4), up = step(pos.getY(i), 0, 0.8), leaf = cell <= 9;
+    if (leaf && card % 4 === 0) { const o = [0, 1, 2, 3].map((j) => occ.getX(i + j)); lo = Math.min(...o); hi = Math.max(...o); }       // las cuatro esquinas de un ramillete: la que más luz recibe es la que asoma
+    const tip = leaf ? 0.75 * Math.round(uv.getY(i) * 4 % 1) + 0.25 * (occ.getX(i) - lo) / Math.max(hi - lo, 1e-3) : 0, k = leaf ? (0.62 + 0.75 * rnd(Math.floor(card++ / 4) + 0.37)) * (0.16 + 1.5 * step(occ.getX(i), 0.25, 0.8) ** 1.3) * (0.12 + 1.68 * tip ** 1.3) : 0.15;
+    const [r, v, b] = !leaf ? [1, 1, 1] : cell > 7 ? [1.62, 1.98, 0.85] : [1.6, 1.4, 1.1];
+    col.setXYZ(i, col.getX(i) * r * k * (0.60 + 0.44 * up + 0.10 * tip), col.getY(i) * v * k * (0.86 + 0.24 * up), col.getZ(i) * b * k * (1.45 - 0.35 * up));      // abajo tira a azulado; arriba, a amarillo
   }
   return g;
 }
