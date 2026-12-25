@@ -6,7 +6,8 @@ const MAX_DOGS = 40;
 /** Capas de pelaje: dorado, marrón, negro, blanco, gris, canela, manchado (algo más oscuro). */
 const COATS = [0xc79a4a, 0x7a4a2a, 0x1c1a1a, 0xeeeae0, 0x8a8a8e, 0xb06a3a, 0xd9c9a4, 0x4a3a2c];
 
-export interface DogItem { x: number; z: number; fx: number; fz: number; v: number; seed: number }
+/** `lift`: altura del suelo que pisa, sobre el terreno. */
+export interface DogItem { x: number; z: number; fx: number; fz: number; v: number; seed: number; lift: number }
 
 /** Geometría de un perro (mira a +Z): aMeta = (parte de color, tipo de miembro, signo de la pata); aMeta2 = (pivote y, pivote z, 0). */
 function part(g: THREE.BufferGeometry, c: number, o: { part?: number; kind?: number; limb?: number; py?: number; pz?: number }): THREE.BufferGeometry {
@@ -95,7 +96,7 @@ export class Dogs {
       const yaw = Math.atan2(d.fx, d.fz);
       const size = 0.7 + (Math.abs(Math.sin(d.seed * 7.7)) * 0.7);
       this.tmpQ.setFromAxisAngle(this.ay, yaw);
-      this.tmpM.compose(this.tmpV.set(d.x, heightAt(d.x, d.z) + 0.02, d.z), this.tmpQ, this.tmpS.set(size, size, size));
+      this.tmpM.compose(this.tmpV.set(d.x, heightAt(d.x, d.z) + d.lift, d.z), this.tmpQ, this.tmpS.set(size, size, size));
       this.mesh.setMatrixAt(i, this.tmpM);
       this.tmpC.setHex(COATS[Math.floor(Math.abs(Math.sin(d.seed * 12.9898)) * COATS.length) % COATS.length]);
       this.aCol.setXYZW(i, this.tmpC.r, this.tmpC.g, this.tmpC.b, d.seed * 6.28);

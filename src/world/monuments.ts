@@ -26,9 +26,13 @@ export interface Monument {
   soil?: [number, number][];
   /** Hojas caídas: cuántas y hasta qué distancia (m). */
   leaves?: [number, number];
+  /** Con él se rehace la plaza entera hasta este radio (m): luceros.ts. Lo que la zona traía ahí se quita. */
+  plaza?: number;
 }
 
 export const MONUMENTS: Monument[] = [
+  // Fuente de Levante, en la plaza de los Luceros (Daniel Bañuls, 1930): mira a la avenida de Federico Soto. La altura es la del remate sobre el agua
+  { file: 'luceros', x: -757.04, z: -311.74, to: [-744.78, -278.96], size: 7.2, height: 16.7, reach: 1600, plaza: 30.55 },
   // Busto de Gabriel Miró, en su plaza (José Samper Ruiz, 1935): mira a la fuente de la Aguadora desde un parterre con palmeras. A la sombra de los ficus no hay césped en ninguno de los cuatro: es tierra
   { file: 'gabriel_miro', x: -253.8, z: -6.3, to: [-260.3, -21.3], size: 0.61, height: 2.2, lift: 0.12, reach: 400, soil: [[-253.8, -6.3], [-256, 2], [-275, -20], [-262, -40], [-245, -25]], leaves: [90, 4.5],
     palms: [[-1.3, 1.95, 2.1, 1.1], [-1.05, 3.95, 0.6, 0.6], [0.85, 4.35, 2.15, 0.65], [-2.45, 3.25, 0.5, 0.75], [2.7, 2.3, 2.3, 0.9], [2.6, 4.2, 0.05, 0.25]] },
@@ -84,6 +88,41 @@ export function dropPieces(geo: THREE.BufferGeometry, scale: THREE.Vector3, offs
   for (let t = 0, o = 0; t < nT; t++) if (!gone.has(t)) { rest[o++] = ia[t * 3]; rest[o++] = ia[t * 3 + 1]; rest[o++] = ia[t * 3 + 2]; }
   geo.setIndex(new THREE.BufferAttribute(rest, 1));
   return gone.size;
+}
+
+/** Quita de una malla los triángulos que quedan enteros a menos de `r` metros de un punto. Devuelve cuántos. */
+export function dropInside(geo: THREE.BufferGeometry, scale: THREE.Vector3, offset: THREE.Vector3, x: number, z: number, r: number): number {
+  const p = geo.attributes.position, idx = geo.index;
+  if (!idx) return 0;
+  const ia = idx.array, near = new Uint8Array(p.count), rest: number[] = [];
+  for (let i = 0; i < p.count; i++) near[i] = (p.getX(i) * scale.x + offset.x - x) ** 2 + (p.getZ(i) * scale.z + offset.z - z) ** 2 < r * r ? 1 : 0;
+  for (let i = 0; i < ia.length; i += 3) if (!(near[ia[i]] & near[ia[i + 1]] & near[ia[i + 2]])) rest.push(ia[i], ia[i + 1], ia[i + 2]);
+  if (rest.length === ia.length) return 0;
+  geo.setIndex(new THREE.BufferAttribute(new (ia.constructor as Uint32ArrayConstructor)(rest), 1));
+  return (ia.length - rest.length) / 3;
+}
+
+/**
+ * Un monumento de cuatro caras iguales trae una sola, y aquí se repite girada 90° tres veces: el fichero pesa la cuarta parte. `span`: lado de la cuadrícula de sus posiciones, centrada en el eje.
+ * El cuarto componente de la posición dice si el vértice se repite (1) o es de algo que solo está en una cara (0): las cuatro mujeres de la columna son distintas.
+ */
+export function spread(geo: THREE.BufferGeometry, span: number): THREE.BufferGeometry {
+  const at = geo.attributes as Record<string, THREE.BufferAttribute>, I = geo.index!.array, n = at.position.count, from: number[] = [], rank = new Int32Array(n).fill(-1);
+  /** Lo que hay en el fichero, sin normalizar: las tres componentes pueden venir intercaladas. */
+  const raw = (a: THREE.BufferAttribute) => { const v = (a as unknown as { data?: THREE.InterleavedBuffer; offset?: number }), s = v.data?.stride ?? a.itemSize, o = v.offset ?? 0, l = v.data?.array ?? a.array; return (i: number, k: number) => l[i * s + o + k]; };
+  const p = raw(at.position), q = raw(at.normal), t = raw(at.uv);
+  for (let i = 0; i < n; i++) if (p(i, 3)) { rank[i] = from.length; from.push(i); }
+  const m = from.length, N = n + m * 3, P = new Uint16Array(N * 4), Q = new Int8Array(N * 4), U = new Uint16Array(N * 2);
+  for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) { P[i * 4 + k] = p(i, k); Q[i * 4 + k] = q(i, k); } U[i * 2] = t(i, 0); U[i * 2 + 1] = t(i, 1); }
+  for (let k = 0; k < 3; k++) for (let r = 0; r < m; r++) {
+    const o = n + k * m + r, b = k ? o - m : from[r];                                            // cada copia, la anterior girada: (x, z) pasa a (z, −x)
+    P[o * 4] = P[b * 4 + 2]; P[o * 4 + 1] = P[b * 4 + 1]; P[o * 4 + 2] = span - P[b * 4]; Q[o * 4] = Q[b * 4 + 2]; Q[o * 4 + 1] = Q[b * 4 + 1]; Q[o * 4 + 2] = -Q[b * 4]; U[o * 2] = U[b * 2]; U[o * 2 + 1] = U[b * 2 + 1];
+  }
+  const idx = Array.from(I);
+  for (let k = 0; k < 3; k++) for (let i = 0; i < I.length; i += 3) if (rank[I[i]] >= 0) for (let e = 0; e < 3; e++) idx.push(n + k * m + rank[I[i + e]]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 4)); g.setAttribute('normal', new THREE.BufferAttribute(Q, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2, true)); g.setIndex(idx);
+  return g;
 }
 
 const DRY = [0x8a6646, 0xa8835a, 0x74543a, 0xb39466, 0x9c9440, 0x6d7a38].map((c) => new THREE.Color(c));

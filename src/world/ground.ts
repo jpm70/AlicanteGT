@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, TILE } from './geo';
+import { terrainAt, TILE } from './geo';
 
 /**
  * Suelo fuera de la calzada (solares, parques, laderas) visto de cerca. La ortofoto solo tiene un punto cada medio metro y lleva pegados los coches
@@ -26,7 +26,9 @@ export function noiseTexture(cells = 64, per = 4): THREE.DataTexture {
 /** Texturas de detalle; `uGndOn` pasa a 1 cuando han llegado (en la calidad más baja se queda en 0: véase groundLevel). */
 export const GROUND = { uGndA: { value: null as THREE.Texture | null }, uGndB: { value: null as THREE.Texture | null }, uGndN: { value: null as THREE.Texture | null }, uGndOn: { value: 0 } };
 
-let loaded = false, level = 0;
+let loaded = false, level = 0, got: (img: CanvasImageSource | null) => void;
+/** La hoja del césped, la tierra y el pavimento (R, G y B; 3 m por lado) cuando llega; null si no llega. Con ella se hacen las texturas de la plaza de los Luceros. */
+export const groundSheet = new Promise<CanvasImageSource | null>((r) => { got = r; });
 /** Calidad gráfica (0 máxima … 6): la última se queda sin texturas de detalle. */
 export function groundLevel(q: number): void { level = q; GROUND.uGndOn.value = loaded && level < 6 ? 1 : 0; }
 
@@ -35,15 +37,15 @@ export function loadGroundTextures(base: string, version: string): void {
   const tl = new THREE.TextureLoader();
   const prep = (t: THREE.Texture) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t; };
   Promise.all(['a', 'b'].map((k) => tl.loadAsync(`${base}world/ground/ground_${k}.jpg?v=${version}`))).then(([a, b]) => {
-    GROUND.uGndA.value = prep(a); GROUND.uGndB.value = prep(b); loaded = true; groundLevel(level);
-  }).catch((err) => console.warn('[Alicante GT] texturas de suelo', err));
+    GROUND.uGndA.value = prep(a); GROUND.uGndB.value = prep(b); loaded = true; groundLevel(level); got(a.image as CanvasImageSource);
+  }).catch((err) => { console.warn('[Alicante GT] texturas de suelo', err); got(null); });
 }
 
 /** Pendiente del terreno (dy/dx, dy/dz) cada 10 m, para que la luz no dibuje los triángulos de la malla. Los nudos del borde caen justo en la unión con la tesela vecina. */
 export const SLOPE_N = 101;
 export function slopeTexture(tx: number, tz: number): THREE.DataTexture {
   const N = SLOPE_N, S = TILE / (N - 1), h = new Float32Array((N + 2) * (N + 2)), out = new Uint16Array(N * N * 2);
-  for (let j = 0; j < N + 2; j++) for (let i = 0; i < N + 2; i++) h[j * (N + 2) + i] = heightAt(tx * TILE + (i - 1) * S, tz * TILE + (j - 1) * S);
+  for (let j = 0; j < N + 2; j++) for (let i = 0; i < N + 2; i++) h[j * (N + 2) + i] = terrainAt(tx * TILE + (i - 1) * S, tz * TILE + (j - 1) * S);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const c = (j + 1) * (N + 2) + i + 1, o = (j * N + i) * 2;
     out[o] = THREE.DataUtils.toHalfFloat((h[c + 1] - h[c - 1]) / (2 * S)); out[o + 1] = THREE.DataUtils.toHalfFloat((h[c + N + 2] - h[c - N - 2]) / (2 * S));

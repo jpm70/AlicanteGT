@@ -20,7 +20,7 @@ export function setDem(d: DemData | null) { dem = d; }
 const cr = (t: number, p0: number, p1: number, p2: number, p3: number) =>
   0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
 /** Altura del terreno (m) en coordenadas locales; Catmull-Rom bicúbico, igual que hf() de tools/build_tiles.py (sin quiebros de pendiente en la malla de 10 m). */
-export function heightAt(x: number, z: number): number {
+export function terrainAt(x: number, z: number): number {
   if (!dem) return 0;
   const gx = Math.min(Math.max((x - dem.x0) / dem.step, 0), dem.nx - 1.001);
   const gz = Math.min(Math.max((z - dem.z0) / dem.step, 0), dem.nz - 1.001);
@@ -32,4 +32,15 @@ export function heightAt(x: number, z: number): number {
     return cr(fx, H[o + cx(ix - 1)], H[o + cx(ix)], H[o + cx(ix + 1)], H[o + cx(ix + 2)]);
   };
   return cr(fz, row(iz - 1), row(iz), row(iz + 1), row(iz + 2));
+}
+
+/** Un sitio levantado sobre el terreno (la plaza de los Luceros): centro, hasta dónde llega (m) y su altura, que en el borde coincide con la del terreno. */
+export interface Mound { x: number; z: number; r: number; at: (x: number, z: number) => number }
+const mounds: Mound[] = [];
+/** Lo pone, en lugar del que hubiera en ese mismo centro. */
+export function setMound(m: Mound) { const i = mounds.findIndex((o) => o.x === m.x && o.z === m.z); if (i < 0) mounds.push(m); else mounds[i] = m; }
+/** Altura del suelo (m): la del terreno o, donde lo hay, la de lo que se levanta sobre él. Es la que pisan coches, peatones y árboles. */
+export function heightAt(x: number, z: number): number {
+  for (const m of mounds) { const dx = x - m.x, dz = z - m.z; if (dx * dx + dz * dz < m.r * m.r) return m.at(x, z); }
+  return terrainAt(x, z);
 }
