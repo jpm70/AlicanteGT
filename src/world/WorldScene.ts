@@ -57,7 +57,7 @@ import { emptyRoadTexture, ROAD_COLOR, ROAD_PARS, roadTexture } from './roads';
 import { createMosaicTexture, createPaseoTexture } from './facades';
 import { balconyChunks, balconyMaterials } from './balconymesh';
 import { cleanDetail, moveStands, takeRails } from './detail';
-import { awningGeometry, bayTexture, beyond, coverOf, glowGeometry, layFronts, moveSigns, readSigns, type Fronts, type Lane } from './fronts';
+import { awningGeometry, bayTexture, beyond, coverOf, glowGeometry, layFronts, moveSigns, readSigns, type Fronts, type Glow, type Lane } from './fronts';
 import { makeAwningMaterial, makeShopGlowMaterial, WallKit } from './walls';
 import { DeckCutter, endSkirts } from './deckcut';
 import { deckKey, fixDecks } from './deckfix';
@@ -839,6 +839,7 @@ export class WorldScene {
           const sg = await stoneFaces(m.geometry, m.scale, m.position, n === 'Struct' ? null : heightAt, () => this.yieldIfLong());
           if (sg) {
             const s = this.stoneMesh(sg); s.position.copy(m.position); s.quaternion.copy(m.quaternion); s.scale.copy(m.scale);
+            const lights = sg.userData.glows as Glow[]; if (lights.length) { this.glowMat ??= makeShopGlowMaterial(); this.applyShopGlow(); hang('ShopGlow', glowGeometry(lights, heightAt, wx, wz), this.glowMat); }      // escaparates de los grandes almacenes
             await this.srgbToLinearColors(sg.getAttribute('color') as THREE.BufferAttribute);
             m.parent.add(s);
             await this.chunkMesh(s, lt, info.tx * TILE, info.tz * TILE);
