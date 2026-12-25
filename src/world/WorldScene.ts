@@ -22,6 +22,7 @@ import { heightAt, setDem, setMound, TILE, toLatLng, toLocal, type DemData } fro
 import { createPalmAssets, makeCycad, makeKentia, makeLowPalm, type PalmAssets } from './palms';
 import { Traffic, deckHook, type BusRoute, type ParkedRec, type RoadRec, type SpecialRec } from './traffic';
 import { Pedestrians } from './pedestrians';
+import { postsOf } from './sidewalks';
 import { Cyclists } from './cyclists';
 import { Trams, type TramData } from './trams';
 import { createFoliageGeometry, createFoliageMaterial, createTrunkGeometry, SPECIES, type TreeSpecies } from './foliage';
@@ -407,7 +408,7 @@ export class WorldScene {
     deckHook.aside = (x, z, fx, fz) => this.decks.rampAside(x, z, fx, fz);
     this.police = new Police(this.scene, () => this.collision);
     this.traffic.setSignals(this.signals);
-    this.peds = new Pedestrians(this.scene, this.traffic, (x, z) => (this.collision?.sidewalk(x, z) ?? true) && !this.decks.noWalk(x, z), this.signals);   // ni sobre el hueco de las trincheras abiertas (se les veía flotando desde el túnel) ni por las rampas de los puentes
+    this.peds = new Pedestrians(this.scene, this.traffic, (x, z) => (this.collision?.sidewalk(x, z) ?? true) && !this.decks.noWalk(x, z), this.signals, (ax, az, bx, bz) => this.collision?.walls(ax, az, bx, bz) ?? []);   // ni sobre el hueco de las trincheras abiertas (se les veía flotando desde el túnel) ni por las rampas de los puentes
     this.cyclists = new Cyclists(this.scene, this.traffic, this.signals);
     this.trams = new Trams(this.scene);
     if (new URLSearchParams(window.location.search).get('traffic') === '0') { this.traffic.enabled = false; this.peds.enabled = false; this.cyclists.enabled = false; }
@@ -955,6 +956,7 @@ export class WorldScene {
       if (!this.shadowsOn) this.applyShadowFlags(lt.group);
       this.updateLod(this.carX, this.carZ);                       // aplica ya el nivel de detalle a la tesela recién cargada
       this.streets.set(key, (col.streets ?? []) as [string, number[][]][]);
+      this.peds.addPosts(key, [...postsOf((col.obstacles ?? []) as BuildingCollider[], (col.lamps ?? []) as number[][]), ...((col.seats ?? []) as number[][]).map(([x, z]) => [x, z, 0.35])]);
       this.peds.addCrosswalks(key, (col.cross ?? []) as number[][]);
       this.peds.addSeats(key, (col.seats ?? []) as number[][]);
       if (square) this.peds.addRounds(key, [plazaRound()]);
@@ -1254,7 +1256,7 @@ export class WorldScene {
     this.decks.unregister(key);
     this.streets.delete(key);
     this.signals.unregister(key);
-    this.peds.removeCrosswalks(key);
+    this.peds.removeCrosswalks(key); this.peds.removePosts(key);
     this.peds.removeSeats(key); this.peds.removeRounds(key);
     this.traffic.removeTile(key);
     this.tiles.delete(key);

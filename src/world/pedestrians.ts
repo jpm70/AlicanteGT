@@ -2,19 +2,31 @@ import * as THREE from 'three';
 import { heightAt } from './geo';
 import { beachLook, buildPedGeometry, F, patchPedMaterial, randomLook, touristLook, type Look } from './pedlook';
 import { Dogs, type DogItem } from './dogs';
-import { nodeKey, type Traffic, type Way } from './traffic';
+import { frame, offset, Posts, Sidewalks, spot, type Near, type Strip, type Walls } from './sidewalks';
+import type { Traffic, Way } from './traffic';
 import type { Signals } from './signals';
 import { stepDodge } from './dodge';
 
 interface Ped {
+  /** Vía junto a la que anda (o el paseo), a cuántos metros de su principio, hacia dónde y a qué lado y separación de su eje. */
   way: Way; dir: 1 | -1; s: number; side: 1 | -1; off: number;
+  /** Tramo de acera y por qué parte va: 1, lo más a su derecha; −1, a su izquierda. */
+  strip?: Strip; lane: number;
+  /** De un tramo a otro (una esquina): va derecho desde donde está hasta donde empieza el siguiente. */
+  link?: { x0: number; z0: number; x1: number; z1: number; len: number; gone: number; strip: Strip; dir: 1 | -1; s: number };
+  /** Con quién va: se queda a su lado o, donde no caben, detrás. */
+  lead?: Ped; tuck?: number; pair?: boolean;
+  /** Su sitio sobre la línea, sin contar lo que se aparta al rodear algo (kx, kz; por qué lado, `round`: ver Skirting), y su rumbo sobre ella. (fx, fz) es hacia dónde mira. */
+  bx: number; bz: number; kx: number; kz: number; round: number; rx: number; rz: number; hx: number; hz: number;
+  /** Cuánto quiere apartarse a su derecha (m) y a qué paso puede ir sin pisar a quien lleva delante (m/s): se mira en fotogramas alternos. */
+  give: number; most: number;
   v: number; vwalk: number; x: number; z: number; fx: number; fz: number;
-  phase: number; look: Look; pause: number; flee: number; bad: number; test?: boolean;
+  phase: number; look: Look; pause: number; flee: number; test?: boolean;
   cw?: Cross;
   /** desvío suave para apartarse del coche */
   ox?: number; oz?: number;
-  /** si pasea un perro: semilla del perro (aspecto y recorrido) */
-  dog?: number;
+  /** si pasea un perro: semilla del perro (aspecto y recorrido), y dónde está */
+  dog?: number; dogx?: number; dogz?: number;
 }
 
 /** Peatón que cruza por un paso de cebra: espera en una acera, cruza cuando los coches de esa vía tienen rojo y vuelve a esperar. */
@@ -28,13 +40,23 @@ const ROUND = 'paseo';
 /** Alto de las aceras y de la calzada sobre el terreno (tools/build_tiles.py). */
 const PAVEMENT = 0.12, ROADWAY = 0.03;
 const WALK_V = 1.35;
+/** Lo deprisa que se gira al andar (rad/s) y que se aparta uno de su línea (m/s), y lo que se separa quien va al lado de otro (m). */
+const TURN = 7, SIDE = 2, BESIDE = 0.72;
+/** Lo que se deja al pasar junto a otro (m), contando con lo que se va a apartar él: de frente, y a quien está parado o va más despacio. Y desde qué distancia se le ve. */
+const MEET = 0.74, PASS = 0.62, SPOT = 3.8;
+/** Lo que ha de medir un tramo de acera para que alguien aparezca en él (m): en los cortos no harían más que ir y venir. */
+const STROLL = 20;
+/** Acera por persona (m²). */
+const ROOM = 20;
+/** Hasta esta velocidad (m/s), el coche del jugador se rodea como cualquier otra cosa; más deprisa, hay que apartarse (dodge.ts). */
+const STILL = 1.2;
 /** Parada (de autobús o andén del TRAM) con gente esperando: huecos donde ponerse y cuántos hay ahora. Al llegar el autobús o el tranvía suben todos y vuelve a llenarse poco a poco. */
 interface Stop { x: number; z: number; tram: boolean; spots: Seated[] | null; max: number; n: number; regen: number; retry: number }
 const STOP_R = 150;
 /** Pseudoaleatorio estable por posición (la misma parada tiene siempre el mismo aspecto). */
 const hash = (x: number, z: number, k = 0) => { const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
 
-/** Peatones por las aceras: siguen las calles de OSM por el lado de la acera, se paran un rato y se apartan del coche. */
+/** Peatones por las aceras: andan por su tramo (sidewalks.ts), doblan las esquinas, rodean troncos y farolas, se paran un rato y se apartan del coche. */
 export class Pedestrians {
   private geo = buildPedGeometry();
   private dogs: Dogs;
@@ -53,8 +75,13 @@ export class Pedestrians {
   private tmpC = new THREE.Color();
   private ay = new THREE.Vector3(0, 1, 0);
   enabled = true;
+  private walks: Sidewalks;
+  private posts = new Posts();
+  private tick = 0;
+  /** Han cambiado las zonas cargadas: a quienes hay que volver a mirarles el tramo de acera, unos pocos en cada fotograma. */
+  private stale: Ped[] = [];
 
-  constructor(private scene: THREE.Scene, private traffic: Traffic, private walkable: (x: number, z: number) => boolean, private signals: Signals | null = null) {
+  constructor(private scene: THREE.Scene, private traffic: Traffic, private walkable: (x: number, z: number) => boolean, private signals: Signals | null = null, private walls: Walls = () => []) {
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
     patchPedMaterial(this.mat, this.timeU);
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, MAX_PEDS);
@@ -64,7 +91,11 @@ export class Pedestrians {
     for (const [name, at] of Object.entries(this.inst)) this.geo.setAttribute(name, at);
     scene.add(this.mesh);
     this.dogs = new Dogs(scene);
+    this.walks = new Sidewalks(walkable, walls, this.posts, () => { const g = this.traffic.graph(); return g.all ?? g.ways; });
   }
+
+  /** ¿Se puede estar de pie en (x, z)? En la acera y fuera de paredes. */
+  private free = (x: number, z: number) => this.walkable(x, z) && !this.walls(x, z, x + 0.01, z).length;
 
   private seated = new Map<string, Seated[]>();
   private beach = new Map<string, Seated[]>();
@@ -124,13 +155,13 @@ export class Pedestrians {
     for (let k = 0; k < 6 && spots.length < st.max; k++) {
       const along = (hash(st.x, st.z, 10 + k) - 0.5) * 6, off = hw + 1.0 + hash(st.x, st.z, 20 + k) * 1.4;
       const x = px + tx * along + nx * off, z = pz + tz * along + nz * off;
-      if (!this.walkable(x, z) || spots.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 0.8 * 0.8)) continue;
+      if (!this.free(x, z) || spots.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 0.8 * 0.8)) continue;
       // unos miran a la calzada; otros, calle arriba o abajo por si viene el autobús
       const sg = hash(st.x, st.z, 40 + k) < 0.5 ? 1 : -1;
       const yaw = hash(st.x, st.z, 30 + k) < 0.35 ? Math.atan2(tx * sg, tz * sg) : Math.atan2(-nx, -nz) + (hash(st.x, st.z, 50 + k) - 0.5) * 0.7;
       spots.push({ x, z, yaw, look: this.standing() });
     }
-    st.spots = spots;
+    st.spots = spots; this.posts.add(`parada ${st.x} ${st.z}`, spots.map(({ x, z }) => [x, z, 0.25]));      // quien pasa los rodea
     st.max = spots.length;
     st.n = Math.min(st.n, st.max);
     return true;
@@ -142,7 +173,10 @@ export class Pedestrians {
   }
   removeBeach(key: string) { this.beach.delete(key); }
 
-  addCrosswalks(key: string, list: number[][]) { this.crosswalks.set(key, list); }
+  addCrosswalks(key: string, list: number[][]) { this.crosswalks.set(key, list); this.regrip(key); }
+  /** Lo que hay plantado en las aceras de la tesela y se rodea al andar: [x, z, radio]. */
+  addPosts(key: string, list: number[][]) { this.posts.add(key, list); this.walks.clear(key); }
+  removePosts(key: string) { this.posts.remove(key); this.regrip(key); }
 
   /** Segundos que quedan para poblar la calle sin miramientos: al empezar o al saltar a otro sitio. Después, la gente solo aparece y se va donde no se ve. */
   private fresh = 3;
@@ -172,13 +206,22 @@ export class Pedestrians {
   }
   removeRounds(key: string) { this.rounds.delete(key); }
   private spawnRound(way: Way, half: number, px: number, pz: number) {
-    const look = Math.random() < 0.25 ? touristLook() : randomLook(), dir = Math.random() < 0.5 ? 1 : -1, off = (2 * Math.random() - 1) * half;
-    const p: Ped = { way, dir, s: Math.random() * way.len, side: 1, off, v: 0, vwalk: (0.85 + Math.random() * 0.45) * look.speed, x: 0, z: 0, fx: 0, fz: 1, phase: Math.random() * 6.28, look, pause: Math.random() < 0.3 ? 2 + Math.random() * 9 : 0, flee: 0, bad: 0 };
-    this.place(p);
+    const look = Math.random() < 0.25 ? touristLook() : randomLook(), p = this.person(way, Math.random() * way.len, look, (0.85 + Math.random() * 0.45) * look.speed);
+    p.off = p.lane * p.dir * half; this.settle(p);
     const d = Math.hypot(p.x - px, p.z - pz); if (d < 8 || d > 120 || !this.mayAppear(p.x, p.z)) return;
-    p.v = p.pause ? 0 : p.vwalk; this.peds.push(p);
-    if (!look.child && Math.random() < 0.15) p.dog = Math.random();
-    if (Math.random() < 0.4 && !look.child) { const q: Ped = { ...p, dog: undefined, look: randomLook(), phase: p.phase + 1.7, off: off > 0 ? off - 0.7 : off + 0.7 }; this.place(q); this.peds.push(q); }      // de dos en dos, al mismo paso
+    if (Math.random() < 0.3) { p.pause = 2 + Math.random() * 9; p.v = 0; }
+    this.peds.push(p); if (!look.child && Math.random() < 0.15) p.dog = Math.random();
+    if (Math.random() < 0.4 && !look.child) this.withMate(p, p.off > 0 ? -p.dir : p.dir);
+  }
+  private person(way: Way, s: number, look: Look, vwalk: number): Ped {
+    return { way, dir: Math.random() < 0.5 ? 1 : -1, s, side: 1, off: 0, lane: 1.25 * Math.random() - 0.25, bx: 0, bz: 0, kx: 0, kz: 0, round: 0, rx: 0, rz: 0, hx: 0, hz: 1, give: 0, most: Infinity, v: vwalk, vwalk, x: 0, z: 0, fx: 0, fz: 1, phase: Math.random() * 6.28, look, pause: 0, flee: 0 };
+  }
+  /** Lo pone en su sitio, mirando hacia donde anda y rodeando ya lo que tenga al lado. */
+  private settle(p: Ped) { this.place(p); const k = this.posts.aside(p.bx, p.bz, p.hx, p.hz, this.free, p); p.give = k; p.kx = -p.hz * k; p.kz = p.hx * k; p.x = p.bx + p.kx; p.z = p.bz + p.kz; p.fx = p.hx; p.fz = p.hz; }
+  /** Alguien que lo acompaña, a su derecha (1) o a su izquierda (−1). */
+  private withMate(p: Ped, right: number) {
+    const bx = p.bx - p.hz * right * BESIDE, bz = p.bz + p.hx * right * BESIDE; p.pair = true;
+    this.peds.push({ ...p, lead: p, pair: false, dog: undefined, look: randomLook(), phase: p.phase + 1.7, bx, bz, x: bx, z: bz, kx: 0, kz: 0, round: 0, tuck: 0 });
   }
   removeSeats(key: string) { this.seated.delete(key); }
   removeCrosswalks(key: string) { this.crosswalks.delete(key); }
@@ -192,8 +235,8 @@ export class Pedestrians {
     const nx = -c.fz, nz = c.fx;
     const s0 = c.side * half, s1 = -c.side * half;
     const o = s0 + (s1 - s0) * c.a;
-    p.x = c.cx + nx * o; p.z = c.cz + nz * o;
-    p.fx = -nx * c.side; p.fz = -nz * c.side;
+    p.bx = c.cx + nx * o; p.bz = c.cz + nz * o;
+    p.hx = -nx * c.side; p.hz = -nz * c.side;
   }
 
   /** Altura del suelo que pisa, sobre el terreno: la acera; en un cruce, baja por el vado hasta la calzada; en un paseo, el propio terreno. */
@@ -220,14 +263,12 @@ export class Pedestrians {
       const c = all[Math.floor(Math.random() * all.length)];
       const d = Math.hypot(c[0] - px, c[1] - pz);
       if (d < 15 || d > 110 || !this.mayAppear(c[0], c[1])) continue;
+      const nx = -c[3] * (c[4] / 2 + 0.9), nz = c[2] * (c[4] / 2 + 0.9); if (this.walls(c[0] + nx, c[1] + nz, c[0] + nx + 0.01, c[1] + nz).length || this.walls(c[0] - nx, c[1] - nz, c[0] - nx + 0.01, c[1] - nz).length) continue;      // por un lado da a un muro o a un seto
       if (this.peds.filter((q) => q.cw && Math.hypot(q.cw.cx - c[0], q.cw.cz - c[1]) < 3).length >= 2) continue;
       const side: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
-      const p: Ped = {
-        way: this.dummyWay, dir: 1, s: 0, side: 1, off: 0, v: 0, vwalk: WALK_V, x: 0, z: 0, fx: 0, fz: 1, phase: Math.random() * 6.28,
-        look: randomLook(), pause: 0, flee: 0, bad: 0,
-        cw: { cx: c[0], cz: c[1], fx: c[2], fz: c[3], w: c[4], side, a: 0, go: false, timer: Math.random() * 6, trips: 0 },
-      };
-      this.placeCross(p);
+      const p = this.person(this.dummyWay, 0, randomLook(), WALK_V); p.v = 0;
+      p.cw = { cx: c[0], cz: c[1], fx: c[2], fz: c[3], w: c[4], side, a: 0, go: false, timer: Math.random() * 6, trips: 0 };
+      this.settle(p);
       this.peds.push(p);
       return;
     }
@@ -235,87 +276,102 @@ export class Pedestrians {
 
   private dummyWay: Way = { id: -2, cls: 'x', ow: 0, w: 0, pts: [[0, 0], [1, 0]], cum: [0, 1], len: 1, tiles: new Set() };
 
+  /** Pone (bx, bz) y (hx, hz) según por dónde va. */
   private place(p: Ped) {
-    const w = p.way, cum = w.cum;
-    let i = 0;
-    while (i < cum.length - 2 && cum[i + 1] < p.s) i++;
-    const [ax, az] = w.pts[i], [bx, bz] = w.pts[i + 1];
-    const sl = cum[i + 1] - cum[i] || 1;
-    const t = Math.max(0, Math.min(1, (p.s - cum[i]) / sl));
-    const dx = (bx - ax) / sl * p.dir, dz = (bz - az) / sl * p.dir;
-    p.fx = dx; p.fz = dz;
-    const o = p.off * p.side;
-    p.x = ax + (bx - ax) * t - dz * o;
-    p.z = az + (bz - az) * t + dx * o;
+    if (p.cw) return this.placeCross(p);
+    const f = frame(p.way, p.s); p.bx = f.x - f.dz * p.side * p.off; p.bz = f.z + f.dx * p.side * p.off; p.hx = f.dx * p.dir; p.hz = f.dz * p.dir;
   }
 
-  /** Acera libre a este lado de la vía: prueba varios desplazamientos; devuelve el que cae en zona transitable. */
-  private pickOffset(p: Ped): boolean {
-    const base = p.way.w / 2;
-    for (const e of [1.5, 1.1, 1.9, 0.8, 2.6, 3.5, 4.8, 6.5, 0.3]) {
-      p.off = base + e;
-      this.place(p);
-      if (this.walkable(p.x, p.z)) return true;
-    }
-    return false;
+  /** ¿Cabe alguien más en el tramo? En una acera estrecha, uno cada 14 m; en una ancha, más. */
+  private fits(st: Strip): boolean {
+    let area = 0, n = 0; for (let k = 0; k < st.half.length; k += 4) area += 4 * (2 * st.half[k] + 0.6);
+    for (const p of this.peds) if (p.strip === st) n++;
+    return n < area / ROOM;
   }
 
   private spawn(px: number, pz: number, ways: Way[]) {
     for (let tries = 0; tries < 12; tries++) {
       const w = ways[Math.floor(Math.random() * ways.length)];
       if (!w) return;
-      const look = Math.random() < 0.14 ? touristLook() : randomLook();
-      const p: Ped = {
-        way: w, dir: Math.random() < 0.5 ? 1 : -1, s: 2 + Math.random() * (w.len - 4), side: Math.random() < 0.5 ? 1 : -1, off: 0,
-        v: 0, vwalk: (1.05 + Math.random() * 0.5) * look.speed, x: 0, z: 0, fx: 0, fz: 1, phase: Math.random() * 6.28,
-        look, pause: Math.random() < 0.2 ? 2 + Math.random() * 8 : 0, flee: 0, bad: 0,
-      };
-      if (!this.pickOffset(p)) continue;
+      const s = 2 + Math.random() * (w.len - 4), a = frame(w, s), far = Math.hypot(a.x - px, a.z - pz); if (far < 12 || far > 128) continue;
+      const here = (this.walks.ready(w) ?? []).filter((t) => t.to - t.from > STROLL && s > t.from + 1 && s < t.to - 1), strip = here[Math.floor(Math.random() * here.length)]; if (!strip || !this.fits(strip)) continue;
+      const look = Math.random() < 0.14 ? touristLook() : randomLook(), p = this.person(w, s, look, (1.05 + Math.random() * 0.5) * look.speed);
+      p.strip = strip; p.side = strip.side; p.off = offset(strip, s, p.lane * p.side * p.dir); this.settle(p);
       const d = Math.hypot(p.x - px, p.z - pz);
       if (d < 20 || d > 120 || !this.mayAppear(p.x, p.z)) continue;
-      p.v = p.vwalk;
+      if (Math.random() < 0.2) { p.pause = 2 + Math.random() * 8; p.v = 0; }
       if (!look.child && Math.random() < 0.13) p.dog = Math.random();
       this.peds.push(p);
-      if (Math.random() < 0.24 && !look.child) {                                  // van en pareja: uno al lado del otro, al mismo paso
-        const q: Ped = { ...p, look: randomLook(), phase: p.phase + 1.7, off: p.off + 0.75 * (p.side === 1 ? 1 : 1), vwalk: p.vwalk, pause: p.pause };
-        q.vwalk = p.vwalk; q.v = p.v;
-        this.place(q);
-        if (this.walkable(q.x, q.z)) this.peds.push(q); else { q.off = p.off - 0.75; this.place(q); if (this.walkable(q.x, q.z)) this.peds.push(q); }
-      }
+      if (Math.random() < 0.24 && !look.child) this.withMate(p, p.lane > 0 ? -1 : 1);      // van en pareja: uno al lado del otro, al mismo paso
       return;
     }
   }
 
-  private turn(p: Ped): boolean {
-    const w = p.way, end = p.dir > 0 ? w.pts[w.pts.length - 1] : w.pts[0];
-    const { ends } = this.traffic.graph();
-    const cands = (ends.get(nodeKey(end[0], end[1])) ?? []).filter((c) => c.way !== w);
-    if (!cands.length) return false;
-    let tot = 0;
-    const wts = cands.map((c) => {
-      const q = c.atStart ? c.way.pts[1] : c.way.pts[c.way.pts.length - 2];
-      let dx = q[0] - end[0], dz = q[1] - end[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-      const wt = Math.exp(1.4 * (dx * p.fx + dz * p.fz)); tot += wt; return wt;
-    });
-    let r = Math.random() * tot, k = 0;
-    while (k < cands.length - 1 && r > wts[k]) { r -= wts[k]; k++; }
-    const c = cands[k];
-    const ox = p.x, oz = p.z;
-    p.way = c.way; p.dir = c.atStart ? 1 : -1; p.s = c.atStart ? 0.1 : c.way.len - 0.1;
-    // lado de la nueva vía más cercano a donde estaba: sigue en la misma esquina sin cruzar la calzada
-    let best: 1 | -1 = 1, bd = Infinity;
-    for (const sd of [1, -1] as const) {
-      p.side = sd; this.pickOffset(p);
-      const d = Math.hypot(p.x - ox, p.z - oz);
-      if (d < bd) { bd = d; best = sd; }
-    }
-    p.side = best;
-    return this.pickOffset(p);
+  /** Se le acaba la acera: sigue por la que dobla la esquina o por la de la vía siguiente y, si no hay, se para y se da la vuelta. */
+  private turn(p: Ped) {
+    const all = this.walks.next(p.strip!, p.s, p.bx, p.bz, p.hx, p.hz, p.lane); if (!all) return; let r = Math.random() * all.reduce((t, c) => t + c.weight, 0);
+    const c = all.find((q) => (r -= q.weight) <= 0) ?? all[all.length - 1];
+    if (!c) { p.dir = -p.dir as 1 | -1; p.v = 0; p.pause = 0.6 + Math.random() * 2; return; }
+    p.link = { x0: p.bx, z0: p.bz, x1: c.x, z1: c.z, len: Math.hypot(c.x - p.bx, c.z - p.bz), gone: 0, strip: c.strip, dir: c.dir, s: c.s };
   }
+
+  /** Avanza `d` metros por su línea. */
+  private step(p: Ped, d: number) {
+    const k = p.link;
+    if (k) {
+      k.gone += d; const t = Math.min(1, k.gone / (k.len || 1e-3)); p.bx = k.x0 + (k.x1 - k.x0) * t; p.bz = k.z0 + (k.z1 - k.z0) * t;
+      if (k.len > 0.05) { p.hx = (k.x1 - k.x0) / k.len; p.hz = (k.z1 - k.z0) / k.len; }
+      if (t === 1) { p.link = undefined; p.strip = k.strip; p.way = k.strip.way; p.side = k.strip.side; p.dir = k.dir; p.s = k.s; p.off = offset(k.strip, k.s, p.lane * p.side * p.dir); }
+      return;
+    }
+    const st = p.strip, [ax, az] = [p.bx, p.bz], lap = p.way.cls === ROUND;
+    if (st) { const want = offset(st, p.s, p.lane * p.side * p.dir) - p.off; p.off += Math.max(-0.6 * d, Math.min(0.6 * d, want)); }      // la acera se ensancha o se estrecha: se acerca a su sitio poco a poco
+    const [x, z] = spot(p.way, p.side, p.s + p.dir * d, p.off), m = Math.hypot(x - ax, z - az);                          // por fuera de una curva se anda más que por el eje, y por dentro menos
+    p.s += p.dir * d * (m > 1e-6 ? Math.max(0.4, Math.min(2.5, d / m)) : 1);
+    if (lap) p.s = (p.s + p.way.len) % p.way.len;
+    this.place(p);
+    if (st && (p.dir > 0 ? p.s > st.to - 1 : p.s < st.from + 1)) this.turn(p);
+  }
+
+  /** Va con otro: a su lado, por donde ya iba, o detrás si no caben. */
+  private follow(p: Ped, l: Ped, dt: number) {
+    const right = (p.bx - l.bx) * -l.fz + (p.bz - l.bz) * l.fx >= 0 ? 1 : -1; let x = l.bx - l.fz * right * BESIDE, z = l.bz + l.fx * right * BESIDE;
+    p.tuck = (p.tuck ?? 0) + ((p.way.cls === ROUND || this.free(x, z) ? 0 : 1) - (p.tuck ?? 0)) * Math.min(1, 1.2 * dt);
+    x += (l.bx - l.fx * 0.95 - x) * p.tuck; z += (l.bz - l.fz * 0.95 - z) * p.tuck;
+    const dx = x - p.bx, dz = z - p.bz, d = Math.hypot(dx, dz), go = Math.min(d, (l.v + 0.7) * dt); if (d > 1e-5) { p.bx += (dx / d) * go; p.bz += (dz / d) * go; }
+    p.v += (go / Math.max(dt, 1e-3) - p.v) * Math.min(1, 6 * dt); p.hx = l.hx; p.hz = l.hz; p.way = l.way; p.side = l.side; p.dir = l.dir;
+  }
+
+  /** Quién le corta el paso, y por dónde va a pasar él: los que vienen de frente (como cada uno cuenta con lo que se aparta el otro, se reparten el hueco), los que están parados y los que van más despacio en su dirección. Y si puede ir a su paso (`most`). */
+  private crowd(p: Ped): Near[] {
+    const out: Near[] = [], { car } = this; p.most = Infinity; if (p.v < 0.3) return out;
+    if (car.v <= STILL && Math.abs(car.x - p.bx) < 6 && Math.abs(car.z - p.bz) < 6) for (const k of [-1.5, 0, 1.5]) { const x = car.x + car.hx * k - p.bx, z = car.z + car.hz * k - p.bz; out.push({ a: x * p.hx + z * p.hz, l: z * p.hx - x * p.hz, c: 1.4 }); }      // el coche, parado en la acera
+    for (const q of this.peds) {
+      const x = q.bx - p.bx, z = q.bz - p.bz; if (x > SPOT || x < -SPOT || z > SPOT || z < -SPOT || q === p || q.lead === p || p.lead === q || (q.lead && q.lead === p.lead)) continue;
+      const way = q.hx * p.hx + q.hz * p.hz, a = x * p.hx + z * p.hz, c = q.v < 0.3 ? PASS : way < -0.5 ? MEET : way > 0.5 && q.v < p.vwalk - 0.1 ? PASS : 0;
+      if (way > 0.5 && q.v >= 0.3 && a > 0 && a < 1.3 && Math.abs((q.z - p.z) * p.hx - (q.x - p.x) * p.hz) < 0.5) p.most = Math.min(p.most, a < 0.9 ? 0.8 * q.v : q.v);      // va detrás mientras no pueda adelantarle
+      if (c) out.push({ a, l: z * p.hx - x * p.hz + q.give * way, c });
+    }
+    return out;
+  }
+
+  /** Lo que rodea y hacia dónde mira, según lo que de verdad se ha movido. */
+  private carry(p: Ped, dt: number) {
+    if (((p.phase * 8) & 1) === (this.tick & 1)) p.give = this.posts.aside(p.bx, p.bz, p.hx, p.hz, this.free, p, this.crowd(p));
+    const ax = p.x, az = p.z, k = p.give, dx = -p.hz * k - p.kx, dz = p.hx * k - p.kz, d = Math.hypot(dx, dz), go = Math.min(d, Math.min(SIDE, 1.3 * p.v + 0.12) * dt);
+    if (d > 1e-5) { p.kx += (dx / d) * go; p.kz += (dz / d) * go; }
+    p.x = p.bx + p.kx; p.z = p.bz + p.kz;
+    const mx = p.x - ax, mz = p.z - az, m = Math.hypot(mx, mz), [tx, tz] = m > 0.25 * dt && p.v > 0.2 ? [mx / m, mz / m] : [p.hx, p.hz];
+    const a = Math.atan2(p.fz * tx - p.fx * tz, p.fx * tx + p.fz * tz), r = Math.max(-TURN * dt, Math.min(TURN * dt, a)), c = Math.cos(r), q = Math.sin(r), fx = p.fx * c + p.fz * q; p.fz = p.fz * c - p.fx * q; p.fx = fx;
+  }
+
+  private regrip(key: string) { this.walks.clear(key); this.stale = this.peds.filter((p) => p.strip && !this.walks.has(p.way)); }
 
   update(dt: number, px: number, pz: number, headingRad: number, carSpeed: number, density: number) {
     if (!this.enabled) { this.mesh.count = 0; this.dogs.sync([], 0); return; }
-    this.timeU.value += dt;
+    this.timeU.value += dt; this.tick++;
+    this.walks.ahead(px, pz, this.fresh > 0 ? 1000 : 150);
+    for (let p: Ped | undefined; (p = this.stale[this.stale.length - 1]) && (!p.strip || p.link || this.walks.ready(p.way));) { this.stale.pop(); if (p.strip && !p.link) p.strip = this.walks.of(p.way).find((t) => t.side === p.side && p!.s > t.from - 1 && p!.s < t.to + 1) ?? p.strip; }
     const { ways } = this.traffic.graph();
     const hx = Math.sin(headingRad), hz = -Math.cos(headingRad);
     if (Math.hypot(px - this.car.x, pz - this.car.z) > 40) this.fresh = 3; else if (ways.length) this.fresh -= dt;
@@ -331,8 +387,13 @@ export class Pedestrians {
     const walking = this.peds.length - nCross - strolling;
     if (walking < target && ways.length) { this.spawn(px, pz, ways); this.spawn(px, pz, ways); }
     this.roadObst = [];
-    const keep: Ped[] = [];
+    const keep: Ped[] = [], here = new Set<Ped>();                      // quien acompaña a otro va siempre detrás de él en la lista
     for (const p of this.peds) {
+      if (p.lead) {
+        if (!here.has(p.lead)) continue;                             // se ha ido con quien iba
+        this.follow(p, p.lead, dt); this.carry(p, dt); keep.push(p);
+        continue;
+      }
       if (p.cw) {                                                    // peatón de paso de cebra
         const c = p.cw;
         if (Math.hypot(p.x - px, p.z - pz) > 150) continue;
@@ -346,7 +407,7 @@ export class Pedestrians {
           if (c.a >= 1) { c.a = 0; c.go = false; c.side = (c.side * -1) as 1 | -1; c.timer = 3 + Math.random() * 10; c.trips++; }
           if (c.a > 0.08 && c.a < 0.92) this.roadObst.push({ x: p.x, z: p.z });
         }
-        this.placeCross(p);
+        this.placeCross(p); this.carry(p, dt);
         if (c.trips >= 3 && this.unseen(p.x, p.z)) continue;         // tras unas idas y venidas, se va
         keep.push(p);
         continue;
@@ -359,35 +420,25 @@ export class Pedestrians {
       const dxc = p.x - px, dzc = p.z - pz, dc = Math.hypot(dxc, dzc);
       if (dc < 9 && carSpeed > 3 && (dxc * hx + dzc * hz) / (dc || 1) > 0.3 && p.flee <= 0) {
         p.flee = 1.6;
-        const away = (p.fx * dxc + p.fz * dzc) >= 0 ? 1 : -1;
-        p.dir = (p.dir * away) as 1 | -1;
+        if (!p.link && p.hx * dxc + p.hz * dzc < 0) { p.dir = -p.dir as 1 | -1; p.v *= 0.3; }
       }
       if (p.flee > 0) p.flee -= dt;
-      let target_v = p.flee > 0 ? 3.2 : p.pause > 0 ? 0 : p.vwalk;
+      const target_v = p.flee > 0 ? 3.2 : p.pause > 0 ? 0 : Math.min(p.vwalk, p.most);
       if (p.pause > 0) p.pause -= dt;
       else if (p.flee <= 0 && Math.random() < dt * 0.01) p.pause = 2 + Math.random() * 6;
       p.v += Math.max(-4 * dt, Math.min(2.5 * dt, target_v - p.v));
-      if (!p.test) p.s += p.dir * p.v * dt;                      // los de prueba (?pedtest=1) caminan sin avanzar
-      if (p.s < 0 || p.s > p.way.len) {
-        if (p.way.cls === ROUND) p.s = (p.s + p.way.len) % p.way.len; else if (!this.turn(p)) { p.dir = (p.dir * -1) as 1 | -1; p.s = Math.max(0.1, Math.min(p.way.len - 0.1, p.s)); }
-      }
-      this.place(p);
-      if (!p.test && p.way.cls !== ROUND && !this.walkable(p.x, p.z) && !this.pickOffset(p)) {
-        if (++p.bad > 6) continue;
-        p.dir = (p.dir * -1) as 1 | -1; p.s += p.dir * p.v * dt * 2;
-        this.place(p);
-      } else p.bad = 0;
-      keep.push(p);
+      if (p.test) this.place(p); else this.step(p, p.v * dt);       // los de prueba (?pedtest=1) caminan sin avanzar
+      this.carry(p, dt);
+      keep.push(p); here.add(p);
     }
     this.peds = keep;
     const n = Math.min(this.peds.length, MAX_PEDS);
     for (let i = 0; i < n; i++) {
       const p = this.peds[i], lk = p.look;
-      const yaw = Math.atan2(p.fx, p.fz);
-      this.tmpQ.setFromAxisAngle(this.ay, yaw);
+      this.tmpQ.setFromAxisAngle(this.ay, Math.atan2(p.fx, p.fz));
       const dd = p as Ped & { ox: number; oz: number };
       if (dd.ox === undefined) { dd.ox = 0; dd.oz = 0; }
-      stepDodge(dd, p.x, p.z, px, pz, hx, hz, carSpeed, dt, p.cw ? undefined : this.walkable);
+      stepDodge(dd, p.x, p.z, this.car.v <= STILL && p.v >= 0.3 ? Infinity : px, pz, hx, hz, carSpeed, dt, p.cw ? undefined : this.free);      // quien anda ya rodea el coche si está parado (crowd)
       const qx = p.x + dd.ox, qz = p.z + dd.oz;
       this.tmpM.compose(this.tmpV.set(qx, heightAt(qx, qz) + this.footing(p), qz), this.tmpQ, this.tmpS.set(lk.scale[0], lk.scale[1], lk.scale[2]));
       this.mesh.setMatrixAt(i, this.tmpM);
@@ -450,9 +501,11 @@ export class Pedestrians {
     for (let i = 0; i < n; i++) {
       const p = this.peds[i];
       if (p.dog === undefined) continue;
-      const rx = -p.fz, rz = p.fx, sd = p.cw ? 1 : p.side;
+      const rx = -p.fz, rz = p.fx, sd = (p.cw || p.way.cls === ROUND ? 1 : p.side * p.dir) * (p.pair ? -1 : 1);
       const along = -0.5 + Math.sin(tt * 0.8 + p.dog * 40) * 0.45, lat = sd * (0.75 + Math.sin(tt * 1.3 + p.dog * 17) * 0.18);
-      items.push({ x: p.x + p.fx * along + rx * lat, z: p.z + p.fz * along + rz * lat, fx: p.fx + rx * Math.sin(tt * 1.7 + p.dog * 9) * 0.25, fz: p.fz + rz * Math.sin(tt * 1.7 + p.dog * 9) * 0.25, v: Math.max(p.v, 0.2), seed: p.dog, lift: this.footing(p) });
+      const x = p.x + p.fx * along + rx * lat, z = p.z + p.fz * along + rz * lat, dx = x - (p.dogx ??= x), dz = z - (p.dogz ??= z), d = Math.hypot(dx, dz), go = d > 1e-5 ? Math.min(1, ((p.v + 1.3) * dt) / d) : 0;      // al girar el dueño, da la vuelta a su paso
+      p.dogx += dx * go; p.dogz += dz * go;
+      items.push({ x: p.dogx, z: p.dogz, fx: p.fx + rx * Math.sin(tt * 1.7 + p.dog * 9) * 0.25, fz: p.fz + rz * Math.sin(tt * 1.7 + p.dog * 9) * 0.25, v: Math.max(p.v, 0.2), seed: p.dog, lift: this.footing(p) });
     }
     this.dogs.sync(items, dt);
   }
@@ -461,8 +514,8 @@ export class Pedestrians {
   debugAhead(px: number, pz: number, hx: number, hz: number) {
     const way: Way = { id: -1, cls: 'test', ow: 0, w: 0, pts: [[px + hx * 6, pz + hz * 6], [px + hx * 80, pz + hz * 80]], cum: [0, 74], len: 74, tiles: new Set() };
     for (let i = 0; i < 10; i++) {
-      this.peds.push({ way, dir: 1, s: 4 + i * 2.2, side: i % 2 ? 1 : -1, off: 0.7 + (i % 3) * 0.9, v: 1.3, vwalk: 1.3, x: 0, z: 0, fx: 0, fz: 1, phase: i * 1.3,
-        look: randomLook(), pause: 0, flee: 0, bad: 0, test: true, dog: i % 3 === 0 ? 0.1 + i * 0.07 : undefined });
+      const p = this.person(way, 4 + i * 2.2, randomLook(), 1.3); p.dir = 1; p.side = i % 2 ? 1 : -1; p.off = 0.7 + (i % 3) * 0.9; p.phase = i * 1.3; p.test = true; if (i % 3 === 0) p.dog = 0.1 + i * 0.07;
+      this.settle(p); this.peds.push(p);
     }
   }
 

@@ -86,6 +86,7 @@ export const nodeKey = (x: number, z: number) => `${Math.round(x / NODE)},${Math
 export class Traffic {
   private ways = new Map<number, Way>();
   private wayList: Way[] = [];
+  private allWays: Way[] = [];
   private ends = new Map<string, { way: Way; atStart: boolean }[]>();
   private dirty = true;
   private agents: Agent[] = [];
@@ -356,7 +357,7 @@ export class Traffic {
 
   private rebuild() {
     this.deckWays.clear();                                                 // los tableros llegan con las teselas: se recalcula al cambiar
-    this.wayList = [...this.ways.values()].filter((w) => w.len > 14);
+    this.allWays = [...this.ways.values()]; this.wayList = this.allWays.filter((w) => w.len > 14);
     this.ends.clear();
     for (const w of this.ways.values()) {
       const a = w.pts[0], b = w.pts[w.pts.length - 1];
@@ -491,9 +492,10 @@ export class Traffic {
   }
 
   /** Red de vías cargada (para los peatones): vías y extremos por nodo. */
-  graph(): { ways: Way[]; ends: Map<string, { way: Way; atStart: boolean }[]> } {
+  /** Las vías cargadas (`all`, también los tramos muy cortos) y cuáles se juntan en cada nodo. */
+  graph(): { ways: Way[]; all?: Way[]; ends: Map<string, { way: Way; atStart: boolean }[]> } {
     if (this.dirty) this.rebuild();
-    return { ways: this.wayList, ends: this.ends };
+    return { ways: this.wayList, all: this.allWays, ends: this.ends };
   }
 
   update(dt: number, px: number, pz: number, headingRad: number, playerSpeed: number, density = 1, obstacles: { x: number; z: number }[] = []) {

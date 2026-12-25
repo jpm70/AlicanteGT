@@ -9,8 +9,15 @@ export interface BuildingCollider {
 interface Prepared {
   pts: [number, number][];
   h: number;
+  /** Corta el paso a quien va andando (`blocksWalk`). */
+  wall: boolean;
   minX: number; maxX: number; minZ: number; maxZ: number;
 }
+
+/** Lo pequeño que hay plantado en las aceras y se rodea al andar: troncos (id 0, 4 m de alto; no los de los ficus grandes) y mobiliario (id −7: bancos, papeleras, marquesinas…). */
+export function isPost({ id, h, p }: BuildingCollider): boolean { return id === -7 || (id === 0 && h === 4 && Math.abs(p[0][0] - p[p.length >> 1][0]) + Math.abs(p[0][1] - p[p.length >> 1][1]) < 1.6); }
+/** ¿Corta el paso a quien va andando? Edificios, muros, pretiles, monumentos… No, lo que se rodea (isPost), los coches aparcados (id 0, 1,5 m) ni el mar (id −1). */
+const blocksWalk = (b: BuildingCollider) => (b.h ?? 30) > 0.4 && b.id !== -1 && !(b.id === 0 && b.h === 1.5) && !isPost(b);
 
 /** Frena la velocidad según la fuerza del choque. Sin esto, empujar contra una pared dejaba una velocidad «fantasma» (~5 m/s) con el coche parado: cuentakilómetros y motor falsos y la marcha atrás tenía que frenarla primero. */
 export function speedAfterImpact(v: number, impact: number): number {
@@ -50,6 +57,10 @@ interface TileData {
 
 export class CollisionWorld {
   private tiles = new Map<string, TileData>();
+  /** La última tesela por la que ha preguntado `sidewalk`: casi siempre es la misma. */
+  private atI = NaN; private atJ = NaN; private at: TileData | undefined;
+  /** Lo que corta el paso a pie en cada casilla, de todas las teselas: se junta la primera vez que se pregunta. */
+  private solid = new Map<number, Prepared[]>();
   private bounds: [number, number, number, number] | null = null;
   private lastX = 0;
   private lastZ = 0;
@@ -60,7 +71,7 @@ export class CollisionWorld {
   setBounds(x0: number, z0: number, x1: number, z1: number) { this.bounds = [x0, z0, x1, z1]; }
 
   addTile(key: string, buildings: BuildingCollider[], drive: DriveMask | null, walk: string | null = null) {
-    this.removeTile(key);
+    this.removeTile(key); this.at = undefined; this.solid.clear();
     const td: TileData = { grid: new Map(), walk: null, drive: null, dm: drive, count: 0 };
     if (walk) {
       const bw = atob(walk);
@@ -79,7 +90,7 @@ export class CollisionWorld {
         if (x < minX) minX = x; if (x > maxX) maxX = x;
         if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
       }
-      const prep: Prepared = { pts, h: b.h ?? 30, minX, maxX, minZ, maxZ };
+      const prep: Prepared = { pts, h: b.h ?? 30, wall: blocksWalk(b), minX, maxX, minZ, maxZ };
       for (let cx = Math.floor(minX / CELL); cx <= Math.floor(maxX / CELL); cx++)
         for (let cz = Math.floor(minZ / CELL); cz <= Math.floor(maxZ / CELL); cz++) {
           const k = cx + ',' + cz;
@@ -95,7 +106,7 @@ export class CollisionWorld {
   removeTile(key: string) {
     const t = this.tiles.get(key);
     if (!t) return;
-    this.count -= t.count;
+    this.count -= t.count; this.at = undefined; this.solid.clear();
     this.tiles.delete(key);
   }
 
@@ -117,13 +128,34 @@ export class CollisionWorld {
 
   /** ¿Es acera, plaza o paseo (no calzada)? Sin máscara de aceras en la tesela, cae en `walkable`. */
   sidewalk(x: number, z: number): boolean {
-    const t = this.tiles.get(Math.floor(x / TILE) + '_' + Math.floor(z / TILE));
+    const i = Math.floor(x / TILE), j = Math.floor(z / TILE); if (i !== this.atI || j !== this.atJ || !this.at) { this.atI = i; this.atJ = j; this.at = this.tiles.get(i + '_' + j); }
+    const t = this.at;
     if (!t || !t.dm || !t.walk) return this.canDrive(x, z);
     const d = t.dm;
     const ix = Math.floor((x - d.x0) / d.cell), iz = Math.floor((z - d.z0) / d.cell);
     if (ix < 0 || iz < 0 || ix >= d.nx || iz >= d.nz) return false;
     const k = iz * d.nx + ix;
     return ((t.walk[k >> 3] >> (7 - (k & 7))) & 1) === 1;
+  }
+
+  /** Qué trozos de la línea que va de (ax, az) a (bx, bz) caen dentro de un edificio o de otra cosa que corta el paso a pie: a cuántos metros se entra y se sale, de dos en dos. */
+  walls(ax: number, az: number, bx: number, bz: number): number[] {
+    const out: number[] = [], len = Math.hypot(bx - ax, bz - az) || 1e-6, ux = (bx - ax) / len, uz = (bz - az) / len, x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), z0 = Math.min(az, bz), z1 = Math.max(az, bz);
+    for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
+      const k = (i + 32768) * 65536 + j + 32768; let here = this.solid.get(k);
+      if (!here) { here = []; for (const t of this.tiles.values()) for (const b of t.grid.get(i + ',' + j) ?? []) if (b.wall) here.push(b); this.solid.set(k, here); }
+      for (const { pts, minX, maxX, minZ, maxZ } of here) {
+        if (maxX < x0 || minX > x1 || maxZ < z0 || minZ > z1) continue;
+        const at: number[] = [];
+        for (let a = 0, c = pts.length - 1; a < pts.length; c = a++) {
+          const [px, pz] = pts[c], [qx, qz] = pts[a], p = (px - ax) * uz - (pz - az) * ux, q = (qx - ax) * uz - (qz - az) * ux; if (p > 0 === q > 0) continue;
+          const t = p / (p - q); at.push((px + (qx - px) * t - ax) * ux + (pz + (qz - pz) * t - az) * uz);
+        }
+        at.sort((a, b) => a - b);
+        for (let a = 0; a + 1 < at.length; a += 2) if (at[a + 1] > 0 && at[a] < len) out.push(at[a], at[a + 1]);
+      }
+    }
+    return out;
   }
 
   private carFits(x: number, z: number, hd: number): boolean {
