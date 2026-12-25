@@ -334,8 +334,10 @@ const SHADE = /* glsl */`
     if (k < 1.0 && c.z < 1.0) vOcc.x *= mix(texture(directionalShadowMap[ 0 ], vec3(c.xy, c.z - 0.015)), 1.0, k); }
 #endif`;
 const SUN_CALL = 'getDirectionalLightInfo( directionalLight, directLight );';
-/** Recorte de las hojas: las tarjetas casi de canto se borran (dejaban rayas) y, con suavizado ×4, el borde reparte su cobertura entre las muestras. */
+/** Recorte de las hojas: las tarjetas casi de canto se borran (dejaban rayas) y, con suavizado ×4, el borde reparte su cobertura entre las muestras.
+ *  `occ`: con ese suavizado, lo que se interpola en una tarjeta de canto se mide a veces fuera de ella y sale disparatado; sin acotarlo, el brillo del sol daba de vez en cuando un destello blanco. */
 const EDGE = /* glsl */`
+  vec2 occ = clamp(vOcc, 0.0, 1.0);
   bool solid = vMapUv.x > 0.5 && vMapUv.y > 0.75;                                   // ramas e interior de la copa (casillas 14 y 15): no se recortan
   { vec3 g = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); float cut = diffuseColor.a * smoothstep(0.08, 0.40, abs(dot(g, normalize(vViewPosition)))), w = max(fwidth(cut), 1e-4);
     diffuseColor.a = solid ? 1.0 : uSoft > 0.5 ? clamp((cut - alphaTest) / w + 0.5, 0.0, 1.0) : step(alphaTest, cut); if (diffuseColor.a <= 0.0) discard; }`;
@@ -345,8 +347,8 @@ export function leafFragment(src: string, lights: string): string {
     .replace('#include <common>', '#include <common>\nvarying vec2 vOcc; uniform float uSoft;')
     .replace('#include <alphatest_fragment>', EDGE)
     .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); nonPerturbedNormal = normal;')
-    .replace('#include <lights_fragment_begin>', lights.replace(SUN_CALL, `${SUN_CALL}\n#if UNROLLED_LOOP_INDEX == 0\ndirectLight.color *= vOcc.x;\n#endif`))
-    .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= vOcc.y; reflectedLight.indirectSpecular *= vOcc.y * vOcc.y;')
+    .replace('#include <lights_fragment_begin>', lights.replace(SUN_CALL, `${SUN_CALL}\n#if UNROLLED_LOOP_INDEX == 0\ndirectLight.color *= occ.x;\n#endif`))
+    .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= occ.y; reflectedLight.indirectSpecular *= occ.y * occ.y;')
     .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, -0.6 )'))
-    .replace('totalEmissiveRadiance += directionalLights[0].color *', 'totalEmissiveRadiance += directionalLights[0].color * diffuseColor.rgb * vec3(1.15, 1.25, 0.60) * (solid ? 0.0 : 0.07 + 0.16 * vOcc.x);      // luz que se cuela entre las hojas\n          totalEmissiveRadiance += vOcc.x * directionalLights[0].color *');
+    .replace('totalEmissiveRadiance += directionalLights[0].color *', 'totalEmissiveRadiance += directionalLights[0].color * diffuseColor.rgb * vec3(1.15, 1.25, 0.60) * (solid ? 0.0 : 0.07 + 0.16 * occ.x);      // luz que se cuela entre las hojas\n          totalEmissiveRadiance += occ.x * directionalLights[0].color *');
 }
