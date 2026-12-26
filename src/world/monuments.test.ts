@@ -19,12 +19,13 @@ describe('monumentos', () => {
   test('cada modelo está en su sitio, cabe en su zócalo o en su vaso y se dibuja con un material que el juego ya usa', () => {
     for (const m of MONUMENTS) {
       const b = readFileSync(`${WORLD}monuments/${m.file}.glb`), j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
-      expect(b.toString('latin1', 0, 4)).toBe('glTF'); expect(b.length).toBeLessThan(m.plaza ? 600_000 : m.bowl ? 400_000 : 300_000);
+      expect(b.toString('latin1', 0, 4)).toBe('glTF'); expect(b.length).toBeLessThan(m.plaza ? 600_000 : m.bowl || m.hall ? 400_000 : 300_000);
       expect(existsSync(`${WORLD}tiles/${tileOf(m.x, m.z).join('_')}.glb`)).toBe(true); expect(monumentsIn(...tileOf(m.x, m.z))).toContain(m);
       expect(j.meshes.length).toBe(1); expect(j.meshes[0].primitives.length).toBe(1);
       const p = j.meshes[0].primitives[0], mat = j.materials[p.material], a = j.accessors[p.attributes.POSITION], n = j.nodes.find((q: { mesh?: number }) => q.mesh === 0), s = n.scale ?? [1, 1, 1], t = n.translation ?? [0, 0, 0];
       expect(Object.keys(p.attributes).sort()).toEqual(['NORMAL', 'POSITION', 'TEXCOORD_0']);                 // sin color por vértice, ni transparencia, ni relieve: nada nuevo que compilar
       expect(mat.normalTexture ?? mat.alphaMode ?? mat.doubleSided).toBeUndefined(); expect(mat.pbrMetallicRoughness.baseColorTexture).toBeDefined();
+      if (m.hall) continue;                                                                                                                 // son piezas sueltas: ayuntamiento.test.ts mira dónde se ponen
       const lo = a.min.map((v: number, i: number) => v * s[i] + t[i]), hi = a.max.map((v: number, i: number) => v * s[i] + t[i]);
       const wide = m.plaza ? POOL / 2 : m.bowl ? m.bowl + 0.17 : m.size / 2;                                                             // el vaso lleva pegada por fuera la arqueta de la bomba
       for (const i of [0, 2]) expect(Math.max(-lo[i], hi[i])).toBeLessThanOrEqual(wide + 0.005);

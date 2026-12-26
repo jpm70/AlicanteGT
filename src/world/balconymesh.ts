@@ -122,10 +122,11 @@ float rings(vec2 p, float w) { return abs(p.y) > 0.07 ? 0.0 : mix(strip(length(v
   float vn0 = max(abs(dot(vd, pn)), 0.03), vu = dot(vd, viewMatrix[1].xyz), kx = min(sqrt(max(1.0 - vu * vu, 0.0)) / vn0, 9.0), ky = min(sqrt(vn0 * vn0 + vu * vu) / vn0, 4.0);
   float grip = strip(v - H + 0.02, 0.02 * ky, wv), bars = grip, glass = 0.0, veg = 0.0;
   bars = max(bars, max(strip(u - 0.02, 0.016 * kx, wu), strip(L - 0.02 - u, 0.016 * kx, wu)) * step(v, H));                       // pies de las esquinas
-  if (kind < 1.5) {                                                                                     // barrotes, y en la forja dos filas de anillas y una macolla a media altura
+  if (kind < 1.5 || kind > 4.5) {                                                                       // barrotes, y en la forja dos filas de anillas y una macolla a media altura
     float in1 = band(v, 0.06, H, wv);
     bars = max(bars, max(comb(u, 0.125, 0.008 * kx, wu) * in1, strip(v - 0.07, 0.01 * ky, wv)));
-    if (kind > 0.5) {
+    if (kind > 4.5) bars = max(bars, comb(u, 0.125, 0.021 * kx, wu) * (strip(v - 0.46, 0.022, wv) + strip(v - 0.74, 0.016, wv)));      // y los del Ayuntamiento, con dos nudos cada uno
+    else if (kind > 0.5) {
       bars = max(bars, max(max(rings(vec2(u, v - H + 0.115), max(wu, wv)), rings(vec2(u, v - 0.14), max(wu, wv))), max(strip(v - H + 0.185, 0.007 * ky, wv), strip(v - 0.21, 0.007 * ky, wv))));
       float knot = abs(mod(u + 0.125, 0.25) - 0.125) + abs(v - 0.5 * H) * 0.6;
       bars = max(bars, clamp((0.03 - knot) / max(wu, wv) + 0.5, 0.0, 1.0) * clamp(0.05 / wu, 0.0, 1.0));

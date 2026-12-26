@@ -28,9 +28,13 @@ export interface Monument {
   leaves?: [number, number];
   /** Con él se rehace la plaza entera hasta este radio (m): luceros.ts. Lo que la zona traía ahí se quita. */
   plaza?: number;
+  /** Es un edificio entero, rehecho por código en su propio módulo (ayuntamiento.ts); el fichero trae solo lo tallado. */
+  hall?: boolean;
 }
 
 export const MONUMENTS: Monument[] = [
+  // El Ayuntamiento (barroco, siglo XVIII): mira a su plaza. El punto es el centro de la fachada, y la altura, la de los pináculos de los campanarios
+  { file: 'ayuntamiento', x: 66.555, z: -216.95, to: [71.855, -208.47], size: 48, height: 33.7, reach: 1600, hall: true },
   // Fuente de Levante, en la plaza de los Luceros (Daniel Bañuls, 1930): mira a la avenida de Federico Soto. La altura es la del remate sobre el agua
   { file: 'luceros', x: -757.04, z: -311.74, to: [-744.78, -278.96], size: 7.2, height: 16.7, reach: 1600, plaza: 30.55 },
   // Busto de Gabriel Miró, en su plaza (José Samper Ruiz, 1935): mira a la fuente de la Aguadora desde un parterre con palmeras. A la sombra de los ficus no hay césped en ninguno de los cuatro: es tierra
@@ -102,14 +106,15 @@ export function dropInside(geo: THREE.BufferGeometry, scale: THREE.Vector3, offs
   return (ia.length - rest.length) / 3;
 }
 
+/** Lo que hay en el fichero, sin normalizar: las tres componentes pueden venir intercaladas, y detrás de la posición va una cuarta. */
+export const raw = (a: THREE.BufferAttribute) => { const v = (a as unknown as { data?: THREE.InterleavedBuffer; offset?: number }), s = v.data?.stride ?? a.itemSize, o = v.offset ?? 0, l = v.data?.array ?? a.array; return (i: number, k: number) => l[i * s + o + k]; };
+
 /**
  * Un monumento de cuatro caras iguales trae una sola, y aquí se repite girada 90° tres veces: el fichero pesa la cuarta parte. `span`: lado de la cuadrícula de sus posiciones, centrada en el eje.
  * El cuarto componente de la posición dice si el vértice se repite (1) o es de algo que solo está en una cara (0): las cuatro mujeres de la columna son distintas.
  */
 export function spread(geo: THREE.BufferGeometry, span: number): THREE.BufferGeometry {
   const at = geo.attributes as Record<string, THREE.BufferAttribute>, I = geo.index!.array, n = at.position.count, from: number[] = [], rank = new Int32Array(n).fill(-1);
-  /** Lo que hay en el fichero, sin normalizar: las tres componentes pueden venir intercaladas. */
-  const raw = (a: THREE.BufferAttribute) => { const v = (a as unknown as { data?: THREE.InterleavedBuffer; offset?: number }), s = v.data?.stride ?? a.itemSize, o = v.offset ?? 0, l = v.data?.array ?? a.array; return (i: number, k: number) => l[i * s + o + k]; };
   const p = raw(at.position), q = raw(at.normal), t = raw(at.uv);
   for (let i = 0; i < n; i++) if (p(i, 3)) { rank[i] = from.length; from.push(i); }
   const m = from.length, N = n + m * 3, P = new Uint16Array(N * 4), Q = new Int8Array(N * 4), U = new Uint16Array(N * 2);

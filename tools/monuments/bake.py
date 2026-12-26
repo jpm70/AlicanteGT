@@ -129,14 +129,15 @@ class Model:
 
     def write(self, path, img, quality=86, roughness=0.8, extras=None, compress=False, turns=False):
         """Un .glb con posiciones en milésimas, normales de un byte y la textura dentro (webp). `compress`: además, con meshopt (para los modelos grandes).
-        `turns`: el modelo es un cuarto que el juego repite girado (monuments.ts, `spread`); lo que no se repite son las láminas marcadas `once`."""
+        `turns`: el modelo es un cuarto que el juego repite girado (monuments.ts, `spread`); lo que no se repite son las láminas marcadas `once`.
+        Una lámina con `piece` lleva ese número en la cuarta componente de la posición: el juego coloca cada pieza donde toca (carved.ts)."""
         P = np.concatenate([c['P'] for c in self.charts]); N = np.concatenate([c['N'] for c in self.charts]); uv = np.concatenate([c['px'] / [self.W, self.H] for c in self.charts])
         o = np.cumsum([0] + [len(c['P']) for c in self.charts]); T = np.concatenate([c['T'] + o[i] for i, c in enumerate(self.charts)])
         lo, hi = P.min(0), P.max(0); span = 0
         if turns: h = np.abs(P[:, [0, 2]]).max(); lo[[0, 2]], hi[[0, 2]] = -h, h
         s = float((hi - lo).max()) / (16383 if compress else 65535)
         if turns: span = int(np.ceil(2 * h / s)); lo[[0, 2]] = -span * s / 2                                 # el eje, justo en medio de la cuadrícula: al girar no hay redondeos
-        q = np.zeros((len(P), 4), '<u2'); q[:, :3] = np.round((P - lo) / s); q[:, 3] = np.concatenate([np.full(len(c['P']), int(turns and not c.get('once'))) for c in self.charts]); n = np.zeros((len(P), 4), 'i1'); n[:, :3] = np.round(N / np.linalg.norm(N, axis=1, keepdims=True) * 127)
+        q = np.zeros((len(P), 4), '<u2'); q[:, :3] = np.round((P - lo) / s); q[:, 3] = np.concatenate([np.full(len(c['P']), c.get('piece', int(turns and not c.get('once')))) for c in self.charts]); n = np.zeros((len(P), 4), 'i1'); n[:, :3] = np.round(N / np.linalg.norm(N, axis=1, keepdims=True) * 127)
         t = (np.round(np.clip(uv, 0, 1) * 4095) * 16 if compress else np.round(np.clip(uv, 0, 1) * 65535)).astype('<u2'); ix = T.astype('<u2' if len(P) < 65536 else '<u4').ravel()
         buf = io.BytesIO(); img.save(buf, 'WEBP', quality=quality, method=6)
         if compress: return self.write_packed(path, buf.getvalue(), q, n, t, ix, lo, s, roughness, span)

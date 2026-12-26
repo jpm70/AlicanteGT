@@ -58,6 +58,8 @@ import { makeStoneMaterial, stoneFaces, stoneStub } from './stone';
 import { kerbGeometry, kerbSegments, makeKerbMaterial, WALK_COLOR, WALK_PARS } from './pavement';
 import { heightsOn, lowerKerb, pitFaces, planRamps, rampFaces, rampTextures, type Extra, type Ramp } from './streetworks';
 import { around, clearIn, dropInside, dropPieces, fallenLeaves, footprint, headingOf, leafSpots, monumentsIn, soilIn, spread, type Monument } from './monuments';
+import { clearHall, CLOCK, clockHands, dropHall, HALL, HALL_LIGHT, hallCarvings, hallDome, hallIron, hallLight, hallRails, hallWorks } from './ayuntamiento';
+import { Carvings } from './carved';
 import { clearPlaza, MAST, MAST_HEADS, plazaFlowers, plazaLawn, plazaLevels, plazaMasts, plazaPlants, plazaProps, plazaRound, plazaSand, plazaStone, plazaTextures, plazaWater, POOL as LAKE, type Levels, type PlazaTile } from './luceros';
 import { bedGeometry, bedHeight, bedProps, bedSpots, BOWL_WALL, createWater, FLOOD, floodlight, hedgeGeometry, hedgeSpots, PATH, POOL, poolGeometry, POST, soilTexture, SPRAY, WHITE } from './fountain';
 import { clippedCone, clippedHedge } from './topiary';
@@ -810,6 +812,8 @@ export class WorldScene {
         setMound(square.mound); clearPlaza(col as PlazaTile);
         for (const m of meshes) if (inside[m.name]) { dropInside(m.geometry, m.scale, m.position, x, z, inside[m.name]); await this.yieldIfLong(); }
       }
+      const hall = monumentsIn(info.tx, info.tz).some((m) => m.hall);                                                          // el Ayuntamiento: fuera el que traía la zona
+      if (hall) { clearHall(col as PlazaTile); for (const m of meshes) { dropHall(m.name, m.geometry, m.scale, m.position); await this.yieldIfLong(); } }
       const wx = info.tx * TILE, wz = info.tz * TILE, cutter = new DeckCutter(this.cutOn ? this.allDecks ?? ((col.decks ?? []) as DeckLine[]) : [], heightAt, wx - 30, wz - 30, wx + TILE + 30, wz + TILE + 30);
       for (const m of meshes) {                        // la calle que atravesaba los puentes y tapaba las rampas de los túneles
         const lo = CUT_FROM[m.name];
@@ -836,6 +840,7 @@ export class WorldScene {
         }
       }
       const fronts = await this.layShops(meshes, col.drive as DriveMask | null, key, [...((col.roads ?? []) as RoadRec[]).map((r): Lane => [r[3] / 2 + 4, r[4]]), ...((col.streets ?? []) as [string, number[][]][]).map((r): Lane => [6, r[1]])]);                                   // plantas bajas: qué hay en cada tramo de fachada
+      if (hall && fronts && this.balconiesOn) { const r = hallRails(); fronts.balconies.at.push(...r.at); fronts.balconies.look.push(...r.look); }
       const hang = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material) => {                                 // lo que cuelga de los locales: toldos y la luz que sale a la acera
         const h = new THREE.Mesh(geo, mat);
         h.name = name; h.position.set(wx, 0, wz); h.receiveShadow = h.castShadow = name === 'Awning';
@@ -1603,6 +1608,7 @@ export class WorldScene {
     const floor = meshes.filter((m) => m.name === 'Ground' || m.name === 'Sidewalk').map((m) => ({ geo: m.geometry, scale: m.scale, position: m.position }));
     for (const [i, m] of list.entries()) {
       if (m.plaza) { if (square && statues[i]) await this.addPlaza(lt, m, statues[i]!, square, palms); continue; }
+      if (m.hall) { await this.addHall(lt, m, statues[i]); continue; }
       const low = m.palms ?? [], near = [...low, ...(m.kentias ?? [])].map(([r, b]) => around(m, r, b)), leaves = leafSpots(m), soil = m.bowl ? bedSpots().map(([x, z]) => [m.x + x, m.z + z]) : [];
       const pts = Float32Array.from([[m.x, m.z], ...near, ...soil].flat().concat([...leaves]), (v, k) => v - (k & 1 ? z0 : x0));
       const y = await heightsOn(floor, pts, x0, z0, () => this.yieldIfLong()), at = (k: number, x: number, z: number) => (Number.isFinite(y[k]) ? y[k] : heightAt(x, z));
@@ -1628,6 +1634,31 @@ export class WorldScene {
       }
     }
     return palms;
+  }
+
+  /** Las agujas del reloj de la torre, que marcan la hora del juego. */
+  private hands: { hour: THREE.Mesh; minute: THREE.Mesh } | null = null;
+  private setHands() { const h = this.hands, t = this.clock.hour; if (h) { h.hour.rotation.z = -(t / 12) * Math.PI * 2; h.minute.rotation.z = -(t % 1) * Math.PI * 2; } }
+  /** El Ayuntamiento (ayuntamiento.ts): la obra de piedra, la cúpula, el hierro y, si ha llegado el fichero, lo tallado. */
+  private async addHall(lt: LoadedTile, m: Monument, carved: GLTF | null): Promise<void> {
+    const rest = () => this.yieldIfLong(), g = new THREE.Group(), add = (mesh: THREE.Mesh, name: string, x: number, r: number, reach: number) => {
+      const [cx, cz] = around(m, x, 12); mesh.name = name; mesh.castShadow = mesh.receiveShadow = true; g.add(mesh); (lt.chunks ??= []).push({ mesh, cx, cz, r, detail: false, reach });
+    };
+    g.position.set(HALL.x, HALL.y, HALL.z); g.rotation.y = HALL.turn;
+    const stone = await hallWorks(rest); if (!this.stoneOn) stone.computeVertexNormals(); await rest();
+    add(this.stoneOn ? this.stoneMesh(stone) : new THREE.Mesh(stone, this.sharedMat('Landmark')), 'Stone', 16, 45, 1e4); await rest();
+    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), glazed = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, side: THREE.DoubleSide });
+    add(new THREE.Mesh(hallDome(), glazed), 'Dome', 0, 14, 1e4); await rest(); add(new THREE.Mesh(hallIron(), paint), 'Iron', 16, 42, 450); await rest();
+    lt.materials.push(paint, glazed);
+    const [hour, minute] = clockHands().map((h) => { const mesh = new THREE.Mesh(h, paint); add(mesh, 'Hand', 16, 42, 450); mesh.position.set(...CLOCK); mesh.castShadow = false; return mesh; }); this.hands = { hour, minute }; this.setHands();
+    const all = carved?.scene.getObjectByProperty('isMesh', true) as THREE.Mesh | undefined;
+    if (all) {
+      const mat = all.material as THREE.MeshStandardMaterial, set = new Carvings(all), puts = hallCarvings();
+      if (mat.map) { mat.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); lt.textures.push(mat.map); }
+      for (const [name, reach] of [['wood', 1600], ['low', 500], ['noble', 800], ['high', 800], ['bell', 800]] as const) { const own = mat.clone(); own.color = HALL_LIGHT[name]; lt.materials.push(own); add(new THREE.Mesh(set.place(puts[name]), own), 'Carved', 0, 30, reach); await rest(); }
+      all.geometry.dispose(); mat.dispose();
+    }
+    lt.group.add(g);
   }
 
   /** La plaza de los Luceros entera (luceros.ts): la fuente de Levante, su agua, el paseo, el césped, las escaleras y lo que hay plantado. */
@@ -2049,7 +2080,7 @@ export class WorldScene {
     for (const m of this.lampMats) m.emissiveIntensity = 0.6 + 3.4 * d.lamp;
     if (this.poolMat) { this.poolMat.opacity = 0.6 * d.lamp; this.poolMat.visible = d.lamp > 0; }
     this.applyShopGlow();
-    this.whiteLight(SPRAY.uLight.value, 0.85); SPRAY.uSunCol.value.copy(this.key.color).multiplyScalar(this.key.intensity * 0.5); floodlight(d.lamp);
+    this.whiteLight(SPRAY.uLight.value, 0.85); SPRAY.uSunCol.value.copy(this.key.color).multiplyScalar(this.key.intensity * 0.5); floodlight(d.lamp); hallLight(d.lamp); this.setHands();
     if (d.lamp <= 0) for (const l of this.lampLights) l.intensity = 0;
     this.applyCarLights(); this.lamps?.moon(d.dark);
     if (this.mirror) setRgb(this.mirror.sky, d.horizon);
