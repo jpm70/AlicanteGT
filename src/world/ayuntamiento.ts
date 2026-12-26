@@ -470,10 +470,12 @@ export const DROP: Record<string, number> = { Landmark: 6, Walls: 0.06, Roofs: 0
 export const onSite = (x: number, z: number, m = 0) => { const [u, v] = toHall(x, z), box = (a: number, b: number, c: number, d: number) => u > a - m && u < b + m && v > c - m && v < d + m; return box(-24.13, 24.13, -7.25, 0) || box(-18.65, 18.13, -26.93, 0) || box(23.08, 57.47, -25.42, 0); };
 /** El camino que había en los callejones y su sombra de contacto, que se quedaban flotando sobre las losas. */
 const inLane = (x: number, z: number) => { const [u, v] = toHall(x, z); return LANES.some(([a, b, end]) => u > a - 1.2 && u < b + 1.2 && v < -6.9 && v > end - 1); };
+/** Lo que sobresale cada portada a la altura de un coche: eje, media anchura y fondo. */
+const JUTS: P3[] = [[-7.54, 2.1, 0.64], [0.15, 2.86, 0.82], [7.76, 2.1, 0.64]];
 /** Quita del suelo lo que estorba (las farolas que había pegadas a la fachada) y cambia el choque del edificio entero por el de sus muros: así se puede pasar por debajo de las torres. */
 export function clearHall(col: PlazaTile & { buildings?: { id: number; h: number; p: P2[] }[] }): void {
   const [L, R] = ARCHES, block = (h: number, ...p: P2[]) => ({ id: OLD, h, p: [...p, p[0]].map((q) => toWorld(...q)) });
-  col.buildings = [...(col.buildings ?? []).filter((b) => b.id !== OLD), block(20, [L.x1, 0], [R.x0, 0], [R.x0, -DEEP], [18.1, -DEEP], [18.0, -24.85], [-18.22, -26.9], [-18.5, -DEEP], [L.x1, -DEEP]), block(33, [-WIDE - 0.1, 0], [L.x0, 0], [L.x0, -DEEP], [-WIDE - 0.1, -DEEP]), block(20, [R.x1, 0], ANNEX[1], ANNEX[2], ANNEX[3], [23.18, -DEEP], [R.x1, -DEEP])];
+  col.buildings = [...(col.buildings ?? []).filter((b) => b.id !== OLD), block(20, [L.x1, 0], ...JUTS.flatMap(([c, w, z]): P2[] => [[c - w - z, 0], [c - w, z], [c + w, z], [c + w + z, 0]]), [R.x0, 0], [R.x0, -DEEP], [18.1, -DEEP], [18.0, -24.85], [-18.22, -26.9], [-18.5, -DEEP], [L.x1, -DEEP]), block(33, [-WIDE - 0.1, 0], [L.x0, 0], [L.x0, -DEEP], [-WIDE - 0.1, -DEEP]), block(20, [R.x1, 0], ANNEX[1], ANNEX[2], ANNEX[3], [23.18, -DEEP], [R.x1, -DEEP])];
   col.lamps = (col.lamps ?? []).filter((l) => !onSite(l[0], l[1], 2.5));
   const d = col.drive; if (!d) return;
   // Las casillas del mapa de paso son de 2 m y en los callejones quedaban agujeros: se abren todas las que los tocan (media diagonal, 1,42 m), y de los muros ya se encarga el choque
