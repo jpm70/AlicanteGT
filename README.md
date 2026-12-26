@@ -1,4 +1,4 @@
-# Alicante GT — Carreras 3D en las calles reales de Alicante
+# AlicanteGT (Alicante Gran Terreta) — Carreras 3D en las calles reales de Alicante
 
 Juego de conducción 3D **100 % client-side** por **Alicante** (Explanada, Puerto, Postiguet, Rambla, Luceros, Benalúa, Carolinas, el Castillo de Santa Bárbara, el Hospital de San Juan, la Playa de San Juan y la de l'Horta-Mutxavista), hecho con **React**, **TypeScript**, **Tailwind CSS** y **Three.js**.
 

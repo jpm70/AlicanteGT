@@ -1,6 +1,6 @@
 # Créditos de referencias visuales
 
-El modelado de monumentos de Alicante GT se ha hecho a mano (geometría propia) tomando como **referencia visual** fotografías libres.
+El modelado de monumentos de AlicanteGT se ha hecho a mano (geometría propia) tomando como **referencia visual** fotografías libres.
 No se incluye ninguna de esas imágenes en el juego; aquí se acredita a sus autores.
 
 | Edificio | Fotografía (Wikimedia Commons) | Autor | Licencia |
