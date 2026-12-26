@@ -1001,7 +1001,7 @@ export default function App() {
       >
         <div className="text-center">
           <h2 className="font-display text-2xl font-bold tracking-tight text-white">
-            GTA Gran Terreta Alicante
+            AlicanteGT
           </h2>
           <p className="mt-2 text-sm text-slate-400">
             Cargando Alicante en 3D…

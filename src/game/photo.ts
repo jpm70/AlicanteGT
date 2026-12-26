@@ -105,6 +105,6 @@ export function stamp(g: CanvasRenderingContext2D, w: number, h: number, place: 
   g.font = `600 ${u * 1.5}px system-ui, "Segoe UI", Roboto, sans-serif`; g.fillStyle = 'rgba(255,255,255,0.95)'; g.textAlign = 'left';
   g.fillText(place || 'Alicante', pad, h - pad, w * 0.42);
   g.font = `400 ${u * 0.82}px system-ui, "Segoe UI", Roboto, sans-serif`; g.fillStyle = 'rgba(255,255,255,0.72)'; g.textAlign = 'right';
-  g.fillText(`GTA Alicante · ${CREDITS}`, w - pad, h - pad, w * 0.54);
+  g.fillText(`AlicanteGT · ${CREDITS}`, w - pad, h - pad, w * 0.54);
   g.restore();
 }
