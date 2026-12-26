@@ -192,6 +192,8 @@ bun run build    # producción en /dist
 
 SPA estática sin backend ni claves. El workflow `.github/workflows/deploy.yml` construye con Bun y publica en **GitHub Pages** bajo `/AlicanteGT/` (variable `VITE_PUBLIC_BASE_URL`). Hay que activar Pages con origen «GitHub Actions» en los ajustes del repo.
 
+El workflow `.github/workflows/hosting.yml` publica lo mismo en **https://alicantegt.unfantasmaenelsistema.com** por FTP cifrado con `tools/deploy/hosting.sh`: sube solo los ficheros que cambian, `index.html` al final, borra los que sobran y comprueba en la web que cada uno ha llegado entero. Usa los secretos `FTP_SERVER`, `FTP_USERNAME` y `FTP_PASSWORD`; `tools/deploy/htaccess` pone la dirección única, la caché y la compresión.
+
 ---
 
 ## Atribución y licencia

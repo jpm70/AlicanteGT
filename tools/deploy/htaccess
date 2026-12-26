@@ -1,0 +1,28 @@
+# AlicanteGT en el hosting propio. Lo sube tools/deploy/hosting.sh: los cambios hechos a mano aquí se pierden.
+Options -Indexes
+DirectoryIndex index.html
+# LiteSpeed solo comprime ciertos tipos y model/gltf-binary no está entre ellos: como JSON, las teselas viajan en 2,5 veces menos.
+# Al juego le da igual, las lee como binario.
+AddType application/json .glb
+AddType image/webp .webp
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+# Una sola dirección: el navegador guarda las partidas por dirección, y con www. serían otras.
+RewriteCond %{REQUEST_URI} !^/\.well-known/
+RewriteCond %{HTTPS} !=on [OR]
+RewriteCond %{HTTP_HOST} ^www\. [NC]
+RewriteRule ^ https://alicantegt.unfantasmaenelsistema.com%{REQUEST_URI} [R=301,L]
+# La lista de lo publicado y demás ficheros ocultos no se sirven.
+RewriteRule ^\.(?!well-known/) - [F,L]
+# Lo que lleva la versión en la dirección no cambia nunca.
+RewriteCond %{QUERY_STRING} (^|&)v=[0-9a-z]+
+RewriteRule ^ - [E=FIJO:1]
+RewriteRule ^assets/ - [E=FIJO:1]
+</IfModule>
+
+<IfModule mod_headers.c>
+Header set Cache-Control "no-cache"
+Header set Cache-Control "public, max-age=31536000, immutable" env=FIJO
+Header set X-Content-Type-Options "nosniff"
+</IfModule>
