@@ -1,0 +1,42 @@
+name: Prueba de subida al hosting
+
+# Sube un archivo pequeño por FTP cifrado, comprueba que se ve en la web y lo borra. No toca nada más.
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/hosting]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosting
+
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FTP_SERVER: ${{ secrets.FTP_SERVER }}
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+      LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      SITIO: https://alicantegt.unfantasmaenelsistema.com
+    steps:
+      - name: Instalar lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Subir, comprobar y borrar
+        run: |
+          nombre="prueba-github-$GITHUB_RUN_ID.txt"
+          echo "Prueba de subida $GITHUB_RUN_ID" > "$nombre"
+          ftp() {
+            timeout 90 lftp -e "set cmd:fail-exit yes; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate yes; set net:timeout 15; set net:max-retries 2; open --env-password -u '$FTP_USERNAME' '$FTP_SERVER'; $1; bye"
+          }
+          echo "== Contenido de la carpeta"
+          ftp "cls -la"
+          echo "== Subida"
+          ftp "put $nombre"
+          trap 'ftp "rm $nombre" && echo "== Archivo de prueba borrado"' EXIT
+          echo "== En la web"
+          curl -sS --fail --max-time 30 "$SITIO/$nombre" | tee visto.txt
+          cmp "$nombre" visto.txt
+          echo "== Correcto"
