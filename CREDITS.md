@@ -6,6 +6,7 @@ No se incluye ninguna de esas imágenes en el juego; aquí se acredita a sus aut
 | Edificio | Fotografía (Wikimedia Commons) | Autor | Licencia |
 |---|---|---|---|
 | Mercado Central | «Alicante - Mercado Central 1.jpg», «Central Market, Avinguda Alfons el Savi, Alicante, 16 July 2016.JPG» | ver cada ficha | CC0 / CC BY 3.0 |
+| Ayuntamiento | «Ayuntamiento de Alicante, España, 2014-07-04, DD 32/34/35/37.JPG» (Diego Delso, CC BY-SA 3.0); «Obras de reparación en las torres del Ayuntamiento de Alicante» (Varondan) y «City hall, Alicante.jpg» (Veronika Bashak), CC BY-SA 4.0; «Alicante - Plaza del Ayuntamiento, Palacio del Ayuntamiento 04.jpg» (Zarateman) | ver cada ficha | CC BY-SA 3.0 / CC BY-SA 4.0 / CC0 |
 | Concatedral de San Nicolás | «Concatedral San Nicolás fachada.jpg» | User:El fosilmaníaco | CC BY-SA 3.0 es |
 | Basílica de Santa María | «Alicante. 7. Fachada de la Iglesia de Santa María.jpg» | Guías Arco | Dominio público |
 | Castillo de Santa Bárbara | «Alicante Castillo de Santa Bárbara 01.jpg» | User:Helmlechner | CC BY-SA 4.0 |

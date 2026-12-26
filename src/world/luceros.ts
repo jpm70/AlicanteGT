@@ -220,7 +220,7 @@ export async function plazaTextures(img: CanvasImageSource | null, pause: () => 
 }
 
 /** Piezas menudas con color por vértice. */
-class Kit {
+export class Kit {
   pos: number[] = []; col: number[] = [];
   tri(c: THREE.Color, k: number, ...p: P3[]) { for (const q of p) { this.pos.push(...q); this.col.push(c.r * k, c.g * k, c.b * k); } }
   quad(c: THREE.Color, k: number, a: P3, b: P3, d: P3, e: P3) { this.tri(c, k, a, b, d, a, d, e); }

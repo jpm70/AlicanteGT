@@ -4,8 +4,8 @@
  * Aquí solo se decide; fronts.ts los coloca y escribe la ficha que lee la fachada (walls.ts), y balconymesh.ts los dibuja.
  */
 
-/** Barandillas: barrotes, forja con anillas, vidrio, antepecho de obra y tubos horizontales. */
-export const BARS = 0, FORGED = 1, GLAZED = 2, SOLID = 3, TUBES = 4;
+/** Barandillas: barrotes, forja con anillas, vidrio, antepecho de obra, tubos horizontales y barrotes con nudos (la del Ayuntamiento). */
+export const BARS = 0, FORGED = 1, GLAZED = 2, SOLID = 3, TUBES = 4, KNOTTED = 5;
 /** Hierros (sRGB): negro, verde carruaje, blanco, gris, marrón, burdeos. */
 export const IRONS = [0x1c1d20, 0x1f3a2c, 0xe6e4de, 0x6d7175, 0x4a3526, 0x4c1f22] as const;
 /** Losas (sRGB): blanca, crema, piedra y gris de hormigón. */
